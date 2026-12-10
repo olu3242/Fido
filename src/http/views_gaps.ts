@@ -97,3 +97,9 @@ export function alertsSection(rows: any[]): Html {
   return html`<section class="card"><h2>Alerts</h2><p class="hint">Rules: worker heartbeat, dead jobs, security event spikes, webhook rejections, server errors. Delivery goes to the configured alert webhook; "not configured" means no one was paged.</p>
   ${rows.length ? html`<table class="tbl"><thead><tr><th>Alert</th><th>Severity</th><th>Opened</th><th>State</th><th>Delivery</th></tr></thead><tbody>${rows.map(r => html`<tr><td>${r.kind}</td><td>${r.severity}</td><td>${new Date(r.opened_at).toISOString().slice(0, 16).replace('T', ' ')}</td><td>${r.resolved_at ? 'resolved' : 'OPEN'}</td><td>${r.delivery}${r.delivery_detail ? ' · ' + r.delivery_detail : ''}</td></tr>`)}</tbody></table>` : html`<p class="empty">No alerts.</p>`}</section>`;
 }
+
+// ---------- B13 provider health (platform ops page) ----------
+export function providersSection(rows: any[]): Html {
+  return html`<section class="card"><h2>Providers</h2><p class="hint">Live adapters run only when a provider is approved for this environment. Mock results are simulations and never count as confirmation.</p>
+  <table class="tbl"><thead><tr><th>Provider</th><th>Mode</th><th>Probe</th><th>Detail</th></tr></thead><tbody>${rows.map(r => html`<tr><td>${r.provider}</td><td>${r.mode}</td><td>${r.ok === null ? 'not probed' : r.ok ? `ok · ${r.ms} ms` : 'FAILING'}</td><td>${r.detail}</td></tr>`)}</tbody></table></section>`;
+}

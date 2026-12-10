@@ -19,7 +19,9 @@ export function mockIdentity(email: string, name: string): VerifiedIdentity {
 
 export type OidcConfig = { issuer: string; clientId: string; clientSecret: string; redirectUri: string };
 export function oidcConfig(): OidcConfig | null {
-  const { FIDO_OIDC_ISSUER: issuer, FIDO_OIDC_CLIENT_ID: clientId, FIDO_OIDC_CLIENT_SECRET: clientSecret, FIDO_OIDC_REDIRECT_URI: redirectUri } = process.env;
+  const { FIDO_OIDC_CLIENT_ID: clientId, FIDO_OIDC_CLIENT_SECRET: clientSecret, FIDO_OIDC_REDIRECT_URI: redirectUri } = process.env;
+  // B13: Auth0 preset — the issuer is the tenant domain (proposed provider; MFA stays enforced by Fido's own TOTP step).
+  const issuer = process.env.FIDO_OIDC_ISSUER || (process.env.FIDO_OIDC_PRESET === 'auth0' && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(process.env.AUTH0_DOMAIN ?? '') ? `https://${process.env.AUTH0_DOMAIN}/` : undefined);
   return issuer && clientId && clientSecret && redirectUri ? { issuer: issuer.replace(/\/$/, ''), clientId, clientSecret, redirectUri } : null;
 }
 

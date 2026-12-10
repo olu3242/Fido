@@ -21,14 +21,15 @@ export function webhookSecret(): string {
 }
 /** Header format: t=<unix seconds>,v1=<hex HMAC-SHA256 of "t.body">. */
 export function signWebhook(body: string, secret = webhookSecret(), t = Math.floor(Date.now() / 1000)) {
-  return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+  return `t=${t},v1=${createHmac('sha256', secret.split(',')[0].trim()).update(`${t}.${body}`).digest('hex')}`;
 }
+/** Rotation: the secret may be a comma-separated list (new first); any listed secret verifies. */
 export function verifySignature(body: string, header: string | undefined, secret: string, now = Date.now()) {
   const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header ?? '');
   if (!m) throw new WebhookError('Missing or malformed signature');
   if (Math.abs(now / 1000 - Number(m[1])) > TOLERANCE_S) throw new WebhookError('Signature timestamp outside tolerance (replay)');
-  const want = Buffer.from(createHmac('sha256', secret).update(`${m[1]}.${body}`).digest('hex'));
-  if (!timingSafeEqual(want, Buffer.from(m[2]))) throw new WebhookError('Bad signature');
+  const ok = secret.split(',').map(s => s.trim()).filter(Boolean).some(s => timingSafeEqual(Buffer.from(createHmac('sha256', s).update(`${m[1]}.${body}`).digest('hex')), Buffer.from(m[2])));
+  if (!ok) throw new WebhookError('Bad signature');
 }
 
 export const mockPayments: PaymentProvider = {

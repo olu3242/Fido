@@ -3,6 +3,7 @@
 // `live` needs a configured provider, and none is selected yet, so live mode refuses to start.
 // No marketing email is ever sent by this module.
 import type { Db } from '../db/client.ts';
+import { resendEmail } from '../providers/adapters.ts';
 
 export type Message = { kind: 'waitlist_verify' | 'staff_invitation' | 'client_invoice' | 'portal_invitation'; to: string; subject: string; text: string; idempotencyKey: string };
 export interface EmailProvider { mode: 'mock' | 'live'; send(db: Db, m: Message): Promise<void> }
@@ -18,7 +19,8 @@ const mock: EmailProvider = {
 export function emailProvider(): EmailProvider {
   const mode = process.env.FIDO_EMAIL_MODE ?? 'mock';
   if (mode === 'mock') return mock;
-  throw new Error('FIDO_EMAIL_MODE=live: no email provider is selected or configured yet (release gate).');
+  if (mode === 'live') return resendEmail();  // refuses unless approved in FIDO_LIVE_PROVIDERS and configured
+  throw new Error(`FIDO_EMAIL_MODE=${mode}: unknown mode.`);
 }
 
 /** Send once per idempotency key and record the outcome. Never throws to the caller. */

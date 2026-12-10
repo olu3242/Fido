@@ -5,6 +5,9 @@ import { gapRoutes } from './routes_gaps.ts';
 import * as VG from './views_gaps.ts';
 import * as PI from '../workflow/public_intake.ts';
 import { randomUUID } from 'node:crypto';
+import * as PV from '../providers/inbox.ts';
+import { probeProviders } from '../providers/adapters.ts';
+import { probeAnthropic } from '../agents/anthropic.ts';
 const VT = { templatesView };
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -153,6 +156,15 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
       if ((e as any).status === 400) { send(res, 400, JSON.stringify({ error: (e as Error).message }), 'application/json'); return true; }
       throw e;  // 500: the provider retries; the inbox row makes the retry safe
     }
+    return true;
+  }
+  const pw = path.match(/^\/webhooks\/providers\/(stripe|resend|docusign)$/);
+  if (pw && req.method === 'POST') {
+    // B13: provider → Fido. Authenticity is the provider's signature over the raw body; no cookies or CSRF.
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 262_144) { send(res, 413, 'Too large', 'text/plain'); return true; } }
+    try { const r = await PV.receive(c.db, pw[1] as any, raw, req.headers); send(res, 200, JSON.stringify({ received: true, duplicate: r.duplicate }), 'application/json'); }
+    catch (e) { if ((e as any).status === 400) { send(res, 400, JSON.stringify({ error: (e as Error).message }), 'application/json'); return true; } throw e; }
     return true;
   }
   if (path === '/early-access' && req.method === 'POST') {
@@ -398,7 +410,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
     }
     if (path === '/app/platform/ops') {
       const summary = (await c.db.tx({ firmId: null, personId: session.personId }, q => q.query(`select platform_ops_summary(24) s`)))[0].s;
-      return view('Operations', html`${VC.opsView(await OPS.readiness(c.db, { workerExpected: process.env.FIDO_WORKER_EXPECTED === '1' }), summary)}${VG.alertsSection(await OPS.openAlerts(c.db))}`, 'ops');
+      return view('Operations', html`${VC.opsView(await OPS.readiness(c.db, { workerExpected: process.env.FIDO_WORKER_EXPECTED === '1' }), summary)}${VG.alertsSection(await OPS.openAlerts(c.db))}${VG.providersSection(await providerHealth())}`, 'ops');
     }
     if (path === '/app/platform/tenants') return view('Tenants', VC.tenantsView(await CM.tenants(c.db, session.personId), auth.csrf, msg, err), 'tenants');
     const lw = path.match(/^\/app\/platform\/waitlist\/([0-9a-f-]{36})$/);
@@ -546,6 +558,11 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
   return send(res, 404, 'Not found', 'text/plain');
 }
 
+let probeCache: { at: number; v: any[] } | null = null;
+async function providerHealth() {
+  if (!probeCache || Date.now() - probeCache.at > 60_000) probeCache = { at: Date.now(), v: await probeProviders(process.env, undefined, () => probeAnthropic()) };
+  return probeCache.v;
+}
 export function createApp(db: Db, blobs: BlobStore): Server {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);

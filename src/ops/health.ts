@@ -12,7 +12,8 @@ export const expectedMigrations = () => readdirSync(MIGRATIONS).filter(f => f.en
 
 /** Provider modes as configured. "mock" is never confirmation; "live" adapters refuse until certified. */
 export const integrations = () => ({
-  identity: process.env.FIDO_OIDC_ISSUER ? 'oidc' : 'mock',
+  identity: process.env.FIDO_OIDC_ISSUER || process.env.FIDO_OIDC_PRESET === 'auth0' ? 'oidc' : 'mock',
+  saas_billing: process.env.FIDO_SAAS_BILLING_MODE ?? 'mock',
   email: process.env.FIDO_EMAIL_MODE ?? 'mock',
   payments: process.env.FIDO_PAYMENTS_MODE ?? 'mock',
   signing: process.env.FIDO_SIGNING_MODE ?? 'mock',
@@ -88,7 +89,16 @@ export function preflight(env: NodeJS.ProcessEnv = process.env): string[] {
   if (!env.FIDO_PUBLIC_URL?.startsWith('https://')) p.push('FIDO_PUBLIC_URL must be an https:// URL');
   if (env.FIDO_SEED !== 'off') p.push('FIDO_SEED must be off: synthetic workspaces are never seeded in production');
   for (const k of ['FIDO_OIDC_ISSUER', 'FIDO_OIDC_CLIENT_ID', 'FIDO_OIDC_CLIENT_SECRET', 'FIDO_OIDC_REDIRECT_URI'])
-    if (!env[k]) p.push(`${k} is required: demo sign-in is disabled in production, so an identity provider is needed`);
+    if (!env[k] && !(k === 'FIDO_OIDC_ISSUER' && env.FIDO_OIDC_PRESET === 'auth0' && env.AUTH0_DOMAIN)) p.push(`${k} is required: demo sign-in is disabled in production, so an identity provider is needed`);
+  // Live providers: each needs explicit approval and its credentials; client payments have no live adapter.
+  const approved = (env.FIDO_LIVE_PROVIDERS ?? '').split(',').map(s => s.trim());
+  const need: [string, string, string[]][] = [['FIDO_EMAIL_MODE', 'resend', ['RESEND_API_KEY', 'FIDO_EMAIL_FROM', 'RESEND_WEBHOOK_SECRETS']], ['FIDO_AI_MODE', 'anthropic', ['ANTHROPIC_API_KEY']],
+    ['FIDO_SAAS_BILLING_MODE', 'stripe', ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRETS']], ['FIDO_SIGNING_MODE', 'docusign', ['DOCUSIGN_BASE_URI', 'DOCUSIGN_ACCOUNT_ID', 'DOCUSIGN_ACCESS_TOKEN', 'DOCUSIGN_CONNECT_SECRETS']]];
+  for (const [mode, name, vars] of need) if (env[mode] === 'live') {
+    if (!approved.includes(name)) p.push(`${mode}=live needs "${name}" in FIDO_LIVE_PROVIDERS (recorded approval)`);
+    for (const v of vars) if (!env[v]) p.push(`${v} is required when ${mode}=live`);
+  }
+  if (env.FIDO_PAYMENTS_MODE && env.FIDO_PAYMENTS_MODE !== 'mock') p.push('FIDO_PAYMENTS_MODE must stay mock: live client payments are disabled until a provider is certified');
   if (!env.FIDO_STORAGE_DIR) p.push('FIDO_STORAGE_DIR must name persistent, encrypted, backed-up storage');
   if (env.FIDO_METRICS_TOKEN && env.FIDO_METRICS_TOKEN.length < 24) p.push('FIDO_METRICS_TOKEN must be at least 24 characters');
   return p;

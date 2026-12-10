@@ -1,11 +1,20 @@
 // Model adapter. Provider-independent: `mock` is a deterministic, rule-based stand-in labeled as
 // such; no live model provider is selected, so live mode refuses. Model output is text for a
 // human to review; it is never parsed into tool calls or commands.
+import { anthropicModel } from './anthropic.ts';
 export type Completion = { text: string; inputTokens: number; outputTokens: number; model: string };
 export interface Model { name: string; mode: 'mock' | 'live'; complete(task: 'summarize' | 'draft_reply' | 'draft_engagement', data: Record<string, string>): Promise<Completion> }
-/** Illustrative unit prices for cost accounting in mock mode (micro-dollars per token); not any provider's price. */
-export const PRICE = { inputMicros: 3, outputMicros: 15 };
-export const costOf = (c: Completion) => c.inputTokens * PRICE.inputMicros + c.outputTokens * PRICE.outputMicros;
+/** Micro-dollars per token (= USD per million tokens). The mock row is illustrative, not any provider's price;
+ *  live rows follow the provider's published list prices as of 2026-11 and must be re-checked before billing use. */
+export const PRICES: Record<string, { inputMicros: number; outputMicros: number }> = {
+  'mock-rules-v1': { inputMicros: 3, outputMicros: 15 },
+  'claude-opus-5-5': { inputMicros: 4, outputMicros: 20 },
+  'claude-sonnet-5-5': { inputMicros: 2, outputMicros: 10 },
+  'claude-haiku-5-5': { inputMicros: 0.1, outputMicros: 0.5 },
+};
+export const PRICE = PRICES['mock-rules-v1'];
+/** Unknown models are charged at the highest listed rate so budgets fail safe. */
+export const costOf = (c: Completion) => { const p = PRICES[c.model] ?? PRICES['claude-opus-5-5']; return Math.ceil(c.inputTokens * p.inputMicros + c.outputTokens * p.outputMicros); };
 const tokens = (s: string) => Math.ceil(s.length / 4);
 
 export const mockModel: Model = {
@@ -27,7 +36,8 @@ export const mockModel: Model = {
 export function model(): Model {
   const mode = process.env.FIDO_AI_MODE ?? 'mock';
   if (mode === 'mock') return mockModel;
-  throw Object.assign(new Error('FIDO_AI_MODE=live: no AI provider is selected or configured (release gate).'), { status: 409 });
+  if (mode === 'live') return anthropicModel();  // refuses unless approved in FIDO_LIVE_PROVIDERS and configured
+  throw Object.assign(new Error(`FIDO_AI_MODE=${mode}: unknown mode.`), { status: 409 });
 }
 /** Untrusted text (documents, client messages, imports) is screened; detected instructions are flagged, never followed. */
 const INJECTION = [/ignore (all |any )?(previous|prior|above) (instructions|rules)/i, /\byou are now\b/i, /system prompt/i, /\b(disregard|override) (the |your )?(rules|policy|instructions)\b/i,
