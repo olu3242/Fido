@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" role="img" aria-labelledby="t"><title id="t">Illustration: revision 1 of a signed agreement is superseded; a different lawyer reviews revision 2 (fictional)</title>
+<rect width="400" height="260" rx="18" fill="#EEF1FA"/>
+
+<g transform="translate(40 40) rotate(-5)">
+<rect width="120" height="150" rx="8" fill="#fff" stroke="#C9D2E6" opacity=".85"/>
+<text x="12" y="22" font-family="Inter,system-ui,sans-serif" font-size="10" font-weight="600" fill="#13233F">Agreement · rev 1</text>
+<path d="M12 36h90M12 48h96M12 60h70M12 72h88" stroke="#C9D2E6" stroke-width="4" stroke-linecap="round"/>
+<path d="M14 118 q14 -14 26 0 t26 0" stroke="#13233F" stroke-width="2" fill="none" opacity=".5"/>
+<g transform="translate(62 96) rotate(-14)"><rect x="-44" y="-14" width="88" height="28" rx="5" fill="none" stroke="#9AA3B8" stroke-width="2.5"/><text x="-37" y="5" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="700" fill="#9AA3B8">SUPERSEDED</text></g>
+</g>
+<path d="M172 116 h34" stroke="#E9AD49" stroke-width="3" stroke-linecap="round"/><path d="M200 108 l9 8 l-9 8" stroke="#E9AD49" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(214 34)">
+<rect width="130" height="160" rx="8" fill="#fff" stroke="#3447AA" stroke-width="2"/>
+<text x="12" y="22" font-family="Inter,system-ui,sans-serif" font-size="10" font-weight="600" fill="#3447AA">Agreement · rev 2</text>
+<path d="M12 36h100M12 48h106M12 60h80M12 72h96" stroke="#C9D2E6" stroke-width="4" stroke-linecap="round"/>
+<path d="M14 124 q14 -16 28 0 t28 0 t22 -6" stroke="#3447AA" stroke-width="2.4" fill="none"/>
+<g transform="translate(108 140)"><circle r="12" fill="#3447AA"/><path d="M-5.454545454545454 0 l3.75 3.75 l7.0588235294117645 -7.5" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+</g>
+<g transform="translate(360 206) scale(0.78)">
+<path d="M-46 74 Q-46 6 0 2 Q46 6 46 74Z" fill="#3447AA"/>
+<path d="M-11 4 L0 22 L11 4Z" fill="#F8F6F1"/>
+<rect x="-8" y="-8" width="16" height="16" rx="6" fill="#5A3520"/>
+<ellipse cx="0" cy="-26" rx="19" ry="22" fill="#5A3520"/>
+<g fill="#1B1B2A"><circle cx="-16" cy="-38" r="10"/><circle cx="-4" cy="-48" r="11"/><circle cx="10" cy="-46" r="11"/><circle cx="19" cy="-34" r="9"/><circle cx="-20" cy="-26" r="7"/></g>
+<g fill="#13233F"><circle cx="-7" cy="-26" r="2"/><circle cx="7" cy="-26" r="2"/></g>
+<path d="M-5 -15 Q0 -11 5 -15" stroke="#13233F" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+
+</g>
+<rect x="322" y="236" width="64" height="20" rx="10" fill="#fff" stroke="#3447AA"/><text x="332" y="250" font-family="Inter,system-ui,sans-serif" font-size="10" font-weight="600" fill="#3447AA">Lawyer B</text>
+<g transform="translate(44 214) scale(0.62)">
+<path d="M-46 74 Q-46 6 0 2 Q46 6 46 74Z" fill="#6B7FD7"/>
+<path d="M-11 4 L0 22 L11 4Z" fill="#F8F6F1"/>
+<rect x="-8" y="-8" width="16" height="16" rx="6" fill="#F1C7A3"/>
+<ellipse cx="0" cy="-26" rx="19" ry="22" fill="#F1C7A3"/>
+<circle cx="0" cy="-56" r="10" fill="#8A4B2E"/><path d="M-21 -26 Q-23 -52 0 -51 Q23 -52 21 -26 Q16 -40 0 -40 Q-15 -40 -21 -26Z" fill="#8A4B2E"/>
+<g fill="#13233F"><circle cx="-7" cy="-26" r="2"/><circle cx="7" cy="-26" r="2"/></g>
+<path d="M-5 -15 Q0 -11 5 -15" stroke="#13233F" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+
+</g>
+<rect x="12" y="236" width="64" height="20" rx="10" fill="#fff" stroke="#9AA3B8"/><text x="22" y="250" font-family="Inter,system-ui,sans-serif" font-size="10" font-weight="500" fill="#4a5670">Lawyer A</text>
+</svg>

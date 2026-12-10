@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" role="img" aria-labelledby="t"><title id="t">Illustration: finance verifies payment, files are delivered, and the responsible lawyer decides to close (fictional)</title>
+<rect width="400" height="260" rx="18" fill="#EEF1FA"/>
+
+<g transform="translate(34 40)">
+<rect width="130" height="150" rx="8" fill="#fff" stroke="#C9D2E6"/>
+<text x="12" y="24" font-family="Inter,system-ui,sans-serif" font-size="10.5" font-weight="600" fill="#13233F">Receipt · sample</text>
+<path d="M12 40h90M12 54h70" stroke="#C9D2E6" stroke-width="4" stroke-linecap="round"/>
+<path d="M12 74h106" stroke="#C9D2E6" stroke-dasharray="3 3"/>
+<text x="12" y="96" font-family="Inter,system-ui,sans-serif" font-size="10" font-weight="500" fill="#4a5670">Matched to invoice</text>
+<rect x="12" y="110" width="106" height="24" rx="12" fill="#EEF1FA" stroke="#3447AA"/><text x="22" y="126" font-family="Inter,system-ui,sans-serif" font-size="9.5" font-weight="600" fill="#3447AA">Finance verified</text>
+</g>
+<g transform="translate(214 186) scale(0.82)">
+<path d="M-46 74 Q-46 6 0 2 Q46 6 46 74Z" fill="#6B7FD7"/>
+<path d="M-11 4 L0 22 L11 4Z" fill="#F8F6F1"/>
+<rect x="-8" y="-8" width="16" height="16" rx="6" fill="#D8A47F"/>
+<ellipse cx="0" cy="-26" rx="19" ry="22" fill="#D8A47F"/>
+<path d="M-21 -26 Q-23 -54 0 -54 Q23 -54 21 -26 Q16 -42 0 -42 Q-15 -42 -21 -26Z" fill="#B9B4AA"/>
+<g fill="#13233F"><circle cx="-7" cy="-26" r="2"/><circle cx="7" cy="-26" r="2"/></g>
+<path d="M-5 -15 Q0 -11 5 -15" stroke="#13233F" stroke-width="2" fill="none" stroke-linecap="round"/>
+<g fill="none" stroke="#13233F" stroke-width="1.6"><circle cx="-7" cy="-26" r="6"/><circle cx="7" cy="-26" r="6"/><path d="M-1 -26h2"/></g>
+
+</g>
+<g transform="translate(262 120)">
+<path d="M0 30 h104 v80 h-104z" fill="#D9CCAE"/><path d="M-6 18 h116 v16 h-116z" fill="#E3D8BF"/>
+<rect x="38" y="52" width="28" height="8" rx="4" fill="#B8A988"/>
+<rect x="14" y="-6" width="34" height="40" rx="3" fill="#fff" stroke="#C9D2E6" transform="rotate(-8 30 14)"/>
+<rect x="52" y="-12" width="34" height="44" rx="3" fill="#fff" stroke="#C9D2E6" transform="rotate(6 70 10)"/>
+</g>
+<g transform="translate(300 46)"><rect width="86" height="30" rx="15" fill="#13233F"/><text x="14" y="19" font-family="Inter,system-ui,sans-serif" font-size="10.5" font-weight="600" fill="#fff">Close?</text><g transform="translate(68 15)"><circle r="8" fill="#E9AD49"/><path d="M-3.6363636363636362 0 l2.5 2.5 l4.705882352941177 -5" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g></g>
+<rect x="20" y="232" width="360" height="12" rx="6" fill="#E3D8BF"/>
+</svg>

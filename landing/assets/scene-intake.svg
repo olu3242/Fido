@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" role="img" aria-labelledby="t"><title id="t">Illustration: an intake coordinator takes a new inquiry; party names are extracted for review (fictional)</title>
+<rect width="400" height="260" rx="18" fill="#EEF1FA"/>
+
+<circle cx="330" cy="40" r="70" fill="#E9AD49" opacity=".12"/>
+<g transform="translate(104 160) scale(1)">
+<path d="M-46 74 Q-46 6 0 2 Q46 6 46 74Z" fill="#3447AA"/>
+<path d="M-11 4 L0 22 L11 4Z" fill="#F8F6F1"/>
+<rect x="-8" y="-8" width="16" height="16" rx="6" fill="#D8A47F"/>
+<ellipse cx="0" cy="-26" rx="19" ry="22" fill="#D8A47F"/>
+<path d="M-23 -22 Q-27 -56 0 -55 Q27 -56 23 -22 L25 10 Q12 6 14 -14 Q10 -40 0 -40 Q-10 -40 -14 -14 Q-12 6 -25 10Z" fill="#4A2F1E"/>
+<g fill="#13233F"><circle cx="-7" cy="-26" r="2"/><circle cx="7" cy="-26" r="2"/></g>
+<path d="M-5 -15 Q0 -11 5 -15" stroke="#13233F" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+<path d="M-21 -28 Q-21 -52 0 -52 Q21 -52 21 -28" stroke="#13233F" stroke-width="3" fill="none"/><rect x="-25" y="-32" width="8" height="12" rx="3" fill="#13233F"/><path d="M-21 -20 Q-18 -8 -6 -10" stroke="#13233F" stroke-width="2" fill="none"/>
+</g>
+<rect x="20" y="222" width="360" height="12" rx="6" fill="#E3D8BF"/>
+<rect x="70" y="190" width="70" height="34" rx="4" fill="#C9D2E6"/>
+<g transform="translate(196 40)">
+<rect width="176" height="150" rx="12" fill="#fff" stroke="#C9D2E6"/>
+<text x="14" y="24" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="600" fill="#3447AA">New inquiry · sample</text>
+<path d="M14 38h120M14 50h140M14 62h96" stroke="#C9D2E6" stroke-width="5" stroke-linecap="round"/>
+<text x="14" y="88" font-family="Inter,system-ui,sans-serif" font-size="10" font-weight="600" fill="#13233F">Parties (proposed)</text>
+<rect x="14" y="96" width="70" height="20" rx="10" fill="#EEF1FA" stroke="#3447AA"/><text x="24" y="110" font-family="Inter,system-ui,sans-serif" font-size="9.5" font-weight="500" fill="#3447AA">A. Rivera</text>
+<rect x="90" y="96" width="72" height="20" rx="10" fill="#EEF1FA" stroke="#3447AA"/><text x="100" y="110" font-family="Inter,system-ui,sans-serif" font-size="9.5" font-weight="500" fill="#3447AA">B. Rivera</text>
+<rect x="14" y="122" width="96" height="18" rx="9" fill="#FFF4DE" stroke="#E9AD49"/><text x="22" y="135" font-family="Inter,system-ui,sans-serif" font-size="9" font-weight="500" fill="#13233F">Needs your check</text>
+</g>
+<path d="M150 120 q20 -30 44 -30" stroke="#E9AD49" stroke-width="2.5" stroke-dasharray="4 5" fill="none"/>
+<circle cx="194" cy="90" r="5" fill="#E9AD49"/>
+</svg>

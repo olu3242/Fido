@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" role="img" aria-labelledby="t"><title id="t">Illustration: a lawyer reviews possible conflict matches and records a decision (fictional)</title>
+<rect width="400" height="260" rx="18" fill="#EEF1FA"/>
+
+<g transform="translate(30 34)">
+<rect width="210" height="176" rx="12" fill="#fff" stroke="#C9D2E6"/>
+<text x="14" y="24" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="600" fill="#3447AA">Conflict search · sample</text>
+<rect x="14" y="38" width="182" height="24" rx="6" fill="#EEF1FA" /><circle cx="28" cy="50" r="6" fill="#C9D2E6"/><path d="M42 50h96" stroke="#C9D2E6" stroke-width="5" stroke-linecap="round"/><rect x="14" y="70" width="182" height="24" rx="6" fill="#FFF4DE" stroke="#E9AD49"/><circle cx="28" cy="82" r="6" fill="#E9AD49"/><path d="M42 82h120" stroke="#E9AD49" stroke-width="5" stroke-linecap="round"/><rect x="14" y="102" width="182" height="24" rx="6" fill="#EEF1FA" /><circle cx="28" cy="114" r="6" fill="#C9D2E6"/><path d="M42 114h84" stroke="#C9D2E6" stroke-width="5" stroke-linecap="round"/><rect x="14" y="134" width="182" height="24" rx="6" fill="#EEF1FA" /><circle cx="28" cy="146" r="6" fill="#C9D2E6"/><path d="M42 146h110" stroke="#C9D2E6" stroke-width="5" stroke-linecap="round"/>
+<text x="124" y="86" font-family="Inter,system-ui,sans-serif" font-size="9" font-weight="600" fill="#13233F">possible match</text>
+</g>
+<g transform="translate(96 118) rotate(35)"><circle r="28" fill="#fff" fill-opacity=".3" stroke="#13233F" stroke-width="7"/><rect x="24" y="-6" width="44" height="12" rx="6" fill="#13233F"/></g>
+<g transform="translate(318 168) scale(1)">
+<path d="M-46 74 Q-46 6 0 2 Q46 6 46 74Z" fill="#13233F"/>
+<path d="M-11 4 L0 22 L11 4Z" fill="#F8F6F1"/>
+<rect x="-8" y="-8" width="16" height="16" rx="6" fill="#7A4A2E"/>
+<ellipse cx="0" cy="-26" rx="19" ry="22" fill="#7A4A2E"/>
+<path d="M-21 -26 Q-23 -54 0 -54 Q23 -54 21 -26 Q16 -42 0 -42 Q-15 -42 -21 -26Z" fill="#1B1B2A"/>
+<g fill="#13233F"><circle cx="-7" cy="-26" r="2"/><circle cx="7" cy="-26" r="2"/></g>
+<path d="M-5 -15 Q0 -11 5 -15" stroke="#13233F" stroke-width="2" fill="none" stroke-linecap="round"/>
+<g fill="none" stroke="#13233F" stroke-width="1.6"><circle cx="-7" cy="-26" r="6"/><circle cx="7" cy="-26" r="6"/><path d="M-1 -26h2"/></g>
+
+</g>
+<rect x="20" y="230" width="360" height="12" rx="6" fill="#E3D8BF"/>
+<g transform="translate(282 62)"><rect width="88" height="30" rx="15" fill="#3447AA"/><text x="14" y="19" font-family="Inter,system-ui,sans-serif" font-size="10.5" font-weight="600" fill="#fff">Decision</text><g transform="translate(72 15)"><circle r="8" fill="#E9AD49"/><path d="M-3.6363636363636362 0 l2.5 2.5 l4.705882352941177 -5" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g></g>
+</svg>
