@@ -26,7 +26,7 @@ export async function readMultipart(req: IncomingMessage, limit: number): Promis
       const fn = /filename="([^"]*)"/i.exec(head)?.[1];
       const ct = /content-type:\s*([^\r\n]+)/i.exec(head)?.[1] ?? 'application/octet-stream';
       if (fn !== undefined) { if (data.length) files.push({ field: name, filename: fn.replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 160), contentType: ct.trim(), bytes: data }); }
-      else fields.append(name, data.toString('utf8'));
+      else { const v = data.toString('utf8'); if (v.includes('\u0000')) throw Object.assign(new Error('Invalid characters in form'), { status: 400 }); fields.append(name, v); }
     }
     pos = next;
   }

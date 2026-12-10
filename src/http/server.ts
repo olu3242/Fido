@@ -57,6 +57,8 @@ export const redirect = (res: ServerResponse, to: string, extra: Record<string, 
 export async function readForm(req: IncomingMessage, limit = 10_000): Promise<URLSearchParams> {
   let body = '';
   for await (const chunk of req) { body += chunk; if (body.length > limit) throw Object.assign(new Error('Form too large'), { status: 413 }); }
+  // B15: PostgreSQL rejects NUL in text; refuse it at the edge (400) instead of failing in the database (500).
+  if (/%00|\u0000/i.test(body)) throw Object.assign(new Error('Invalid characters in form'), { status: 400 });
   return new URLSearchParams(body);
 }
 
@@ -73,7 +75,7 @@ async function staticFile(res: ServerResponse, base: string, rel: string) {
 const baseUrl = (req: IncomingMessage) => process.env.FIDO_PUBLIC_URL ?? `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
 const secure = (req: IncomingMessage) => req.headers['x-forwarded-proto'] === 'https';
 /** Client address for rate limits. X-Forwarded-For is trusted only behind a declared proxy. */
-const clientKey = (req: IncomingMessage) => hashToken('ip:' + ((process.env.FIDO_TRUST_PROXY === '1' && (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0].trim()) || req.socket.remoteAddress || '?'));
+const clientKey = (req: IncomingMessage) => hashToken('ip:' + ((process.env.FIDO_TRUST_PROXY === '1' && (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0].trim()) || req.socket?.remoteAddress || '?'));
 export const csrfFor = (sid: string) => hmac('csrf:' + sid);
 
 function sameOrigin(req: IncomingMessage) {
@@ -162,7 +164,7 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
   if (pw && req.method === 'POST') {
     // B13: provider → Fido. Authenticity is the provider's signature over the raw body; no cookies or CSRF.
     let raw = '';
-    for await (const chunk of req) { raw += chunk; if (raw.length > 262_144) { send(res, 413, 'Too large', 'text/plain'); return true; } }
+    for await (const chunk of req) { raw += chunk; if (raw.length > 262_144) { send(res, 413, 'Too large', 'text/plain', { connection: 'close' }); return true; } }
     try { const r = await PV.receive(c.db, pw[1] as any, raw, req.headers); send(res, 200, JSON.stringify({ received: true, duplicate: r.duplicate }), 'application/json'); }
     catch (e) { if ((e as any).status === 400) { send(res, 400, JSON.stringify({ error: (e as Error).message }), 'application/json'); return true; } throw e; }
     return true;
@@ -258,6 +260,7 @@ async function route(c: Ctx) {
     return redirect(res, '/app', { 'set-cookie': S.sessionCookie(cookie, secure(req)) });
   }
   if (path === '/app/sign-out' && req.method === 'POST') {
+    if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
     const s = await S.loadSession(c.db, S.readCookie(req.headers.cookie));
     if (s) await S.revokeSession(c.db, s.id, 'signed out');
     return redirect(res, '/app/sign-in', { 'set-cookie': S.clearCookie() });
@@ -571,16 +574,21 @@ export function createApp(db: Db, blobs: BlobStore): Server {
     const inbound = String(req.headers['x-request-id'] ?? '');
     const rid = /^[\w.-]{8,64}$/.test(inbound) ? inbound : randomUUID();
     res.setHeader('x-request-id', rid);
+    if (/%00|\u0000/i.test(req.url ?? '')) { send(res, 400, 'Bad request', 'text/plain'); return; }
     res.on('finish', () => {
-      OPS.observe(res.statusCode, Number(process.hrtime.bigint() - t0) / 1e9);
-      const kind = OPS.securityKind(url.pathname, res.statusCode);
-      if (kind) OPS.recordSecurity(db, kind, res.statusCode, req.method ?? '?', url.pathname, clientKey(req)).catch(() => {});
+      // B15: telemetry must never throw out of an event handler (an uncaught exception would end the process).
+      try {
+        OPS.observe(res.statusCode, Number(process.hrtime.bigint() - t0) / 1e9);
+        const kind = OPS.securityKind(url.pathname, res.statusCode);
+        if (kind) OPS.recordSecurity(db, kind, res.statusCode, req.method ?? '?', url.pathname, clientKey(req)).catch(() => {});
+      } catch (e) { console.error(JSON.stringify({ level: 'error', request_id: rid, msg: 'telemetry failed', error: (e as Error).message })); }
     });
     try { await route({ req, res, url, db, blobs }); }
     catch (e) {
       const err = e as Error & { status?: number };
       if (err.status === 403) return send(res, 403, V.layout({ title: 'Not available', body: V.forbiddenView(err.message) }));
-      if (err.status === 413) return send(res, 413, 'Request too large', 'text/plain');
+      if (err.status === 413) { send(res, 413, 'Request too large', 'text/plain', { connection: 'close' }); return; }
+      if (err.status === 400) return send(res, 400, 'Bad request', 'text/plain');
       console.error(JSON.stringify({ level: 'error', request_id: rid, path: url.pathname, error: err.message }));
       if (!res.headersSent) send(res, 500, `Something went wrong. The error was logged. Reference: ${rid}`, 'text/plain');
     }
