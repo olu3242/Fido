@@ -1,0 +1,12 @@
+# Never in the image: dependencies (installed inside), internal asset masters and archive, docs, tests,
+# local data, secrets.
+node_modules
+assets
+docs
+tests
+dist
+var
+.git
+.env
+*.log
+landing/**/*.psd

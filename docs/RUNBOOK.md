@@ -42,8 +42,27 @@ Proposed RPO 24 h with nightly backups (lower with WAL archiving on managed Post
 4. Recover: reverse trust entries (never edit), roll back an un-cut-over migration, restore from backup into a new database and compare.
 5. Notify per the firm's obligations and applicable rules (legal review needed; no notice templates exist).
 
-## Deploy and rollback
-Migrations are additive and forward-only; each runs in one transaction and is recorded in `schema_migrations`. Deploy: back up → apply migrations by starting the new build with `FIDO_WORKER=off` → `/readyz` → enable worker. Rollback: redeploy the previous build only if no new migration ran; otherwise restore the pre-deploy backup into a new database. No blue/green or hosting automation exists yet.
+## Deploy and rollback (B14: Railway-compatible; staging NOT deployed, awaiting approval)
+One image (`Dockerfile`, node 22 slim, non-root `node` user, tini as PID 1), three Railway services from the same repository:
+
+| Service | Config | Start | Notes |
+|---|---|---|---|
+| web | `deploy/railway/web.json` | `node src/main.ts` | Only migrator and seeder. Set `FIDO_WORKER=off`, `FIDO_WORKER_EXPECTED=1`. Healthcheck `/readyz`. One replica (migrations are not lock-guarded across replicas). |
+| worker | `deploy/railway/worker.json` | `node src/worker.ts` | Waits up to `FIDO_WORKER_SCHEMA_WAIT_MS` (300 s) for every migration in its image, then runs jobs, agents, escalations and alert rules. |
+| backup | `deploy/railway/backup.json` | `scripts/backup.sh $FIDO_BACKUP_DIR && node scripts/verify.ts` | Cron 07:17 UTC. Needs a volume or off-site target for `FIDO_BACKUP_DIR` (**not selected**). |
+
+Managed PostgreSQL 16 (Railway plugin) supplies `DATABASE_URL`. Documents live on an attached volume mounted at `/data/storage` (`FIDO_STORAGE_DIR`), encrypted by the app with `FIDO_STORAGE_KEY`. TLS ends at Railway's edge; `FIDO_PUBLIC_URL` must be `https://`, `FIDO_TRUST_PROXY=1`. Secrets go in Railway variables only; preflight lists missing names and refuses to start.
+
+**Shutdown:** SIGTERM → stop accepting connections → in-flight requests and the current worker tick finish → pool closed → exit 0. Hard cap `FIDO_DRAIN_MS` (25 s, below Railway's 30 s draining window).
+
+**Deploy order:** backup → deploy web (applies migrations; `/readyz` green) → deploy worker (heartbeat appears in `/readyz`).
+
+**Rollback:**
+1. No migration in the release: redeploy the previous image for web and worker (Railway "Redeploy" on the earlier deployment).
+2. Migration ran: migrations are additive, but older code against a newer schema is **not tested**. Restore the pre-deploy backup into a new database, point `DATABASE_URL` at it, redeploy the previous images, run `scripts/verify.ts`.
+3. Never edit `schema_migrations` by hand; never reverse a trust entry outside the app.
+
+**Verified here (B14):** web + worker as two processes on PostgreSQL 16; the worker waited for the schema, `/readyz` reported its heartbeat, both drained on SIGTERM with exit 0. The image built and ran as two containers against PostgreSQL 16 with the same results; `assets/`, `docs/`, `tests/`, `.git`, `.env`, `var/` are not in the image; production preflight refused to start without secrets. **Not verified:** the image's apt layer (`postgresql-client`, `tini`) — the build sandbox's network policy blocks the Debian mirror, so that layer was built without it; any Railway deployment.
 
 ## Retention
 Documents carry retention dates and legal holds (B04): purge is refused under hold or before the date. Waitlist leads anonymize after the retention window. Closed matters move to retention through closeout (GOLDEN-15).

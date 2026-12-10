@@ -212,9 +212,10 @@ export async function runOnce(db: Db, blobs: BlobStore, o: RunOpts & { batch?: n
   return { ...d, ran };
 }
 export function startWorker(db: Db, blobs: BlobStore, everyMs = 2000) {
-  let busy = false, lastSweep = 0;
-  const t = setInterval(async () => {
-    if (busy) return; busy = true;
+  let busy = false, lastSweep = 0, stopping = false, inflight: Promise<void> = Promise.resolve();
+  const t = setInterval(() => { if (busy || stopping) return; inflight = tick(); }, everyMs);
+  const tick = async () => {
+    busy = true;
     try {
       const day = new Date().toISOString().slice(0, 10); await emitDaily(db, day); await db.admin.query(`select record_usage($1)`, [day]); await runOnce(db, blobs);
       // B12: escalation policies (G19) and platform alert rules (G39), once a minute.
@@ -222,9 +223,10 @@ export function startWorker(db: Db, blobs: BlobStore, everyMs = 2000) {
     }
     catch (e) { console.error(JSON.stringify({ level: 'error', msg: 'agent worker tick failed', error: (e as Error).message })); }
     finally { busy = false; }
-  }, everyMs);
+  };
   t.unref?.();
-  return () => clearInterval(t);
+  /** B14: stop scheduling, then wait for the in-flight tick, so a deploy never cuts a job mid-transaction. */
+  return async () => { stopping = true; clearInterval(t); await inflight; };
 }
 
 // ---------- review and execution ----------
