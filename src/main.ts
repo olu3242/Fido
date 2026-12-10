@@ -5,7 +5,13 @@ import { seed } from './seed/seed.ts';
 import { createApp } from './http/server.ts';
 import { authMode } from './auth/session.ts';
 import { evaluateAll, startWorker } from './agents/runtime.ts';
+import { preflight } from './ops/health.ts';
 
+const problems = preflight();
+if (problems.length) {
+  console.error(JSON.stringify({ level: 'fatal', msg: 'production preflight failed; not starting', problems }));
+  process.exit(1);
+}
 authMode(); // refuses to start demo sign-in in production
 const db = await openDb();
 const applied = await migrate(db);

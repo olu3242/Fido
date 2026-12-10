@@ -12,7 +12,9 @@
     "typecheck": "tsc -p .",
     "test": "node --test tests/*.test.*",
     "test:landing": "node --test tests/landing.test.mjs",
-    "test:pg": "node --test tests/workspaces.test.ts tests/http.test.ts tests/trust.test.ts tests/identity.test.ts tests/workflow.test.ts tests/migrate.test.ts tests/ops.test.ts tests/billing.test.ts tests/portal.test.ts tests/agents.test.ts tests/commercial.test.ts tests/migrate_ops.test.ts"
+    "test:pg": "node --test tests/workspaces.test.ts tests/http.test.ts tests/trust.test.ts tests/identity.test.ts tests/workflow.test.ts tests/migrate.test.ts tests/ops.test.ts tests/billing.test.ts tests/portal.test.ts tests/agents.test.ts tests/commercial.test.ts tests/migrate_ops.test.ts tests/ops_readiness.test.ts",
+    "build:landing": "node scripts/build_landing.ts",
+    "verify": "node scripts/verify.ts"
   },
   "engines": {
     "node": ">=20"

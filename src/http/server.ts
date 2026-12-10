@@ -1,3 +1,4 @@
+import * as OPS from '../ops/health.ts';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -184,6 +185,17 @@ async function route(c: Ctx) {
   const { req, res, url } = c;
   const path = url.pathname;
   if (path === '/healthz') return send(res, 200, JSON.stringify({ ok: true, db: c.db.kind }), 'application/json');
+  if (path === '/readyz') {
+    const r = await OPS.readiness(c.db, { workerExpected: process.env.FIDO_WORKER_EXPECTED === '1' });
+    return send(res, r.ok ? 200 : 503, JSON.stringify(r), 'application/json');
+  }
+  if (path === '/metrics') {
+    // Off unless a scrape token is configured; aggregate counts only, no tenant data.
+    const t = process.env.FIDO_METRICS_TOKEN;
+    if (!t) return send(res, 404, 'Not found', 'text/plain');
+    if (!safeEqual(req.headers.authorization ?? '', 'Bearer ' + t)) return send(res, 401, 'Unauthorized', 'text/plain', { 'www-authenticate': 'Bearer' });
+    return send(res, 200, await OPS.metricsText(c.db), 'text/plain; version=0.0.4');
+  }
   if (await publicRoutes(c)) return;
   if (await portalRoutes(c, { send, redirect, readForm, sameOrigin, secure, baseUrl, csrfFor, layout: V.layout })) return;
   if (path.startsWith('/assets/')) return staticFile(res, join(ROOT, 'landing'), path.slice(1));
@@ -331,7 +343,7 @@ async function mfaRoutes(c: Ctx) {
 }
 
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
-  const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }]
+  const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }, { href: '/app/platform/ops', label: 'Operations', key: 'ops' }]
     : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
        { href: '/app/agents', label: 'Agents', key: 'agents' },
@@ -358,6 +370,10 @@ async function getRoutes(c: Ctx, auth: Auth) {
       const status = st && (WL.STATUSES as readonly string[]).includes(st) ? st : undefined;
       const body = await c.db.tx({ firmId: null, personId: session.personId }, async q => VA.waitlistQueue(await WL.queue(q, status), await WL.analytics(q), status, auth.csrf));
       return view('Early-access pipeline', body, 'waitlist');
+    }
+    if (path === '/app/platform/ops') {
+      const summary = (await c.db.tx({ firmId: null, personId: session.personId }, q => q.query(`select platform_ops_summary(24) s`)))[0].s;
+      return view('Operations', VC.opsView(await OPS.readiness(c.db, { workerExpected: process.env.FIDO_WORKER_EXPECTED === '1' }), summary), 'ops');
     }
     if (path === '/app/platform/tenants') return view('Tenants', VC.tenantsView(await CM.tenants(c.db, session.personId), auth.csrf, msg, err), 'tenants');
     const lw = path.match(/^\/app\/platform\/waitlist\/([0-9a-f-]{36})$/);
@@ -490,6 +506,12 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
 export function createApp(db: Db, blobs: BlobStore): Server {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    const t0 = process.hrtime.bigint();
+    res.on('finish', () => {
+      OPS.observe(res.statusCode, Number(process.hrtime.bigint() - t0) / 1e9);
+      const kind = OPS.securityKind(url.pathname, res.statusCode);
+      if (kind) OPS.recordSecurity(db, kind, res.statusCode, req.method ?? '?', url.pathname, clientKey(req)).catch(() => {});
+    });
     try { await route({ req, res, url, db, blobs }); }
     catch (e) {
       const err = e as Error & { status?: number };
