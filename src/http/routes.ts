@@ -5,6 +5,8 @@ import * as W from '../workflow/commands.ts';
 import * as VW from './views_workflow.ts';
 import * as T from '../trust/ledger.ts';
 import { trustView } from './views_trust.ts';
+import * as M from '../migrate/service.ts';
+import { migrateView } from './views_migrate.ts';
 import { send } from './server.ts';
 import { eligibleReviewers } from '../domain/policy.ts';
 import type { Html } from './html.ts';
@@ -51,6 +53,12 @@ export const extraRoutes = {
       } catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>Trust accounting is limited to the firm's trust approvers.</p></header>`, undefined, 403); }
       return true;
     }
+    if (path === '/app/migrate') {
+      if (!auth.actor.roles.some((r: string) => r === 'owner' || r === 'manager')) { view('Not available', html`<header class="ph"><h1>Not available</h1><p>Migration is for firm owners and practice managers.</p></header>`, undefined, 403); return true; }
+      const st = await R.inSession(c.db, auth.session, q => M.overview(q, auth.actor));
+      view('Migration', migrateView(st, auth.actor, auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'migrate');
+      return true;
+    }
     if (path === '/app/trust/export.csv') {
       const account = c.url.searchParams.get('account') ?? '';
       if (!UUID.test(account)) { send(c.res, 400, 'Bad request', 'text/plain; charset=utf-8'); return true; }
@@ -83,6 +91,25 @@ export const extraRoutes = {
         back(`/app/matters/${r.matterId}`, undefined, r.duplicate ? 'This request was already recorded: same matter.' : 'Inquiry recorded.');
       } catch (e) { back('/app/intake/new', e); }
       return true;
+    }
+    if (path.startsWith('/app/migrate/')) {
+      const to = '/app/migrate', pj = f.get('project') ?? '';
+      const go = async (ok: string, cmd: string, fn: (q: Q) => Promise<unknown>) => {
+        try { await W.inCommand(c.db, session, q => W.once(q, idem ? `${cmd}:${idem}` : null, cmd, actor.id, () => fn(q))); back(to, undefined, ok); }
+        catch (e) { back(to, e); }
+        return true;
+      };
+      switch (path) {
+        case '/app/migrate/create': return go('Project created.', 'migrate.create', q => M.createProject(q, actor, f.get('name') ?? '', f.get('source') ?? ''));
+        case '/app/migrate/stage': return go('File staged. Run a dry run to see the plan.', 'migrate.stage', q => M.stage(q, actor, pj, f.get('entity') as any, f.get('csv') ?? ''));
+        case '/app/migrate/dry-run': return go('Dry run complete. No live records changed.', 'migrate.dry_run', q => M.dryRun(q, actor, pj));
+        case '/app/migrate/approve': return go('Plan approved.', 'migrate.approve', q => M.approve(q, actor, pj, f.get('hash') ?? ''));
+        case '/app/migrate/import': return go('Imported.', 'migrate.import', q => M.runImport(q, actor, pj));
+        case '/app/migrate/reconcile': return go('Reconciliation recorded.', 'migrate.reconcile', q => M.reconcile(q, actor, pj));
+        case '/app/migrate/rollback': return go('Rolled back.', 'migrate.rollback', q => M.rollback(q, actor, pj));
+        case '/app/migrate/cutover': return go('Cut over. Rollback is closed.', 'migrate.cutover', q => M.cutover(q, actor, pj));
+      }
+      return false;
     }
     if (path.startsWith('/app/trust/')) {
       const to = '/app/trust';
