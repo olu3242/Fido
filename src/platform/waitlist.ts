@@ -1,6 +1,7 @@
 // Fido Early Access: public registration (validated, rate-limited, enumeration-safe), email
 // verification, opt-out, and the platform administration queue. Public lead data lives in
 // platform tables and never mixes with firm data.
+import { randomUUID } from 'node:crypto';
 import type { Db, Q } from '../db/client.ts';
 import { hashToken, token } from '../core/secrets.ts';
 import { deliver } from './email.ts';
@@ -147,4 +148,98 @@ export async function invitePilot(db: Db, adminSession: { personId: string }, id
     subject: 'Your Fido pilot workspace invitation',
     text: `You are invited to set up ${firmName.trim()} on Fido (pilot, staging environment).\nAccept within 7 days: ${baseUrl}/app/invite?token=${t}\nYou will sign in with your identity provider and set up multi-factor authentication.` });
   return r.f;
+}
+
+// ---------- B17: demo scheduling, migration interest, qualification, conversion ----------
+export const MATTERS_EST = { lt100: 'Under 100', '100-1k': '100–1,000', '1k-10k': '1,000–10,000', '10k+': 'Over 10,000', unknown: 'Unknown' } as const;
+export const DOCS_EST = { lt10gb: 'Under 10 GB', '10-100gb': '10–100 GB', '100gb+': 'Over 100 GB', unknown: 'Unknown' } as const;
+export const DATA_KINDS = { contacts: 'Contacts', matters: 'Matters', documents: 'Documents', time_billing: 'Time and billing', trust_history: 'Trust history', calendar: 'Calendar' } as const;
+export const EXPORT = { yes: 'Yes', no: 'No', unknown: 'Unknown' } as const;
+export const WINDOWS = { lt1m: 'Within a month', '1-3m': '1–3 months', '3-6m': '3–6 months', later: 'Later', unknown: 'Unknown' } as const;
+const bad = (m: string) => Object.assign(new Error(m), { status: 400 });
+
+/** Schedules a demonstration (one open slot per lead) and tells the lead by email if contact consent stands. */
+export async function scheduleDemo(db: Db, admin: { personId: string }, id: string, input: { when: string; durationMin: number; channel: string }) {
+  const when = new Date(input.when);
+  if (Number.isNaN(when.getTime())) throw bad('Enter a date and time.');
+  if (when.getTime() < Date.now() + 15 * 60_000) throw bad('Schedule at least 15 minutes ahead.');
+  if (when.getTime() > Date.now() + 90 * 86_400_000) throw bad('Schedule within 90 days.');
+  if (!Number.isInteger(input.durationMin) || input.durationMin < 15 || input.durationMin > 120) throw bad('Duration is 15–120 minutes.');
+  if (!['video', 'phone'].includes(input.channel)) throw bad('Choose video or phone.');
+  const lead = await db.tx({ firmId: null, personId: admin.personId }, async q => {
+    await requirePlatformAdmin(q);
+    const [r] = await q.query<{ id: string; email: string; status: string; contact_consent_at: string | null }>(`select id, email, status, contact_consent_at from waitlist_registrations where id = $1 and purged_at is null for update`, [id]);
+    if (!r) throw new PlatformForbidden('Unknown lead.');
+    if (!['qualified', 'demo_scheduled'].includes(r.status)) throw Object.assign(new Error(`A demonstration is scheduled for qualified leads; this lead is ${r.status}.`), { status: 409 });
+    await q.query(`update waitlist_demos set status = 'cancelled', outcome_note = 'Rescheduled', updated_at = now() where registration_id = $1 and status = 'scheduled'`, [id]);
+    const demoId = randomUUID();
+    await q.query(`insert into waitlist_demos(id, registration_id, scheduled_for, duration_min, channel, scheduled_by) values ($1,$2,$3,$4,$5,$6)`,
+      [demoId, id, when.toISOString(), input.durationMin, input.channel, admin.personId]);
+    if (r.status === 'qualified') await transition(q, id, 'demo_scheduled', `Demonstration ${when.toISOString().slice(0, 16)}Z`);
+    return { ...r, demoId };
+  });
+  if (!lead.contact_consent_at) return { demoId: lead.demoId, emailed: false };
+  const sent = await deliver(db, { kind: 'demo_scheduled', to: lead.email, idempotencyKey: 'demo:' + lead.demoId,
+    subject: 'Your Fido demonstration',
+    text: `Your Fido demonstration is scheduled for ${when.toUTCString()} (${input.durationMin} minutes, ${input.channel}).\nWe will send joining details before the call. Reply to this email to change the time.\nPlease do not send client or matter information before or during the demonstration.` });
+  return { demoId: lead.demoId, emailed: sent === 'sent' };
+}
+export async function recordDemoOutcome(q: Q, id: string, outcome: 'completed' | 'no_show' | 'cancelled', note: string) {
+  await requirePlatformAdmin(q);
+  if (!['completed', 'no_show', 'cancelled'].includes(outcome)) throw bad('Unknown outcome.');
+  const [d] = await q.query(`update waitlist_demos set status = $2, outcome_note = nullif($3, ''), updated_at = now() where registration_id = $1 and status = 'scheduled' returning id`, [id, outcome, note.trim().slice(0, 500)]);
+  if (!d) throw Object.assign(new Error('No scheduled demonstration for this lead.'), { status: 409 });
+  if (outcome === 'completed') await transition(q, id, 'demo_completed', 'Demonstration completed');
+}
+/** Migration interest: categorical estimates only (no free text), so no client data enters the pipeline. */
+export async function recordMigrationInterest(q: Q, author: string, id: string, f: URLSearchParams) {
+  await requirePlatformAdmin(q);
+  const v = { source: f.get('source_platform') ?? '', matters: f.get('matters_estimate') ?? '', docs: f.get('documents_estimate') ?? '',
+    kinds: [...new Set(f.getAll('data_kinds'))], exp: f.get('export_available') ?? '', win: f.get('target_window') ?? '' };
+  if (!has(PLATFORMS, v.source) || !has(MATTERS_EST, v.matters) || !has(DOCS_EST, v.docs) || !has(EXPORT, v.exp) || !has(WINDOWS, v.win) || v.kinds.some(k => !has(DATA_KINDS, k)))
+    throw bad('Choose from the listed options.');
+  const [r] = await q.query(`select status from waitlist_registrations where id = $1 and purged_at is null`, [id]);
+  if (!r) throw new PlatformForbidden('Unknown lead.');
+  await q.query(`insert into waitlist_migration_interest(registration_id, source_platform, matters_estimate, documents_estimate, data_kinds, export_available, target_window, recorded_by)
+      values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (registration_id) do update set source_platform = excluded.source_platform, matters_estimate = excluded.matters_estimate,
+      documents_estimate = excluded.documents_estimate, data_kinds = excluded.data_kinds, export_available = excluded.export_available, target_window = excluded.target_window,
+      recorded_by = excluded.recorded_by, recorded_at = now()`, [id, v.source, v.matters, v.docs, v.kinds, v.exp, v.win, author]);
+  if (['qualified', 'demo_completed'].includes(r.status)) await transition(q, id, 'migration_assessment', 'Migration interest recorded');
+}
+
+/**
+ * Explainable pilot-fit score. Advisory only: it never changes a lead's status; a platform
+ * administrator decides. Criteria follow the proposed pilot (estate planning, Texas, small firms).
+ */
+export function qualify(r: { status: string; verified_at: string | null; practice_area: string | null; jurisdiction: string | null; firm_size: string; role: string; interests: string[]; contact_consent_at: string | null }) {
+  const reasons: { points: number; why: string }[] = [];
+  const add = (points: number, why: string) => reasons.push({ points, why });
+  if (!r.contact_consent_at) return { score: 0, suggestion: 'do not contact' as const, reasons: [{ points: 0, why: 'Contact consent withdrawn' }] };
+  r.verified_at ? add(20, 'Email verified') : add(0, 'Email not verified yet');
+  r.practice_area === 'estate' ? add(25, 'Estate planning matches the pilot workflow') : add(0, r.practice_area ? 'Practice area is outside the pilot workflow' : 'No practice area given');
+  r.jurisdiction === 'US-TX' ? add(20, 'Texas is the proposed pilot jurisdiction') : add(0, r.jurisdiction ? 'Outside the proposed pilot jurisdiction' : 'No jurisdiction given');
+  ['solo', '2-5', '6-20'].includes(r.firm_size) ? add(15, 'Firm size fits the pilot') : add(0, 'Larger than the pilot scope');
+  ['owner', 'partner', 'operations'].includes(r.role) ? add(10, 'Decision maker or operations lead') : add(0, 'May need a decision maker involved');
+  if (r.interests.includes('design_partner') || r.interests.includes('early_access')) add(10, 'Asked for early access or design partnership');
+  if (r.interests.includes('migration')) add(0, 'Needs a migration assessment (authorized export required)');
+  if (r.interests.includes('trust')) add(0, 'Trust interest: native trust funds stay disabled; external ledger only');
+  const score = reasons.reduce((s, x) => s + x.points, 0);
+  return { score, suggestion: score >= 70 ? 'pilot fit' as const : score >= 40 ? 'review' as const : 'not a pilot fit now' as const, reasons };
+}
+export async function opsDetail(q: Q, id: string) {
+  await requirePlatformAdmin(q);
+  const demos = await q.query(`select id, scheduled_for, duration_min, channel, status, outcome_note from waitlist_demos where registration_id = $1 order by created_at desc`, [id]);
+  const [migration] = await q.query(`select * from waitlist_migration_interest where registration_id = $1`, [id]);
+  return { demos, migration: migration ?? null };
+}
+/** Stage conversion from the append-only event history, and demonstration attendance. */
+export async function conversion(q: Q) {
+  await requirePlatformAdmin(q);
+  const [base] = await q.query<{ n: number }>(`select count(*)::int n from waitlist_registrations`);
+  const reached = await q.query<{ k: string; n: number }>(`select to_status k, count(distinct registration_id)::int n from waitlist_events group by 1`);
+  const m = Object.fromEntries(reached.map(r => [r.k, r.n]));
+  const stages = ['email_verified', 'qualified', 'demo_scheduled', 'demo_completed', 'pilot_approved', 'invited', 'activated'];
+  const [d] = await q.query<{ done: number; missed: number }>(`select count(*) filter (where status = 'completed')::int done, count(*) filter (where status = 'no_show')::int missed from waitlist_demos`);
+  return { registered: base.n, stages: stages.map(s => ({ stage: s, reached: m[s] ?? 0, pct: base.n ? Math.round(100 * (m[s] ?? 0) / base.n) : 0 })),
+    demoAttendance: d.done + d.missed ? Math.round(100 * d.done / (d.done + d.missed)) : null };
 }

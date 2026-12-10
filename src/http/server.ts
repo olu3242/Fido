@@ -408,7 +408,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
     if (path === '/app/platform/waitlist') {
       const st = url.searchParams.get('status') || undefined;
       const status = st && (WL.STATUSES as readonly string[]).includes(st) ? st : undefined;
-      const body = await c.db.tx({ firmId: null, personId: session.personId }, async q => VA.waitlistQueue(await WL.queue(q, status), await WL.analytics(q), status, auth.csrf));
+      const body = await c.db.tx({ firmId: null, personId: session.personId }, async q => VA.waitlistQueue(await WL.queue(q, status), await WL.analytics(q), status, auth.csrf, await WL.conversion(q)));
       return view('Early-access pipeline', body, 'waitlist');
     }
     if (path === '/app/platform/ops') {
@@ -418,9 +418,9 @@ async function getRoutes(c: Ctx, auth: Auth) {
     if (path === '/app/platform/tenants') return view('Tenants', VC.tenantsView(await CM.tenants(c.db, session.personId), auth.csrf, msg, err), 'tenants');
     const lw = path.match(/^\/app\/platform\/waitlist\/([0-9a-f-]{36})$/);
     if (lw && UUID.test(lw[1])) {
-      const d = await c.db.tx({ firmId: null, personId: session.personId }, q => WL.lead(q, lw[1]));
+      const d = await c.db.tx({ firmId: null, personId: session.personId }, async q => { const l = await WL.lead(q, lw[1]); return l ? { l, ops: await WL.opsDetail(q, lw[1]) } : null; });
       if (!d) return view('Not found', V.notFoundView(), undefined, 404);
-      return view(d.r.firm_name, VA.waitlistLead(d, auth.csrf, err ?? undefined), 'waitlist');
+      return view(d.l.r.firm_name, VA.waitlistLead(d.l, auth.csrf, err ?? undefined, d.ops), 'waitlist');
     }
     return view('Not found', V.notFoundView(), undefined, 404);
   }
@@ -511,7 +511,7 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
     } catch (e) { return back(T, e); }
   }
   if (auth.platform) {
-    const lw = path.match(/^\/app\/platform\/waitlist\/([0-9a-f-]{36})\/(status|note|invite)$/);
+    const lw = path.match(/^\/app\/platform\/waitlist\/([0-9a-f-]{36})\/(status|note|invite|demo|demo-outcome|migration)$/);
     if (!lw || !UUID.test(lw[1])) return send(res, 404, 'Not found', 'text/plain');
     const to = `/app/platform/waitlist/${lw[1]}`;
     const ctx = { firmId: null, personId: session.personId };
@@ -519,6 +519,9 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
       if (lw[2] === 'status') await c.db.tx(ctx, q => WL.transition(q, lw[1], f.get('to') ?? '', f.get('note') ?? ''));
       if (lw[2] === 'note') await c.db.tx(ctx, q => WL.addNote(q, session.personId, lw[1], f.get('body') ?? ''));
       if (lw[2] === 'invite') await WL.invitePilot(c.db, session, lw[1], f.get('firm_name') ?? '', f.get('email') ?? '', baseUrl(c.req));
+      if (lw[2] === 'demo') await WL.scheduleDemo(c.db, session, lw[1], { when: (f.get('when') ?? '') + (/Z|[+-]\d\d:?\d\d$/.test(f.get('when') ?? '') ? '' : 'Z'), durationMin: Number(f.get('duration')), channel: f.get('channel') ?? '' });
+      if (lw[2] === 'demo-outcome') await c.db.tx(ctx, q => WL.recordDemoOutcome(q, lw[1], (f.get('outcome') ?? '') as any, f.get('note') ?? ''));
+      if (lw[2] === 'migration') await c.db.tx(ctx, q => WL.recordMigrationInterest(q, session.personId, lw[1], f));
       return back(to);
     } catch (e) {
       const m = (e as Error).message.match(/(?:waitlist|platform): (.*)/);
