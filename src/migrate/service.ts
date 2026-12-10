@@ -29,6 +29,8 @@ async function run(q: Q, a: Actor, projectId: string, kind: string, planHash: st
 
 export async function createProject(q: Q, a: Actor, name: string, source: string) {
   admin(a);
+  const [{ ok }] = await q.query(`select firm_entitled('migration') ok`);
+  if (!ok) throw new Conflict('Your plan does not include migration, or the subscription is not in good standing.');
   if (!(source in PROFILES)) throw new Invalid('Unsupported source. Available: Universal CSV, Clio CSV (assumed columns).');
   const n = clean(name, 120);
   if (n.length < 2) throw new Invalid('Name the migration project.');

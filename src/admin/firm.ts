@@ -119,6 +119,8 @@ export async function inviteStaff(db: Db, s: { firmId: string; personId: string 
       return r.id as string;
     } catch (e) {
       if (/one_open_invitation/.test((e as Error).message)) throw new Conflict('An open invitation already exists for that email.');
+      const seat = /seats: (.*)/.exec((e as Error).message);
+      if (seat) throw new Conflict(`No seat available: ${seat[1]}. Remove a member or change the plan.`);
       throw e;
     }
   });

@@ -61,11 +61,14 @@ export async function emitDaily(db: Db, date: string) {
 }
 export async function dispatch(db: Db, limit = 500) {
   const gate = await releaseGate(db);
-  const events = await db.admin.query(`select o.*, m.restricted from outbox o left join matters m on m.id = o.matter_id where o.dispatched_at is null order by o.id limit $1`, [limit]);
+  // Firms whose plan does not include agents (or that are suspended) get no agent work.
+  const events = await db.admin.query(`select o.*, m.restricted, exists (select 1 from firm_plan(o.firm_id) fp join firms f on f.id = o.firm_id where 'agents' = any(fp.entitlements)
+      and f.status in ('active','onboarding') and (fp.status in ('pilot','active') or (fp.status = 'trialing' and fp.trial_ends_at > now()))) entitled
+    from outbox o left join matters m on m.id = o.matter_id where o.dispatched_at is null order by o.id limit $1`, [limit]);
   let created = 0;
   for (const e of events) {
     // Agents never react to their own events, and never see restricted matters.
-    if (!e.restricted) for (const a of AGENTS.filter(x => x.triggers.includes(e.topic) && gate.has(x.key) && e.actor_agent !== x.key)) {
+    if (!e.restricted && e.entitled) for (const a of AGENTS.filter(x => x.triggers.includes(e.topic) && gate.has(x.key) && e.actor_agent !== x.key)) {
       await db.admin.query(`insert into firm_agents(firm_id, agent_key) values ($1, $2) on conflict do nothing`, [e.firm_id, a.key]);
       const [fa] = await db.admin.query(`select enabled, revoked_at from firm_agents where firm_id = $1 and agent_key = $2`, [e.firm_id, a.key]);
       if (!fa.enabled || fa.revoked_at) continue;
@@ -126,7 +129,7 @@ function toolImpls(db: Db, blobs: BlobStore, firmId: string): Record<string, (..
 export type RunOpts = { worker?: string; leaseMs?: number; timeoutMs?: number; model?: Model; faultAfterPersist?: (job: any) => boolean; noBackoff?: boolean };
 async function lease(db: Db, worker: string, leaseMs: number, skip: string[] = []) {
   const [j] = await db.admin.query(`update jobs set status = 'running', attempts = attempts + 1, lease_owner = $1, locked_until = now() + make_interval(secs => $2), updated_at = now()
-    where id = (select j.id from jobs j join firms f on f.id = j.firm_id where j.kind = 'agent' and f.agents_paused_at is null
+    where id = (select j.id from jobs j join firms f on f.id = j.firm_id where j.kind = 'agent' and f.agents_paused_at is null and f.status in ('active','onboarding')
                   and ((j.status = 'queued' and j.run_after <= now()) or (j.status = 'running' and j.locked_until < now())) and j.id <> all($3::uuid[])
                 order by j.run_after, j.created_at for update of j skip locked limit 1) returning *`, [worker, leaseMs / 1000, skip]);
   return j ?? null;
@@ -208,7 +211,7 @@ export function startWorker(db: Db, blobs: BlobStore, everyMs = 2000) {
   let busy = false;
   const t = setInterval(async () => {
     if (busy) return; busy = true;
-    try { await emitDaily(db, new Date().toISOString().slice(0, 10)); await runOnce(db, blobs); }
+    try { const day = new Date().toISOString().slice(0, 10); await emitDaily(db, day); await db.admin.query(`select record_usage($1)`, [day]); await runOnce(db, blobs); }
     catch (e) { console.error(JSON.stringify({ level: 'error', msg: 'agent worker tick failed', error: (e as Error).message })); }
     finally { busy = false; }
   }, everyMs);

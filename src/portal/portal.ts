@@ -18,6 +18,10 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const has = (a: Actor, ...r: string[]) => r.some(x => a.roles.includes(x as any));
 
 // ---------- staff side ----------
+export async function entitled(q: Q, feature: string) {
+  const [{ ok }] = await q.query(`select firm_entitled($1) ok`, [feature]);
+  if (!ok) throw new Conflict(`Your plan does not include ${feature === 'portal' ? 'the client portal' : feature}, or the subscription is not in good standing.`);
+}
 async function staffOn(q: Q, a: Actor, matterId: string) {
   if (!has(a, 'lawyer', 'paralegal', 'owner', 'manager')) throw new Forbidden('Client portal access is managed by the matter team.');
   return matterRow(q, matterId);  // can_see_matter: restricted matters need membership on the wall
@@ -30,6 +34,7 @@ async function issueToken(q: Q, accountId: string, purpose: 'invitation' | 'sign
 /** Grants a client scoped access to one matter and sends an invitation (mock email). */
 export async function inviteClient(q: Q, a: Actor, matterId: string, o: { email: string; scopes: string[] }, baseUrl: string): Promise<{ accountId: string; grantId: string; message: Message }> {
   const m = await staffOn(q, a, matterId);
+  await entitled(q, 'portal');
   const email = o.email.trim().toLowerCase();
   if (!EMAIL.test(email)) throw new Invalid('Enter the client email.');
   const scopes = [...new Set(o.scopes)].filter(s => (SCOPES as readonly string[]).includes(s));

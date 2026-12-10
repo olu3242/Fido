@@ -19,6 +19,8 @@ import { readMultipart } from './multipart.ts';
 import * as B from '../billing/billing.ts';
 import { portalRoutes } from './portal_routes.ts';
 import * as VP from './views_portal.ts';
+import * as CM from '../commercial/commercial.ts';
+import * as VC from './views_commercial.ts';
 import * as P from '../portal/portal.ts';
 import * as VW from './views_workflow.ts';
 import * as VO from './views_ops.ts';
@@ -90,6 +92,8 @@ async function authenticate(c: Ctx): Promise<Auth | 'mfa' | 'choose' | null> {
   const actor = await R.inSession(c.db, session, q => R.loadActor(q, s.person_id));
   if (!actor) return null;
   if (s.method === 'demo' && actor.environment !== 'demo') return null; // demo personas only exist in demo firms
+  const [fs] = await c.db.admin.query(`select status from firms where id = $1`, [s.firm_id]);
+  if (!fs || !['active', 'onboarding'].includes(fs.status)) return null;  // suspended or offboarded tenant
   return { sessionId: s.id, session, actor, method: s.method, platform: false, csrf };
 }
 
@@ -327,10 +331,11 @@ async function mfaRoutes(c: Ctx) {
 }
 
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
-  const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }]
+  const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }]
     : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
        { href: '/app/agents', label: 'Agents', key: 'agents' },
+       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'finance') ? [{ href: '/app/trust', label: 'Trust accounting', key: 'trust' }] : []),
        { href: '/app/documents', label: 'Documents', key: 'documents' },
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/workload', label: 'Workload', key: 'workload' }, { href: '/app/migrate', label: 'Migration', key: 'migrate' }, { href: '/app/admin', label: 'Administration', key: 'admin' }] : [])];
@@ -354,6 +359,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
       const body = await c.db.tx({ firmId: null, personId: session.personId }, async q => VA.waitlistQueue(await WL.queue(q, status), await WL.analytics(q), status, auth.csrf));
       return view('Early-access pipeline', body, 'waitlist');
     }
+    if (path === '/app/platform/tenants') return view('Tenants', VC.tenantsView(await CM.tenants(c.db, session.personId), auth.csrf, msg, err), 'tenants');
     const lw = path.match(/^\/app\/platform\/waitlist\/([0-9a-f-]{36})$/);
     if (lw && UUID.test(lw[1])) {
       const d = await c.db.tx({ firmId: null, personId: session.personId }, q => WL.lead(q, lw[1]));
@@ -368,6 +374,11 @@ async function getRoutes(c: Ctx, auth: Auth) {
     if (!actor.roles.some(r => r === 'owner' || r === 'manager')) return view('Not available', V.forbiddenView('Administration is for owners and practice managers.'), undefined, 403);
     const o = await R.inSession(c.db, session, q => F.overview(q, actor));
     return view('Administration', VA.adminView(o, { id: actor.id, owner: actor.roles.includes('owner') }, auth.csrf, msg ?? undefined, err ?? undefined), 'admin');
+  }
+  if (path === '/app/admin/plan') {
+    if (!actor.roles.some(r => r === 'owner' || r === 'manager')) return view('Not available', V.forbiddenView('The plan page is for owners and practice managers.'), undefined, 403);
+    const s = await R.inSession(c.db, session, q => CM.subscriptionState(q, actor));
+    return view('Plan and data', VC.subscriptionView(s, actor.roles.includes('owner'), auth.csrf, msg, err), 'plan');
   }
   const w = path.match(/^\/app\/w\/(\w+)$/);
   if (w) {
@@ -428,6 +439,15 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
   const run = async (to: string, ok: string, fn: (q: any) => Promise<unknown>) => {
     try { await R.inSession(c.db, session, fn); return back(to, undefined, ok); } catch (e) { return back(to, e); }
   };
+  if (auth.platform && path.startsWith('/app/platform/tenants/')) {
+    const T = '/app/platform/tenants';
+    try {
+      if (path === '/app/platform/tenants/status') await CM.setTenantStatus(c.db, session.personId, f.get('firm') ?? '', f.get('status') ?? '', f.get('reason') ?? '');
+      else if (path === '/app/platform/tenants/plan') await CM.setPlan(c.db, session.personId, f.get('firm') ?? '', f.get('plan') ?? '', f.get('status') ?? '', Number(f.get('trial') ?? 0));
+      else return send(res, 404, 'Not found', 'text/plain');
+      return back(T, undefined, 'Saved.');
+    } catch (e) { return back(T, e); }
+  }
   if (auth.platform) {
     const lw = path.match(/^\/app\/platform\/waitlist\/([0-9a-f-]{36})\/(status|note|invite)$/);
     if (!lw || !UUID.test(lw[1])) return send(res, 404, 'Not found', 'text/plain');
@@ -454,6 +474,11 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
     case '/app/admin/role/revoke': return run(A, 'Role revoked.', q => F.revokeRole(q, actor, f.get('person') ?? '', f.get('role') ?? ''));
     case '/app/admin/deactivate': return run(A, 'Membership deactivated and sessions revoked.', q => F.deactivate(q, actor, f.get('person') ?? '', f.get('reason') ?? ''));
     case '/app/admin/invite/revoke': return run(A, 'Invitation revoked.', q => F.revokeInvitation(q, actor, f.get('id') ?? ''));
+    case '/app/admin/export':
+      try {
+        const x = await R.inSession(c.db, session, q => CM.exportFirm(q, c.blobs, actor));
+        return send(res, 200, x.body, 'application/json; charset=utf-8', { 'content-disposition': `attachment; filename="fido-export-${x.id}.json"`, 'x-content-sha256': x.sha256, 'cache-control': 'no-store' });
+      } catch (e) { return back('/app/admin/plan', e); }
     case '/app/admin/invite':
       try { await F.inviteStaff(c.db, session, actor, { email: f.get('email') ?? '', roles: f.getAll('roles') }, baseUrl(c.req)); return back(A, undefined, 'Invitation sent (mock email).'); }
       catch (e) { return back(A, e); }
