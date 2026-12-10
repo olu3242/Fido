@@ -17,6 +17,8 @@ import { billingView, mockCheckout } from './views_billing.ts';
 import { mockPayments, paymentProvider, signWebhook } from '../billing/provider.ts';
 import { deliver } from '../platform/email.ts';
 import * as P from '../portal/portal.ts';
+import * as AR from '../agents/runtime.ts';
+import { agentsView } from './views_agents.ts';
 
 type Back = (to: string, e?: unknown, ok?: string) => void;
 type View = (title: string, body: Html, active?: string, status?: number) => void;
@@ -79,6 +81,11 @@ export const extraRoutes = {
         const i = await R.inSession(c.db, auth.session, q => B.intentByRef(q, c.url.searchParams.get('ref') ?? ''));
         view('Simulated checkout', mockCheckout(i, auth.csrf), 'billing');
       }
+      return true;
+    }
+    if (path === '/app/agents') {
+      const st = await R.inSession(c.db, auth.session, async q => ({ queue: await AR.reviewQueue(q, auth.actor), o: await AR.overview(q), paused: !!(await q.query(`select agents_paused_at from firms where id = app_firm()`))[0].agents_paused_at }));
+      view('Agents', agentsView(st, auth.actor, auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'agents');
       return true;
     }
     if (path === '/app/migrate') {
@@ -154,6 +161,24 @@ export const extraRoutes = {
         case '/app/migrate/reconcile': return go('Reconciliation recorded.', 'migrate.reconcile', q => M.reconcile(q, actor, pj));
         case '/app/migrate/rollback': return go('Rolled back.', 'migrate.rollback', q => M.rollback(q, actor, pj));
         case '/app/migrate/cutover': return go('Cut over. Rollback is closed.', 'migrate.cutover', q => M.cutover(q, actor, pj));
+      }
+      return false;
+    }
+    if (path.startsWith('/app/agents/')) {
+      const to = '/app/agents';
+      switch (path) {
+        case '/app/agents/decide': {
+          try {
+            let m: any = null;
+            await W.inCommand(c.db, session, q => W.once(q, idem ? `agents.decide:${idem}` : null, 'agents.decide', actor.id, async () => { const r = await AR.decide(q, actor, c.blobs, f.get('proposal') ?? '', f.get('decision') === 'reject' ? 'reject' : 'approve', f.get('hash') ?? '', f.get('note') ?? ''); m = r.message; return r.receipt; }));
+            if (m) await deliver(c.db, m);
+            back(to, undefined, f.get('decision') === 'reject' ? 'Rejected.' : 'Accepted and executed. The receipt is below.');
+          } catch (e) { back(to, e); }
+          return true;
+        }
+        case '/app/agents/pause': return run(to, f.get('paused') === '1' ? 'Agents paused.' : 'Agents resumed.', 'agents.pause', q => AR.setPaused(q, actor, f.get('paused') === '1'));
+        case '/app/agents/revoke': return run(to, f.get('revoke') === '1' ? 'Agent revoked. Its queued work and open proposals were withdrawn.' : 'Agent restored.', 'agents.revoke', q => AR.revokeAgent(q, actor, f.get('agent') ?? '', f.get('revoke') === '1'));
+        case '/app/agents/requeue': return run(to, 'Queued for retry.', 'agents.requeue', q => AR.requeue(q, actor, f.get('job') ?? ''));
       }
       return false;
     }

@@ -330,6 +330,7 @@ function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, sta
   const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }]
     : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
+       { href: '/app/agents', label: 'Agents', key: 'agents' },
        ...(a.actor.roles.some(r => r === 'owner' || r === 'finance') ? [{ href: '/app/trust', label: 'Trust accounting', key: 'trust' }] : []),
        { href: '/app/documents', label: 'Documents', key: 'documents' },
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/workload', label: 'Workload', key: 'workload' }, { href: '/app/migrate', label: 'Migration', key: 'migrate' }, { href: '/app/admin', label: 'Administration', key: 'admin' }] : [])];

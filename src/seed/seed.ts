@@ -55,6 +55,8 @@ export async function seed(db: Db, blobs: BlobStore, opts: { now?: Date } = {}):
     for (const c of F.clients) await q.query('insert into clients(id,firm_id,name,email) values ($1,$2,$3,$4)', [seedId('client:' + c.key), fid(c.firm), c.name, c.email]);
 
     for (const m of F.matters) await seedMatter(q, blobs, m, { at, date });
+    // Seeded history is not a stream of new events: agents start from what happens next.
+    await q.query(`update outbox set dispatched_at = now() where dispatched_at is null`);
     await q.query('commit');
   } catch (e) { await q.query('rollback'); throw e; }
   return { seeded: true, firms: F.firms.length, matters: F.matters.length };

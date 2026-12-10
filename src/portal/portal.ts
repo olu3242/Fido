@@ -196,7 +196,11 @@ export async function matterView(q: Q, matterId: string) {
 export async function clientMessage(q: Q, matterId: string, body: string) {
   const text = body.trim();
   if (!text || text.length > 5000) throw new Invalid('Write a message (up to 5,000 characters).');
-  try { await q.query(`insert into portal_messages(id, firm_id, matter_id, account_id, direction, body) values (gen_random_uuid(), app_firm(), $1, app_portal(), 'from_client', $2)`, [matterId, text]); }
+  try {
+    const id = randomUUID();
+    await q.query(`insert into portal_messages(id, firm_id, matter_id, account_id, direction, body) values ($1, app_firm(), $2, app_portal(), 'from_client', $3)`, [id, matterId, text]);
+    await q.query(`insert into audit_events(firm_id, actor_agent, action, subject_type, subject_id, matter_id, data) values (app_firm(), 'client-portal', 'portal.message_received', 'portal_message', $1, $2, $3)`, [id, matterId, JSON.stringify({ account: null, length: text.length })]);
+  }
   catch (e) { if (/row-level security/.test((e as Error).message)) throw new Forbidden('Not available.'); throw e; }
 }
 export async function clientCompleteTask(q: Q, taskId: string) {

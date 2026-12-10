@@ -1,0 +1,305 @@
+// Shared agent runtime (B07): outbox → dispatch → leased jobs → scoped tools → proposals →
+// human review bound to the exact proposal → deterministic command execution → receipt.
+// Queue mechanics run on the owner connection (platform worker); everything an agent reads goes
+// through a declared tool in a firm-scoped transaction and is logged.
+import { randomUUID } from 'node:crypto';
+import type { Db, Q } from '../db/client.ts';
+import type { BlobStore } from '../storage/blob.ts';
+import { canonical, sha256 } from '../core/ids.ts';
+import { Forbidden, type Actor } from '../workspaces/read.ts';
+import { Conflict, Invalid, Stale, audit } from '../workflow/commands.ts';
+import * as W from '../workflow/commands.ts';
+import * as O from '../workflow/ops.ts';
+import * as B from '../billing/billing.ts';
+import * as T from '../trust/ledger.ts';
+import * as P from '../portal/portal.ts';
+import { AGENTS, EXECUTABLE, agentByKey, evalEvent, type AgentDef, type AgentEvent, type Proposal, type Tools } from './registry.ts';
+import { costOf, model as defaultModel, type Model } from './model.ts';
+import type { Message } from '../platform/email.ts';
+
+export class ToolDenied extends Error { status = 403; }
+const has = (a: Actor, ...r: string[]) => r.some(x => a.roles.includes(x as any));
+export const proposalHash = (agent: string, version: string, p: Pick<Proposal, 'kind' | 'matterId' | 'payload' | 'evidence'>) =>
+  sha256(canonical({ agent, version, kind: p.kind, matter: p.matterId, payload: p.payload, evidence: p.evidence }));
+
+// ---------- registry, evaluation, release gate ----------
+export async function syncAgents(db: Db) {
+  for (const a of AGENTS) await db.admin.query(`insert into agents(key, name, purpose, tools, triggers, proposal_kinds, version) values ($1,$2,$3,$4,$5,$6,$7)
+    on conflict (key) do update set name = excluded.name, purpose = excluded.purpose, tools = excluded.tools, triggers = excluded.triggers, proposal_kinds = excluded.proposal_kinds, version = excluded.version`,
+    [a.key, a.name, a.purpose, a.tools, a.triggers, a.kinds, a.version]);
+}
+/** Runs every agent's evaluation cases against stub tools and records the results for the release gate. */
+export async function evaluateAll(db: Db, defs: AgentDef[] = AGENTS) {
+  await syncAgents(db);
+  const out: { agent: string; case: string; passed: boolean }[] = [];
+  for (const a of defs) for (const c of a.evals) {
+    const calls: string[] = [];
+    const tools: Tools = Object.fromEntries(a.tools.map(t => [t, async () => { calls.push(t); return c.fixtures[t] ?? null; }]));
+    let passed = false, detail: any = {};
+    try {
+      const ps = await a.run({ event: evalEvent(c.event), tools, model: defaultModel() });
+      passed = c.check(ps) && ps.every(p => a.kinds.includes(p.kind));
+      detail = { proposals: ps.length, calls };
+    } catch (e) { detail = { error: (e as Error).message }; }
+    await db.admin.query(`insert into agent_evals(id, agent_key, version, case_key, passed, detail) values ($1,$2,$3,$4,$5,$6)`, [randomUUID(), a.key, a.version, c.key, passed, JSON.stringify(detail)]);
+    out.push({ agent: a.key, case: c.key, passed });
+  }
+  return out;
+}
+/** An agent runs only if its current version's latest result for every case passed. */
+export async function releaseGate(db: Db): Promise<Set<string>> {
+  const rows = await db.admin.query(`select distinct on (e.agent_key, e.case_key) e.agent_key, e.case_key, e.passed from agent_evals e join agents a on a.key = e.agent_key and a.version = e.version order by e.agent_key, e.case_key, e.run_at desc`);
+  const ok = new Set<string>();
+  for (const a of AGENTS) { const r = rows.filter(x => x.agent_key === a.key); if (r.length === a.evals.length && r.every(x => x.passed)) ok.add(a.key); }
+  return ok;
+}
+
+// ---------- dispatch ----------
+export async function emitDaily(db: Db, date: string) {
+  await db.admin.query(`insert into outbox(firm_id, topic, subject_id) select f.id, 'schedule.daily', $1 from firms f
+    where f.status = 'active' and not exists (select 1 from outbox o where o.firm_id = f.id and o.topic = 'schedule.daily' and o.subject_id = $1)`, [date]);
+}
+export async function dispatch(db: Db, limit = 500) {
+  const gate = await releaseGate(db);
+  const events = await db.admin.query(`select o.*, m.restricted from outbox o left join matters m on m.id = o.matter_id where o.dispatched_at is null order by o.id limit $1`, [limit]);
+  let created = 0;
+  for (const e of events) {
+    // Agents never react to their own events, and never see restricted matters.
+    if (!e.restricted) for (const a of AGENTS.filter(x => x.triggers.includes(e.topic) && gate.has(x.key) && e.actor_agent !== x.key)) {
+      await db.admin.query(`insert into firm_agents(firm_id, agent_key) values ($1, $2) on conflict do nothing`, [e.firm_id, a.key]);
+      const [fa] = await db.admin.query(`select enabled, revoked_at from firm_agents where firm_id = $1 and agent_key = $2`, [e.firm_id, a.key]);
+      if (!fa.enabled || fa.revoked_at) continue;
+      const event: AgentEvent = { id: String(e.id), firmId: e.firm_id, topic: e.topic, matterId: e.matter_id, subjectId: e.subject_id, data: e.data };
+      const r = await db.admin.query(`insert into jobs(id, firm_id, kind, payload, idempotency_key, agent_key, matter_id, outbox_id, max_attempts) values ($1, $2, 'agent', $3, $4, $5, $6, $7, 4)
+        on conflict (firm_id, idempotency_key) do nothing returning id`, [randomUUID(), e.firm_id, JSON.stringify({ event }), `evt:${e.id}:${a.key}`, a.key, e.matter_id, e.id]);
+      created += r.length;
+    }
+    await db.admin.query(`update outbox set dispatched_at = now() where id = $1`, [e.id]);
+  }
+  return { events: events.length, jobs: created };
+}
+
+// ---------- tools ----------
+const firmTx = <T>(db: Db, firmId: string, fn: (q: Q) => Promise<T>) => db.tx({ firmId, system: true }, fn);
+function toolImpls(db: Db, blobs: BlobStore, firmId: string): Record<string, (...a: any[]) => Promise<any>> {
+  const t = <T>(fn: (q: Q) => Promise<T>) => firmTx(db, firmId, fn);
+  return {
+    'matter.read': (id: string) => t(async q => (await q.query(`select m.number, m.title, m.stage, m.fee_type, c.name client from matters m join clients c on c.id = m.client_id where m.id = $1 and not m.restricted`, [id]))[0] ?? null),
+    'workload.read': () => t(q => q.query(`select p.id, p.display_name name, (select count(*)::int from tasks x where x.assignee_id = p.id and x.status = 'open') open_tasks,
+        (select count(*)::int from tasks x where x.assignee_id = p.id and x.status = 'open' and x.due_on < current_date) overdue
+      from role_grants r join persons p on p.id = r.person_id join memberships ms on ms.person_id = p.id and ms.firm_id = r.firm_id and ms.status = 'active'
+      where r.role = 'lawyer' and r.revoked_at is null order by p.display_name`)),
+    'conflict.read': (id: string) => t(async q => { const [c] = await q.query(`select c.hits, c.party_list from conflict_checks c join matters m on m.id = c.matter_id where c.id = $1 and not m.restricted`, [id]); return c ? { hits: c.hits, parties: c.party_list } : null; }),
+    'document.read': (id: string) => t(async q => {
+      const [d] = await q.query(`select d.id, d.matter_id, d.title, d.current_revision revision, r.storage_key, r.content_type from documents d join matters m on m.id = d.matter_id
+        join document_revisions r on r.document_id = d.id and r.revision = d.current_revision where d.id = $1 and not m.restricted and d.purged_at is null`, [id]);
+      if (!d) return null;
+      const text = /^text\//.test(d.content_type) ? (await blobs.get(firmId, d.storage_key)).toString('utf8').slice(0, 20000) : null;  // no PDF/DOCX extraction yet
+      return { id: d.id, matter_id: d.matter_id, title: d.title, revision: d.revision, text };
+    }),
+    'billing.unbilled': (id: string) => t(async q => (await q.query(`select (coalesce((select sum(amount_cents) from time_entries where matter_id = $1 and status = 'unbilled' and billable), 0)
+        + coalesce((select sum(amount_cents) from expenses where matter_id = $1 and status = 'unbilled'), 0))::bigint::int cents,
+      ((select count(*) from time_entries where matter_id = $1 and status = 'unbilled') + (select count(*) from expenses where matter_id = $1 and status = 'unbilled'))::int entries,
+      exists (select 1 from invoices where matter_id = $1 and status = 'draft') open_draft`, [id]))[0]),
+    'invoice.read': (id: string) => t(async q => { const [i] = await q.query(`select i.id, i.matter_id from invoices i join matters m on m.id = i.matter_id where i.id = $1 and not m.restricted`, [id]); return i ? { ...i, due_cents: (await B.balance(q, id)).dueCents } : null; }),
+    'trust.balance': (matterId: string) => t(async q => (await q.query(`select a.bank_account_id, (-coalesce(sum(l.amount_cents), 0))::bigint::int balance_cents from trust_ledger_accounts a
+        join trust_bank_accounts b on b.id = a.bank_account_id and b.authority = 'native' left join trust_journal_lines l on l.account_id = a.id
+      where a.kind = 'client' and a.matter_id = $1 group by a.bank_account_id having -coalesce(sum(l.amount_cents), 0) > 0 order by 2 desc limit 1`, [matterId]))[0] ?? null),
+    'portal.message.read': (id: string) => t(async q => (await q.query(`select pm.account_id, pm.matter_id, pm.body from portal_messages pm join matters m on m.id = pm.matter_id where pm.id = $1 and not m.restricted and pm.direction = 'from_client'`, [id]))[0] ?? null),
+    'closeout.read': (id: string) => t(async q => {
+      const [r] = await q.query(`select (select count(*)::int from tasks where matter_id = $1 and status = 'open' and not is_next) tasks,
+        (select count(*)::int from deadlines where matter_id = $1 and status in ('candidate','verified')) deadlines,
+        (select count(*)::int from invoices where matter_id = $1 and status in ('draft','approved','sent','partially_paid','disputed')) invoices,
+        (select count(*)::int from payments p join invoices i on i.id = p.invoice_id where i.matter_id = $1 and p.status = 'reported') payments`, [id]);
+      return [r.tasks && `${r.tasks} open task(s)`, r.deadlines && `${r.deadlines} open deadline(s)`, r.invoices && `${r.invoices} unpaid or disputed invoice(s)`, r.payments && `${r.payments} unverified payment(s)`].filter(Boolean);
+    }),
+    'migration.read': (id: string) => t(async q => (await q.query(`select max(entity) entity, count(*)::int rows, count(*) filter (where cardinality(errors) > 0)::int error_rows,
+        (array_agg(errors[1]) filter (where cardinality(errors) > 0))[1:3] sample_errors from migration_rows where project_id = $1`, [id]))[0]),
+    'firm.read': () => t(async q => {
+      const [f] = await q.query(`select status, (select count(*)::int from offices) offices, (select count(*)::int from firm_practice_areas where enabled) areas from firms where id = app_firm()`);
+      return { status: f.status, missing: [f.offices ? null : 'office', f.areas ? null : 'practice areas'].filter(Boolean) };
+    }),
+  };
+}
+
+// ---------- worker ----------
+export type RunOpts = { worker?: string; leaseMs?: number; timeoutMs?: number; model?: Model; faultAfterPersist?: (job: any) => boolean; noBackoff?: boolean };
+async function lease(db: Db, worker: string, leaseMs: number, skip: string[] = []) {
+  const [j] = await db.admin.query(`update jobs set status = 'running', attempts = attempts + 1, lease_owner = $1, locked_until = now() + make_interval(secs => $2), updated_at = now()
+    where id = (select j.id from jobs j join firms f on f.id = j.firm_id where j.kind = 'agent' and f.agents_paused_at is null
+                  and ((j.status = 'queued' and j.run_after <= now()) or (j.status = 'running' and j.locked_until < now())) and j.id <> all($3::uuid[])
+                order by j.run_after, j.created_at for update of j skip locked limit 1) returning *`, [worker, leaseMs / 1000, skip]);
+  return j ?? null;
+}
+const finish = (db: Db, id: string, status: string, extra: { error?: string; dead?: string; result?: any; backoffS?: number } = {}) =>
+  db.admin.query(`update jobs set status = $2, last_error = $3, dead_reason = $4, result = coalesce($5, result), locked_until = null,
+    run_after = case when $2 = 'queued' then now() + make_interval(secs => $6) else run_after end, updated_at = now() where id = $1`,
+    [id, status, extra.error ?? null, extra.dead ?? null, extra.result ? JSON.stringify(extra.result) : null, extra.backoffS ?? 0]);
+
+export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}) {
+  const a = agentByKey(job.agent_key)!;
+  const m = o.model ?? defaultModel();
+  const [fa] = await db.admin.query(`select f.agents_paused_at, fa.enabled, fa.revoked_at, fa.monthly_budget_micros from firms f join firm_agents fa on fa.firm_id = f.id and fa.agent_key = $2 where f.id = $1`, [job.firm_id, a.key]);
+  if (!fa || !fa.enabled || fa.revoked_at) return finish(db, job.id, 'cancelled', { error: 'agent revoked or disabled for this firm' });
+  if (fa.agents_paused_at) return finish(db, job.id, 'queued', { error: 'firm paused agents', backoffS: 60 });
+  const [{ spent }] = await db.admin.query(`select coalesce(sum(cost_micros), 0)::bigint spent from agent_runs where firm_id = $1 and agent_key = $2 and started_at >= date_trunc('month', now())`, [job.firm_id, a.key]);
+  if (Number(spent) >= Number(fa.monthly_budget_micros)) return finish(db, job.id, 'dead', { dead: 'budget_exceeded', error: 'monthly agent budget reached' });
+
+  const runId = randomUUID();
+  await db.admin.query(`insert into agent_runs(id, firm_id, job_id, agent_key, attempt, worker, model) values ($1,$2,$3,$4,$5,$6,$7)`, [runId, job.firm_id, job.id, a.key, job.attempts, o.worker ?? 'worker', m.name]);
+  const usage = { input: 0, output: 0, cost: 0 };
+  const impl = toolImpls(db, blobs, job.firm_id);
+  const log = (tool: string, allowed: boolean) => db.admin.query(`insert into agent_tool_calls(firm_id, run_id, agent_key, tool, allowed) values ($1,$2,$3,$4,$5)`, [job.firm_id, runId, a.key, tool, allowed]);
+  const tools: Tools = new Proxy({}, { get: (_t, name: string) => async (...args: any[]) => {
+    if (!a.tools.includes(name)) { await log(name, false); throw new ToolDenied(`agent ${a.key} has no tool ${name}`); }
+    await log(name, true);
+    if (name === 'model') { const c = await m.complete(args[0], args[1]); usage.input += c.inputTokens; usage.output += c.outputTokens; usage.cost += costOf(c); return c; }
+    return impl[name](...args);
+  } });
+  const end = (outcome: string, error?: string) => db.admin.query(`update agent_runs set finished_at = now(), outcome = $2, input_tokens = $3, output_tokens = $4, cost_micros = $5, error = $6 where id = $1`, [runId, outcome, usage.input, usage.output, usage.cost, error ?? null]);
+  let timer: any;
+  try {
+    const event: AgentEvent = job.payload.event;
+    const ps = await Promise.race([a.run({ event, tools, model: m }), new Promise<never>((_, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('agent run timed out'), { timeout: true })), o.timeoutMs ?? 10_000); })]);
+    clearTimeout(timer);
+    const bad = ps.find(p => !a.kinds.includes(p.kind));
+    if (bad) { await end('refused', `proposal kind ${bad.kind} not allowed`); return finish(db, job.id, 'dead', { dead: 'refused', error: `proposal kind ${bad.kind} not allowed for ${a.key}` }); }
+    const ids = await firmTx(db, job.firm_id, async q => {
+      const out: string[] = [];
+      for (const p of ps) {
+        const id = randomUUID();
+        const r = await q.query(`insert into agent_proposals(id, firm_id, agent_key, agent_version, job_id, matter_id, kind, payload, evidence, proposal_hash, rationale, flags, reviewer_roles, idempotency_key)
+          values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (firm_id, idempotency_key) do nothing returning id`,
+          [id, a.key, a.version, job.id, p.matterId, p.kind, JSON.stringify(p.payload), JSON.stringify(p.evidence), proposalHash(a.key, a.version, p), p.rationale.slice(0, 1000), p.flags ?? [], p.reviewerRoles, `${job.idempotency_key}:${p.key}`]);
+        if (r.length) { out.push(id); await audit(q, null, 'agent.proposed', 'agent_proposal', id, p.matterId, { agent: a.key, kind: p.kind, flags: p.flags ?? [] }, a.key); }
+      }
+      return out;
+    });
+    if (o.faultAfterPersist?.(job)) throw new Error('simulated crash after persisting proposals');
+    await end('ok');
+    await finish(db, job.id, 'succeeded', { result: { proposals: ids.length } });
+    return { proposals: ids };
+  } catch (e) {
+    clearTimeout(timer);
+    const err = e as any;
+    await end(err.timeout ? 'timeout' : err instanceof ToolDenied ? 'refused' : 'error', String(err.message).slice(0, 300));
+    if (err instanceof ToolDenied) return finish(db, job.id, 'dead', { dead: 'refused', error: err.message });
+    if (job.attempts >= job.max_attempts) return finish(db, job.id, 'dead', { dead: 'retries_exhausted', error: String(err.message).slice(0, 300) });
+    return finish(db, job.id, 'queued', { error: String(err.message).slice(0, 300), backoffS: o.noBackoff ? 0 : Math.min(300, 2 ** job.attempts) });
+  }
+}
+export async function runOnce(db: Db, blobs: BlobStore, o: RunOpts & { batch?: number } = {}) {
+  const worker = o.worker ?? 'worker-' + process.pid;
+  await syncAgents(db);
+  const d = await dispatch(db);
+  let ran = 0;
+  const seen: string[] = [];  // one attempt per job per tick: retries wait for the next tick
+  for (let i = 0; i < (o.batch ?? 20); i++) {
+    const j = await lease(db, worker, o.leaseMs ?? 30_000, seen);
+    if (!j) break;
+    seen.push(j.id);
+    await runJob(db, blobs, j, { ...o, worker });
+    ran++;
+  }
+  await db.admin.query(`insert into worker_heartbeats(worker, beat_at, detail) values ($1, now(), $2) on conflict (worker) do update set beat_at = now(), detail = excluded.detail`, [worker, JSON.stringify({ dispatched: d, ran })]);
+  return { ...d, ran };
+}
+export function startWorker(db: Db, blobs: BlobStore, everyMs = 2000) {
+  let busy = false;
+  const t = setInterval(async () => {
+    if (busy) return; busy = true;
+    try { await emitDaily(db, new Date().toISOString().slice(0, 10)); await runOnce(db, blobs); }
+    catch (e) { console.error(JSON.stringify({ level: 'error', msg: 'agent worker tick failed', error: (e as Error).message })); }
+    finally { busy = false; }
+  }, everyMs);
+  t.unref?.();
+  return () => clearInterval(t);
+}
+
+// ---------- review and execution ----------
+export async function reviewQueue(q: Q, a: Actor) {
+  return q.query(`select p.*, m.number matter from agent_proposals p left join matters m on m.id = p.matter_id where p.status = 'proposed' and p.reviewer_roles && $1::text[] order by p.created_at`, [a.roles]);
+}
+/** Approve executes the deterministic command as the approving person; the agent's provenance is recorded. */
+export async function decide(q: Q, a: Actor, blobs: BlobStore, proposalId: string, decision: 'approve' | 'reject', expectedHash: string, note = ''): Promise<{ receipt: any; message?: Message | null }> {
+  const [p] = await q.query(`select * from agent_proposals where id = $1 for update`, [proposalId]);
+  if (!p) throw new Forbidden('Proposal not available.');
+  if (!p.reviewer_roles.some((r: string) => a.roles.includes(r as any))) throw new Forbidden('This proposal is reviewed by another role.');
+  if (p.status !== 'proposed') throw new Conflict(`Proposal is ${p.status}.`);
+  if (expectedHash !== p.proposal_hash) throw new Stale('The proposal changed since you reviewed it.');
+  if (decision === 'reject') {
+    await q.query(`update agent_proposals set status = 'rejected', decided_by = $2, decided_hash = $3, decided_at = now(), status_reason = $4 where id = $1`, [proposalId, a.id, p.proposal_hash, note.slice(0, 300) || null]);
+    await audit(q, a, 'agent.proposal_rejected', 'agent_proposal', proposalId, p.matter_id, { agent: p.agent_key, kind: p.kind });
+    return { receipt: { rejected: true } };
+  }
+  const [f] = await q.query(`select agents_paused_at from firms where id = app_firm()`);
+  if (f.agents_paused_at) throw new Conflict('Agents are paused for this firm. Resume them, or do the work manually.');
+  const invalidate = async (why: string) => {
+    await q.query(`update agent_proposals set status = 'invalidated', status_reason = $2 where id = $1`, [proposalId, why]);
+    await audit(q, a, 'agent.proposal_invalidated', 'agent_proposal', proposalId, p.matter_id, { agent: p.agent_key, reason: why });
+    throw new Stale(`This proposal is out of date: ${why}.`);
+  };
+  const [fa] = await q.query(`select revoked_at, enabled from firm_agents where agent_key = $1`, [p.agent_key]);
+  if (!fa || fa.revoked_at || !fa.enabled) await invalidate('the agent was revoked');
+  const [agent] = await q.query(`select version from agents where key = $1`, [p.agent_key]);
+  if (agent.version !== p.agent_version) await invalidate('the agent version changed');
+  for (const e of p.evidence as { document_id: string; revision: number }[]) {
+    const [d] = await q.query(`select current_revision from documents where id = $1`, [e.document_id]);
+    if (!d || d.current_revision !== e.revision) await invalidate('its source document has a newer revision');
+  }
+  if (!EXECUTABLE.includes(p.kind) && !['conflict_summary', 'document_summary', 'compliance_flag', 'insight', 'mapping_suggestion', 'onboarding_checklist'].includes(p.kind)) throw new Invalid('Unknown proposal kind.');
+  await q.query(`update agent_proposals set status = 'approved', decided_by = $2, decided_hash = $3, decided_at = now() where id = $1`, [proposalId, a.id, p.proposal_hash]);
+  const x = p.payload;
+  let receipt: any = { acknowledged: true }, message: Message | null = null;
+  switch (p.kind) {
+    case 'route_inquiry': await W.routeInquiry(q, a, p.matter_id, x.responsible, x.reviewing); receipt = { routed: x.responsible, reviewing: x.reviewing }; break;
+    case 'draft_engagement': await W.reviseEngagement(q, blobs, a, p.matter_id, x.text, 'Drafted by Engagement agent (mock model); reviewed and saved by staff'); receipt = { engagement_revision: true }; break;
+    case 'create_tasks': { const ids = []; for (const t of x.titles) ids.push(await W.createTask(q, a, p.matter_id, t, null, null, false)); receipt = { tasks: ids }; break; }
+    case 'candidate_deadline': receipt = { deadline: await O.proposeDeadline(q, a, p.matter_id, { title: x.title, dueOn: x.dueOn, documentId: x.documentId, revision: x.revision, location: x.location, excerpt: x.excerpt }), status: 'candidate' }; break;
+    case 'draft_invoice': receipt = { invoice: (await B.draftInvoice(q, a, p.matter_id, { type: 'hourly' })).id, status: 'draft' }; break;
+    case 'earned_fee_transfer': {
+      const t = await T.propose(q, { agent: p.agent_key }, { bankAccountId: x.bankAccountId, kind: 'earned_fee_transfer', matterId: p.matter_id, amountCents: x.amountCents, effectiveOn: new Date().toISOString().slice(0, 10),
+        memo: `Earned fee for invoice (proposed by Trust agent, accepted by staff)`, invoiceId: x.invoiceId, idempotencyKey: `agent:${proposalId}` });
+      receipt = { trust_transaction: t.id, status: 'proposed', note: 'needs independent trust approval and posting' }; break;
+    }
+    case 'reply_draft': message = await P.messageClient(q, a, p.matter_id, x.accountId, x.text); receipt = { message_sent: true }; break;
+  }
+  receipt = { ...receipt, by: a.id, at: new Date().toISOString(), agent: p.agent_key, proposal_hash: p.proposal_hash, note: note.slice(0, 300) || undefined };
+  await q.query(`update agent_proposals set status = 'executed', receipt = $2 where id = $1`, [proposalId, JSON.stringify(receipt)]);
+  await audit(q, a, 'agent.proposal_executed', 'agent_proposal', proposalId, p.matter_id, { agent: p.agent_key, kind: p.kind, receipt }, p.agent_key);
+  return { receipt, message };
+}
+
+// ---------- controls ----------
+export async function setPaused(q: Q, a: Actor, paused: boolean) {
+  if (!has(a, 'owner')) throw new Forbidden('Owners pause and resume agents.');
+  await q.query(`update firms set agents_paused_at = $1, agents_paused_by = $2 where id = app_firm()`, [paused ? new Date().toISOString() : null, paused ? a.id : null]);
+  await audit(q, a, paused ? 'agents.paused' : 'agents.resumed', 'firm', a.firmId, null, {});
+}
+export async function revokeAgent(q: Q, a: Actor, key: string, revoke: boolean) {
+  if (!has(a, 'owner')) throw new Forbidden('Owners revoke and restore agents.');
+  if (!agentByKey(key)) throw new Invalid('Unknown agent.');
+  await q.query(`insert into firm_agents(firm_id, agent_key) values (app_firm(), $1) on conflict do nothing`, [key]);
+  await q.query(`update firm_agents set revoked_at = $2, revoked_by = $3 where firm_id = app_firm() and agent_key = $1`, [key, revoke ? new Date().toISOString() : null, revoke ? a.id : null]);
+  if (revoke) {
+    await q.query(`update jobs set status = 'cancelled', last_error = 'agent revoked', locked_until = null where agent_key = $1 and status in ('queued','running')`, [key]);
+    await q.query(`update agent_proposals set status = 'invalidated', status_reason = 'agent revoked' where agent_key = $1 and status = 'proposed'`, [key]);
+  }
+  await audit(q, a, revoke ? 'agent.revoked' : 'agent.restored', 'agent', key, null, {});
+}
+export async function requeue(q: Q, a: Actor, jobId: string) {
+  if (!has(a, 'owner', 'manager')) throw new Forbidden('Owners and managers retry dead-lettered work.');
+  const r = await q.query(`update jobs set status = 'queued', attempts = 0, dead_reason = null, run_after = now(), last_error = null where id = $1 and status = 'dead' returning id`, [jobId]);
+  if (!r.length) throw new Conflict('Only dead-lettered jobs are retried.');
+}
+export async function overview(q: Q) {
+  return {
+    agents: await q.query(`select a.key, a.name, a.purpose, a.version, a.tools, a.triggers, fa.revoked_at, coalesce(fa.enabled, true) enabled, coalesce(fa.monthly_budget_micros, 5000000) budget,
+        (select coalesce(sum(cost_micros), 0)::bigint from agent_runs r where r.agent_key = a.key and r.started_at >= date_trunc('month', now())) spent,
+        (select bool_and(passed) from (select distinct on (case_key) passed from agent_evals e where e.agent_key = a.key and e.version = a.version order by case_key, run_at desc) x) eval_ok
+      from agents a left join firm_agents fa on fa.agent_key = a.key and fa.firm_id = app_firm() order by a.key`),
+    dead: await q.query(`select id, agent_key, dead_reason, last_error, attempts, updated_at from jobs where kind = 'agent' and status = 'dead' order by updated_at desc limit 20`),
+    runs: await q.query(`select agent_key, outcome, attempt, cost_micros, error, started_at from agent_runs order by started_at desc limit 20`),
+    recent: await q.query(`select p.agent_key, p.kind, p.status, p.status_reason, p.receipt, m.number matter from agent_proposals p left join matters m on m.id = p.matter_id where p.status <> 'proposed' order by p.decided_at desc nulls last, p.created_at desc limit 20`),
+  };
+}
