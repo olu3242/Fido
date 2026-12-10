@@ -1,0 +1,17 @@
+// Entry point: migrate, seed synthetic workspaces (demo only), serve landing + workspaces.
+import { openDb, migrate } from './db/client.ts';
+import { localEncryptedStore } from './storage/blob.ts';
+import { seed } from './seed/seed.ts';
+import { createApp } from './http/server.ts';
+import { authMode } from './auth/session.ts';
+
+authMode(); // refuses to start demo sign-in in production
+const db = await openDb();
+const applied = await migrate(db);
+const blobs = localEncryptedStore(process.env.FIDO_STORAGE_DIR ?? 'var/storage');
+const seeded = process.env.FIDO_SEED === 'off' ? { seeded: false } : await seed(db, blobs);
+const port = Number(process.env.PORT ?? 3000);
+createApp(db, blobs).listen(port, () => {
+  console.log(JSON.stringify({ level: 'info', msg: 'fido listening', port, db: db.kind, migrations: applied, seeded: seeded.seeded,
+    note: db.kind === 'pglite' && !process.env.FIDO_PGLITE_DIR ? 'in-memory database: data resets on restart' : undefined }));
+});

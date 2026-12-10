@@ -4,10 +4,13 @@
   "private": true,
   "description": "AI-native legal practice management for small U.S. law firms",
   "scripts": {
+    "start": "node src/main.ts",
     "landing": "npx --yes http-server landing -p 4173",
     "illustrations": "node scripts/illustrations.mjs",
-    "test": "node --test tests/*.test.mjs",
-    "test:landing": "node --test tests/landing.test.mjs"
+    "typecheck": "tsc -p .",
+    "test": "node --test tests/*.test.*",
+    "test:landing": "node --test tests/landing.test.mjs",
+    "test:pg": "node --test tests/workspaces.test.ts tests/http.test.ts"
   },
   "engines": {
     "node": ">=20"
