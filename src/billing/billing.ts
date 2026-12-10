@@ -234,6 +234,12 @@ async function applyEvent(q: Q, provider: PaymentProvider, e: ProviderEvent) {
   if (e.type === 'payment.succeeded' || e.type === 'payment.failed') {
     const [pi] = await q.query(`select * from payment_intents where provider_ref = $1 for update`, [d.intent_ref]);
     if (e.type === 'payment.failed') { await q.query(`update payment_intents set status = 'failed' where id = $1`, [pi.id]); return { intent: 'failed' }; }
+    // The same payment re-sent under a new event id: recognised, one effect, acknowledged (no endless provider retries).
+    const [dup] = await q.query(`select id from payments where provider = $1 and external_ref = $2`, [provider.name, d.payment_ref]);
+    if (dup) {
+      await audit(q, null, 'payment.duplicate_event', 'payment', dup.id, null, { event: e.id }, 'payments-webhook');
+      return { payment: dup.id, status: 'duplicate' };
+    }
     const ok = num(d.amount_cents) === num(pi.amount_cents) && String(d.currency).toUpperCase() === pi.currency.trim();
     const id = randomUUID();
     await q.query(`insert into payments(id, firm_id, invoice_id, provider, mode, external_ref, amount_cents, currency, status, kind, method, intent_id, provider_event, reject_reason)
