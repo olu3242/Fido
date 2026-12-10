@@ -11,7 +11,9 @@ do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'fido_app') then
     begin
       create role fido_app nologin;
-    exception when insufficient_privilege then
+    exception when duplicate_object or unique_violation then
+      null; -- created concurrently by another database's migration on the same cluster
+    when insufficient_privilege then
       raise exception 'role fido_app is missing. As an administrator run: create role fido_app nologin; grant fido_app to %;', current_user;
     end;
   end if;

@@ -89,8 +89,9 @@ test('with a separate login role, attacker SQL in a request transaction cannot b
   await owner.close();
   const role = 'fido_rt_' + randomBytes(4).toString('hex');
   const adm = await openPg(url);
-  await adm.admin.query(`create role ${role} login in role fido_app`);
-  const app = new URL(url); app.username = role;
+  const pw = randomBytes(18).toString('hex'); // per run; works with password and trust auth alike
+  await adm.admin.query(`create role ${role} login password '${pw}' in role fido_app`);
+  const app = new URL(url); app.username = role; app.password = pw;
   const db = await openPg(url, app.toString());
   try {
     const { seed } = await import('../src/seed/seed.ts');

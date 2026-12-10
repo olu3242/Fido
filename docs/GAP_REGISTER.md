@@ -110,6 +110,7 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 | S9 | High (image) | Trivy: fixed Debian CVEs and npm CLI dependencies (tar, cross-spawn, …) in the container image | fixed: `apt-get upgrade`, npm removed from the runtime image; CI rerun pending |
 | S10 | Low (CI) | gitleaks flagged a literal test secret | fixed: generated per run |
 | S11 | High (availability; fails closed) | PostgreSQL 16 with a non-superuser CREATEROLE owner (the managed-database default): the owner got `fido_app` membership without SET, so every app transaction failed `SET ROLE` | fixed: migration 021 grants SET; reproduced and verified on a fresh non-superuser PG16 cluster (164/164, all files 180/180); found by CI |
+| S12 | Medium (availability) | Two databases migrating on one fresh cluster raced on `create role fido_app` (duplicate key) | fixed: 001 tolerates a concurrent create; verified on a fresh scram-auth PG16 cluster, all files 180/180 concurrently |
 
 Open critical/high: none known. This is an internal sweep, not an independent penetration test.
 
