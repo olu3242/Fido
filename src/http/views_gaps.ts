@@ -1,0 +1,99 @@
+// B12 views: public intake form + staff queue (G04), policies and escalations (G19/G26/G29),
+// report builder (G20), clause library and assembly (G21), platform alerts (G39).
+import { html, raw, type Html } from './html.ts';
+import { randomUUID } from 'node:crypto';
+import { DATASETS } from '../ops/reports.ts';
+import { TRIGGERS, NOTIFY } from '../ops/escalations.ts';
+
+const k = (csrf: string) => html`<input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="_idem" value="${randomUUID()}">`;
+const f = (action: string, csrf: string, body: Html, button: string, cls = 'inl') => html`<form method="post" action="${action}" class="${cls}">${k(csrf)}${body}<button class="btn">${button}</button></form>`;
+const flash = (msg?: string | null, err?: string | null) => html`${msg ? html`<p class="okmsg" role="status">${msg}</p>` : ''}${err ? html`<p class="err" role="alert">${err}</p>` : ''}`;
+const day = (d: any) => d ? new Date(d).toISOString().slice(0, 10) : '';
+
+// ---------- G04 public form (no session; CSRF replaced by same-origin + form token + honeypot) ----------
+export function publicIntakeForm(token: string, ft: string, errors: string[] = []): Html {
+  return html`<section class="card"><h1>Request a consultation</h1>
+  <p class="hint">Sample notice for the firm to review before use: submitting this form does not make you a client, and no lawyer has reviewed your situation. Do not include confidential details, documents or information about the other side. Someone from the firm will contact you.</p>
+  ${errors.length ? html`<ul class="err" role="alert">${errors.map(e => html`<li>${e}</li>`)}</ul>` : ''}
+  <form method="post" action="/intake/${token}" class="stack"><input type="hidden" name="ft" value="${ft}">
+    <label class="sr" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
+    <label>Your name <input name="name" required minlength="2" maxlength="120" autocomplete="name"></label>
+    <label>Email <input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+    <label>Phone (optional) <input name="phone" maxlength="40" autocomplete="tel"></label>
+    <label>Type of help (optional) <input name="area" maxlength="60" placeholder="For example: estate planning"></label>
+    <label>Briefly, what do you need help with? <textarea name="summary" required minlength="10" maxlength="1000" rows="5"></textarea></label>
+    <label class="check"><input type="checkbox" name="consent" value="yes" required> I have read the notice above and agree to be contacted about this request.</label>
+    <button class="btn">Send request</button></form></section>`;
+}
+export const publicIntakeThanks = () => html`<section class="card"><h1>Request received</h1><p>Thank you. If the firm can help, someone will contact you. Submitting this form does not make you a client.</p></section>`;
+
+export function intakeQueueView(rows: any[], csrf: string, msg?: string | null, err?: string | null): Html {
+  return html`<header class="ph"><h1>Public intake submissions</h1><p class="hint">Requests from the firm's public form. The text is unverified and untrusted: it is shown as data and never acted on automatically. Accepting creates a normal inquiry (one per submission) for routing and conflict checks.</p></header>${flash(msg, err)}
+  <section class="card">${rows.length ? html`<div class="scroll"><table class="tbl"><thead><tr><th>Received</th><th>From</th><th>Request</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+  ${rows.map(r => html`<tr><td>${day(r.created_at)}</td><td>${r.name}<small>${r.email}${r.phone ? ' · ' + r.phone : ''}</small></td><td><small>${r.practice_area ?? ''}</small><p class="wrap">${r.summary}</p></td><td>${r.status}${r.matter_id ? html` · <a href="/app/matters/${r.matter_id}">inquiry</a>` : ''}</td>
+    <td>${r.status === 'new' ? html`${f('/app/intake/public/accept', csrf, html`<input type="hidden" name="id" value="${r.id}">`, 'Accept as inquiry')}
+      ${f('/app/intake/public/decline', csrf, html`<input type="hidden" name="id" value="${r.id}"><label>Outcome <select name="status" aria-label="Outcome"><option value="declined">Decline</option><option value="spam">Spam</option></select></label><label>Note <input name="note" maxlength="500"></label>`, 'Record')}` : ''}</td></tr>`)}
+  </tbody></table></div>` : html`<p class="empty">No submissions.</p>`}</section>`;
+}
+
+// ---------- G19 / G26 / G29 policies ----------
+export function policiesView(o: { owner: boolean; approvals: any; access: any; intake: any; history: any[]; escalations: any[]; offices: any[]; intakeLink?: string | null; matters: any[] }, csrf: string, msg?: string | null, err?: string | null): Html {
+  const lim = o.approvals?.value?.invoice_owner_over_cents;
+  return html`<header class="ph"><h1>Policies</h1><p class="hint">Every change is a new version; older versions stay in the history and the audit log. Workflow templates can set stricter rules per matter.</p></header>${flash(msg, err)}
+  ${o.intakeLink ? html`<section class="card warn" role="status"><h2>New public intake link</h2><p>Copy it now; it is shown once. <code class="wrap">${o.intakeLink}</code></p></section>` : ''}
+  <div class="cols">
+  <section class="card"><h2>Invoice approval threshold</h2><p class="hint">Invoices above this amount need a firm owner to approve. ${lim != null ? `Currently ${(Number(lim) / 100).toFixed(2)} USD.` : 'Not set.'}</p>
+    ${o.owner ? f('/app/admin/policies/threshold', csrf, html`<label>Owner approval above (USD, blank for none) <input name="amount" inputmode="decimal" value="${lim != null ? (Number(lim) / 100).toFixed(2) : ''}"></label>`, 'Save new version', 'stack') : ''}</section>
+  <section class="card"><h2>Office-scoped access</h2><p class="hint">${o.access?.value?.office_scoped ? 'On' : 'Off'}. When on, practice managers see non-restricted matters of their own office (and matters with no office). Owners, assigned people and explicit grantees are unaffected; restricted matters stay limited to assignees and grantees.</p>
+    ${o.owner ? f('/app/admin/policies/access', csrf, html`<input type="hidden" name="on" value="${o.access?.value?.office_scoped ? '0' : '1'}">`, o.access?.value?.office_scoped ? 'Turn office scope off' : 'Turn office scope on') : ''}
+    ${o.owner && o.offices.length ? f('/app/admin/policies/matter-office', csrf, html`<label>Matter <select name="matter" aria-label="Matter">${o.matters.map(m => html`<option value="${m.id}">${m.number} · ${m.title}</option>`)}</select></label><label>Office <select name="office" aria-label="Office"><option value="">No office</option>${o.offices.map(x => html`<option value="${x.id}">${x.name}</option>`)}</select></label>`, 'Set office') : ''}</section>
+  <section class="card"><h2>Public intake form</h2><p class="hint">${o.intake?.value?.enabled ? 'On. Submissions arrive in the public intake queue for review.' : 'Off.'} Turning it on issues a new private link; the previous link stops working. Production firms stay off until production certification.</p>
+    ${o.owner ? f('/app/admin/policies/intake', csrf, html`<input type="hidden" name="on" value="${o.intake?.value?.enabled ? '0' : '1'}">`, o.intake?.value?.enabled ? 'Turn public intake off' : 'Turn on and issue a link') : ''}</section>
+  <section class="card"><h2>Escalations</h2><p class="hint">Urgent notifications when work waits too long. Only people who can see the matter are notified, once per item.</p>
+    ${o.escalations.length ? html`<ul class="plain">${o.escalations.map(e => html`<li>${e.trigger.replace(/_/g, ' ')} after ${e.after_hours}h → ${e.notify_role.replace(/_/g, ' ')} · ${e.active ? 'active' : 'off'} ${f('/app/admin/policies/escalation-toggle', csrf, html`<input type="hidden" name="id" value="${e.id}"><input type="hidden" name="on" value="${e.active ? '0' : '1'}">`, e.active ? 'Turn off' : 'Turn on')}</li>`)}</ul>` : html`<p class="empty">No escalation policies.</p>`}
+    ${f('/app/admin/policies/escalation', csrf, html`<label>When <select name="trigger" aria-label="Trigger">${TRIGGERS.map(t => html`<option value="${t}">${t.replace(/_/g, ' ')}</option>`)}</select></label><label>After hours <input name="hours" type="number" min="1" max="720" value="24"></label><label>Notify <select name="notify" aria-label="Notify">${NOTIFY.map(t => html`<option value="${t}">${t.replace(/_/g, ' ')}</option>`)}</select></label>`, 'Add', 'stack')}</section>
+  </div>
+  <section class="card"><h2>History</h2><div class="scroll"><table class="tbl"><thead><tr><th>Policy</th><th>Version</th><th>Value</th><th>Set by</th><th>When</th></tr></thead><tbody>
+  ${o.history.map(h => html`<tr><td>${h.key}</td><td>v${h.version}</td><td><code class="wrap">${JSON.stringify(h.value)}</code></td><td>${h.set_by ?? ''}</td><td>${day(h.set_at)}</td></tr>`)}</tbody></table></div></section>`;
+}
+
+// ---------- G20 reports ----------
+export function reportsView(o: { roles: string[]; saved: any[]; result?: any; def?: any; canSave: boolean }, csrf: string, msg?: string | null, err?: string | null): Html {
+  const sets = Object.entries(DATASETS).filter(([, d]) => o.roles.some(r => d.roles.includes(r)));
+  const def = o.def ?? { dataset: sets[0]?.[0], columns: [], filters: {} };
+  const ds = DATASETS[def.dataset] ?? sets[0]?.[1];
+  const qs = (d: any) => { const u = new URLSearchParams({ dataset: d.dataset }); d.columns.forEach((c: string) => u.append('col', c)); Object.entries(d.filters ?? {}).forEach(([a, b]) => u.set('f_' + a, String(b))); return u.toString(); };
+  return html`<header class="ph"><h1>Reports</h1><p class="hint">Choose a dataset, columns and filters. Results include only records you are allowed to see; restricted and other firms' matters never appear. CSV exports are recorded in the audit log.</p></header>${flash(msg, err)}
+  <section class="card"><h2>Build</h2><form method="get" action="/app/reports" class="stack">
+    <label>Dataset <select name="dataset" aria-label="Dataset" onchange="this.form.submit()">${sets.map(([key, d]) => html`<option value="${key}" ${key === def.dataset ? raw('selected') : ''}>${d.label}</option>`)}</select></label>
+    ${ds ? html`<fieldset><legend>Columns</legend>${Object.entries(ds.cols).map(([c, x]) => html`<label class="check"><input type="checkbox" name="col" value="${c}" ${def.columns.includes(c) ? raw('checked') : ''}> ${x.label}</label>`)}</fieldset>
+    <fieldset><legend>Filters</legend>${Object.entries(ds.filters).map(([fk, x]) => x.values ? html`<label>${fk.replace(/_/g, ' ')} <select name="f_${fk}"><option value="">Any</option>${x.values.map(v => html`<option ${def.filters?.[fk] === v ? raw('selected') : ''}>${v}</option>`)}</select></label>`
+      : html`<label>${fk.replace(/_/g, ' ')} <input type="date" name="f_${fk}" value="${def.filters?.[fk] ?? ''}"></label>`)}</fieldset>` : ''}
+    <button class="btn">Run report</button></form></section>
+  ${o.result ? html`<section class="card"><h2>Result (${o.result.rows.length}${o.result.truncated ? '+, truncated' : ''} rows)</h2>
+    <p><a class="btn" href="/app/reports/export.csv?${qs(o.result.def)}">Download CSV</a></p>
+    <div class="scroll"><table class="tbl"><thead><tr>${o.result.header.map((h: string) => html`<th>${h}</th>`)}</tr></thead><tbody>
+    ${o.result.rows.map((r: any[]) => html`<tr>${r.map((v, i) => html`<td class="${o.result.money[i] ? 'num' : ''}">${o.result.money[i] ? (Number(v) / 100).toFixed(2) : String(v ?? '')}</td>`)}</tr>`)}</tbody></table></div>
+    ${o.canSave ? f('/app/reports/save', csrf, html`<input type="hidden" name="dataset" value="${o.result.def.dataset}">${o.result.def.columns.map((c: string) => html`<input type="hidden" name="col" value="${c}">`)}${Object.entries(o.result.def.filters).map(([a, b]) => html`<input type="hidden" name="f_${a}" value="${String(b)}">`)}<label>Save as <input name="name" required minlength="3" maxlength="80"></label>`, 'Save report') : ''}</section>` : ''}
+  <section class="card"><h2>Saved reports</h2>${o.saved.length ? html`<ul class="plain">${o.saved.map(s => html`<li><a href="/app/reports?${qs({ dataset: s.dataset, columns: s.columns, filters: s.filters })}">${s.name}</a><small>${s.dataset} · ${s.created_by ?? ''}</small></li>`)}</ul>` : html`<p class="empty">None yet.</p>`}</section>`;
+}
+
+// ---------- G21 clauses ----------
+export function clausesView(rows: any[], canEdit: boolean, csrf: string, msg?: string | null, err?: string | null): Html {
+  return html`<header class="ph"><h1>Clause library</h1><p class="hint">Versioned clauses for assembling draft documents on a matter. A condition decides whether a clause applies (practice area, adverse parties present). Merge fields: {{client.name}}, {{matter.number}}, {{matter.title}}, {{matter.parties}}, {{firm.name}}, {{today}}. Sample text only; a lawyer reviews every assembled draft.</p></header>${flash(msg, err)}
+  <section class="card">${rows.length ? html`<table class="tbl"><thead><tr><th>Clause</th><th>Version</th><th>Applies when</th></tr></thead><tbody>${rows.map(r => html`<tr><td>${r.title}<small>${r.key}</small></td><td>v${r.version}</td><td>${r.condition ? JSON.stringify(r.condition) : 'always'}</td></tr>`)}</tbody></table>` : html`<p class="empty">No clauses yet.</p>`}</section>
+  ${canEdit ? html`<section class="card"><h2>Add or revise a clause</h2>${f('/app/admin/clauses/save', csrf, html`<label>Key <input name="key" required pattern="[a-z0-9_]{3,40}"></label><label>Title <input name="title" required minlength="3" maxlength="160"></label>
+    <label>Text <textarea name="body" rows="6" required></textarea></label><label>Practice area condition (optional) <input name="practice_area" pattern="[a-z0-9_]{2,40}"></label>
+    <label>Adverse parties <select name="adverse" aria-label="Adverse parties condition"><option value="">Any</option><option value="true">Only when present</option><option value="false">Only when none</option></select></label>`, 'Save new version', 'stack')}</section>` : ''}`;
+}
+export function assembleView(matter: any, rows: any[], csrf: string, err?: string | null): Html {
+  return html`<header class="ph"><h1>Assemble a draft · ${matter.number}</h1><p class="hint">Clauses whose condition does not hold for this matter are skipped and listed in the draft's provenance.</p></header>${flash(null, err)}
+  <section class="card">${rows.length ? f(`/app/matters/${matter.id}/assemble`, csrf, html`<label>Document title <input name="title" required minlength="3" maxlength="160" value="Engagement terms"></label>
+    <fieldset><legend>Clauses, in order</legend>${rows.map(r => html`<label class="check"><input type="checkbox" name="clause" value="${r.key}"> ${r.title} <small>v${r.version}${r.condition ? ' · ' + JSON.stringify(r.condition) : ''}</small></label>`)}</fieldset>`, 'Assemble draft', 'stack') : html`<p class="empty">The clause library is empty.</p>`}</section>`;
+}
+
+// ---------- G39 alerts (platform ops page) ----------
+export function alertsSection(rows: any[]): Html {
+  return html`<section class="card"><h2>Alerts</h2><p class="hint">Rules: worker heartbeat, dead jobs, security event spikes, webhook rejections, server errors. Delivery goes to the configured alert webhook; "not configured" means no one was paged.</p>
+  ${rows.length ? html`<table class="tbl"><thead><tr><th>Alert</th><th>Severity</th><th>Opened</th><th>State</th><th>Delivery</th></tr></thead><tbody>${rows.map(r => html`<tr><td>${r.kind}</td><td>${r.severity}</td><td>${new Date(r.opened_at).toISOString().slice(0, 16).replace('T', ' ')}</td><td>${r.resolved_at ? 'resolved' : 'OPEN'}</td><td>${r.delivery}${r.delivery_detail ? ' · ' + r.delivery_detail : ''}</td></tr>`)}</tbody></table>` : html`<p class="empty">No alerts.</p>`}</section>`;
+}

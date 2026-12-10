@@ -125,7 +125,9 @@ export async function approveInvoice(q: Q, a: Actor, invoiceId: string, expected
   if (inv.status !== 'draft') throw new Conflict('Only drafts are approved.');
   if (inv.created_by === a.id) throw new Forbidden('The person who drafted the invoice cannot approve it.');
   if (!has(a, 'owner') && (await responsible(q, inv.matter_id)) !== a.id) throw new Forbidden('The responsible lawyer or an owner approves invoices.');
-  const [wf] = await q.query(`select (t.definition->'approvals'->>'invoice_owner_over_cents')::bigint lim from matters x join workflow_templates t on t.id = x.workflow_template_id where x.id = $1`, [inv.matter_id]);
+  // The matter's workflow version sets the threshold; otherwise the firm's approval policy (G29) does.
+  const [wf] = await q.query(`select coalesce((select (t.definition->'approvals'->>'invoice_owner_over_cents')::bigint from matters x join workflow_templates t on t.id = x.workflow_template_id where x.id = $1),
+      (select (f.value->>'invoice_owner_over_cents')::bigint from firm_policies f where f.key = 'approvals' order by f.version desc limit 1)) lim`, [inv.matter_id]);
   if (wf?.lim != null && num(inv.amount_cents) > num(wf.lim) && !has(a, 'owner')) throw new Forbidden(`The matter's workflow requires an owner to approve invoices over ${(num(wf.lim) / 100).toFixed(2)} USD.`);
   if (expectedHash !== inv.version_hash || hashOf(inv, await lines(q, invoiceId, inv.version)) !== inv.version_hash) throw new Stale('The invoice changed since you reviewed it.');
   await q.query(`update invoices set status = 'approved', approved_by = $2, approved_hash = $3, approved_at = now() where id = $1`, [invoiceId, a.id, inv.version_hash]);

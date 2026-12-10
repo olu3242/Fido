@@ -37,7 +37,9 @@ export async function overview(q: Q, a: Actor) {
   const offices = await q.query(`select id, name, jurisdiction, timezone, is_primary from offices where closed_at is null order by is_primary desc, name`);
   const areas = await q.query(`select key, enabled from firm_practice_areas`);
   const [policy] = await q.query(`select version, value, set_at from firm_policies where key = 'approvals' order by version desc limit 1`);
-  return { firm, members, invitations, offices, areas: Object.fromEntries(areas.map(r => [r.key, r.enabled])) as Record<string, boolean>, policy };
+  const [access] = await q.query(`select version, value from firm_policies where key = 'access' order by version desc limit 1`);
+  const [intake] = await q.query(`select version, value - 'token_hash' as value from firm_policies where key = 'intake' order by version desc limit 1`);
+  return { firm, members, invitations, offices, areas: Object.fromEntries(areas.map(r => [r.key, r.enabled])) as Record<string, boolean>, policy, access, intake, history: await policyHistory(q, a) };
 }
 
 export async function updateFirm(q: Q, a: Actor, v: { name: string; timezone: string; jurisdiction: string }) {
@@ -76,14 +78,49 @@ export async function setPracticeArea(q: Q, a: Actor, key: string, enabled: bool
 }
 
 /** Versioned approval policy (G29). Independence is always by person ID. */
-export async function setApprovalPolicy(q: Q, a: Actor, independent: string[]) {
+export async function setApprovalPolicy(q: Q, a: Actor, independent: string[], o: { invoiceOwnerOverCents?: number | null } = {}) {
   requireOwner(a);
   const list = [...new Set(independent)].filter(x => (REVIEW_ACTIONS as readonly string[]).includes(x)).sort();
-  const [{ v }] = await q.query<{ v: number }>(`select coalesce(max(version), 0) + 1 v from firm_policies where key = 'approvals'`);
-  await q.query(`insert into firm_policies(firm_id, key, version, value, set_by) values (app_firm(), 'approvals', $1, $2, $3)`,
-    [v, JSON.stringify({ independent_review: list }), a.id]);
-  await audit(q, a, 'policy.approvals.set', 'policy', `approvals@${v}`, { independent_review: list });
+  const lim = o.invoiceOwnerOverCents;
+  if (lim != null && (!Number.isSafeInteger(lim) || lim < 0)) throw new Invalid('The invoice threshold is a whole number of cents, zero or more.');
+  const value = { independent_review: list, ...(lim != null ? { invoice_owner_over_cents: lim } : {}) };
+  const v = await putPolicy(q, a, 'approvals', value);
   return v;
+}
+
+// ---------- B12: versioned policy editor (G29), office scope (G26), public intake link (G04) ----------
+async function putPolicy(q: Q, a: Actor, key: 'approvals' | 'access' | 'intake', value: object, auditValue: object = value) {
+  const [{ v }] = await q.query<{ v: number }>(`select coalesce(max(version), 0) + 1 v from firm_policies where key = $1`, [key]);
+  await q.query(`insert into firm_policies(firm_id, key, version, value, set_by) values (app_firm(), $1, $2, $3, $4)`, [key, v, JSON.stringify(value), a.id]);
+  await audit(q, a, `policy.${key}.set`, 'policy', `${key}@${v}`, auditValue);
+  return v as number;
+}
+/** Every version of every policy is kept; the latest one applies. Token hashes are never shown. */
+export async function policyHistory(q: Q, a: Actor) {
+  requireStaffer(a);
+  const rows = await q.query(`select f.key, f.version, f.value - 'token_hash' as value, f.set_at, p.display_name set_by from firm_policies f left join persons p on p.id = f.set_by order by f.key, f.version desc`);
+  return rows;
+}
+/** Office scope narrows managers to their own office's matters; owners, assignees and grantees are unaffected. */
+export async function setAccessPolicy(q: Q, a: Actor, officeScoped: boolean) {
+  requireOwner(a);
+  return putPolicy(q, a, 'access', { office_scoped: officeScoped });
+}
+/** Turning public intake on issues a new link (the old one stops working); turning it off disables it. */
+export async function setIntakePolicy(q: Q, a: Actor, enabled: boolean) {
+  requireOwner(a);
+  const [f] = await q.query(`select environment from firms where id = app_firm()`);
+  if (enabled && f.environment === 'production') throw new Conflict('Public intake stays off for production firms until production certification.');
+  const t = enabled ? token(24) : null;
+  await putPolicy(q, a, 'intake', { enabled, ...(t ? { token_hash: hashToken(t) } : {}) }, { enabled });
+  return t;
+}
+export async function setMatterOffice(q: Q, a: Actor, matterId: string, officeId: string | null) {
+  requireOwner(a);
+  if (officeId) { const [o] = await q.query(`select id from offices where id = $1 and closed_at is null`, [officeId]); if (!o) throw new Invalid('Unknown office.'); }
+  const r = await q.query(`update matters set office_id = $2 where id = $1 returning id`, [matterId, officeId]);
+  if (!r.length) throw new Forbidden('Matter not available.');
+  await audit(q, a, 'matter.office_set', 'matter', matterId, { office_id: officeId }, matterId);
 }
 
 export async function completeOnboarding(q: Q, a: Actor) {

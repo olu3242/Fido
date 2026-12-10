@@ -85,11 +85,72 @@ export async function instantiateTemplate(q: Q, blobs: BlobStore, a: Actor, matt
   const m = await onTeam(q, a, matterId);
   const [t] = await q.query(`select * from document_templates where key = $1 and status = 'active'`, [key]);
   if (!t) throw new Invalid('No active template with that key.');
-  const [c] = await q.query(`select name from clients where id = $1`, [m.client_id]);
-  const values: Record<string, string> = { 'client.name': c?.name ?? '', 'matter.number': m.number, 'matter.title': m.title, 'matter.parties': m.parties.join(', '), 'firm.name': a.firmName, today: new Date().toISOString().slice(0, 10) };
-  const text = String(t.body).replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, f) => values[f] ?? '');
+  const text = merge(String(t.body), await mergeValues(q, a, m));
   return uploadDocument(q, blobs, a, matterId, { filename: `${t.title}.txt`, contentType: 'text/plain', bytes: Buffer.from(text, 'utf8') },
     { title: `${t.title} (template ${t.key} v${t.version})`, kind: t.kind === 'engagement_agreement' ? 'draft' : t.kind, note: `From template ${t.key} v${t.version}` });
+}
+
+async function mergeValues(q: Q, a: Actor, m: any): Promise<Record<string, string>> {
+  const [c] = await q.query(`select name from clients where id = $1`, [m.client_id]);
+  return { 'client.name': c?.name ?? '', 'matter.number': m.number, 'matter.title': m.title, 'matter.parties': m.parties.join(', '), 'firm.name': a.firmName, today: new Date().toISOString().slice(0, 10) };
+}
+const merge = (body: string, values: Record<string, string>) => body.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, f) => values[f] ?? '');
+
+// ---------- B12 (G21): clause library and assembly ----------
+// Clauses are versioned; a condition (practice area, adverse parties present) decides inclusion from the
+// matter's own data. Assembly never evaluates text: merge fields are plain substitutions. The output is a
+// draft document with its provenance (clause keys and versions, included and skipped).
+export type ClauseCondition = { practice_area?: string; has_adverse_parties?: boolean };
+function checkCondition(c: unknown): ClauseCondition | null {
+  if (c == null || (typeof c === 'object' && !Object.keys(c as object).length)) return null;
+  if (typeof c !== 'object' || Array.isArray(c)) throw new Invalid('Condition must be an object.');
+  const o = c as Record<string, unknown>;
+  for (const k of Object.keys(o)) if (!['practice_area', 'has_adverse_parties'].includes(k)) throw new Invalid(`Unknown condition ${k}. Allowed: practice_area, has_adverse_parties.`);
+  if ('practice_area' in o && (typeof o.practice_area !== 'string' || !/^[a-z0-9_]{2,40}$/.test(o.practice_area))) throw new Invalid('practice_area is a practice template key.');
+  if ('has_adverse_parties' in o && typeof o.has_adverse_parties !== 'boolean') throw new Invalid('has_adverse_parties is true or false.');
+  return o as ClauseCondition;
+}
+const holds = (c: ClauseCondition | null, m: any) => !c || ((c.practice_area == null || c.practice_area === m.template_key) && (c.has_adverse_parties == null || c.has_adverse_parties === (m.adverse_parties.length > 0)));
+
+export async function saveClause(q: Q, a: Actor, v: { key: string; title: string; body: string; condition?: unknown }) {
+  if (!has(a, 'owner') && !has(a, 'manager')) throw new Forbidden('Owners and managers maintain the clause library.');
+  if (!/^[a-z0-9_]{3,40}$/.test(v.key)) throw new Invalid('Clause key: 3–40 lowercase letters, digits or _.');
+  if (v.title.trim().length < 3 || !v.body.trim()) throw new Invalid('A clause needs a title and text.');
+  for (const [, f] of v.body.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)) if (!FIELDS.includes(f)) throw new Invalid(`Unknown merge field {{${f}}}. Allowed: ${FIELDS.join(', ')}.`);
+  const cond = checkCondition(v.condition);
+  const [{ n }] = await q.query(`select coalesce(max(version), 0) + 1 n from document_clauses where key = $1`, [v.key]);
+  await q.query(`update document_clauses set status = 'retired' where key = $1 and status = 'active'`, [v.key]);
+  await q.query(`insert into document_clauses(firm_id, key, version, title, body, condition, status, created_by) values (app_firm(), $1, $2, $3, $4, $5, 'active', $6)`,
+    [v.key, n, v.title.trim().slice(0, 160), v.body.slice(0, 20000), cond ? JSON.stringify(cond) : null, a.id]);
+  await audit(q, a, 'clause.saved', 'clause', v.key, null, { version: n, condition: cond });
+  return n as number;
+}
+export const clauses = (q: Q) => q.query(`select key, version, title, condition from document_clauses where status = 'active' order by key`);
+export async function assembleDocument(q: Q, blobs: BlobStore, a: Actor, matterId: string, v: { title: string; keys: string[] }) {
+  const m = await onTeam(q, a, matterId);
+  const keys = [...new Set(v.keys)];
+  if (!keys.length || keys.length > 50) throw new Invalid('Choose 1–50 clauses.');
+  const title = v.title.trim();
+  if (title.length < 3 || title.length > 160) throw new Invalid('Document title: 3–160 characters.');
+  const rows = await q.query(`select key, version, title, body, condition from document_clauses where status = 'active' and key = any($1)`, [keys]);
+  const byKey = new Map(rows.map(r => [r.key, r]));
+  const missing = keys.filter(k => !byKey.has(k));
+  if (missing.length) throw new Invalid(`No active clause: ${missing.join(', ')}.`);
+  const values = await mergeValues(q, a, m);
+  const included: string[] = [], skipped: string[] = [];
+  const parts: string[] = [];
+  for (const k of keys) {
+    const c = byKey.get(k)!;
+    if (!holds(c.condition, m)) { skipped.push(`${k} v${c.version}`); continue; }
+    included.push(`${k} v${c.version}`);
+    parts.push(`${included.length}. ${c.title}\n\n${merge(String(c.body), values)}`);
+  }
+  if (!included.length) throw new Conflict('No chosen clause applies to this matter.');
+  const text = `${title}\n\n${parts.join('\n\n')}\n\n---\nAssembled from clauses: ${included.join(', ')}${skipped.length ? `. Not applicable: ${skipped.join(', ')}` : ''}. Draft for lawyer review.\n`;
+  const r = await uploadDocument(q, blobs, a, matterId, { filename: `${title}.txt`, contentType: 'text/plain', bytes: Buffer.from(text, 'utf8') },
+    { title: `${title} (assembled draft)`, kind: 'draft', note: `Clause assembly: ${included.join(', ')}` });
+  await audit(q, a, 'document.assembled', 'document', r.documentId, matterId, { included, skipped });
+  return { ...r, included, skipped };
 }
 
 // ---------- tasks ----------

@@ -1,6 +1,10 @@
 import * as OPS from '../ops/health.ts';
 import * as WT from '../workflow/templates.ts';
 import { templatesView } from './views_templates.ts';
+import { gapRoutes } from './routes_gaps.ts';
+import * as VG from './views_gaps.ts';
+import * as PI from '../workflow/public_intake.ts';
+import { randomUUID } from 'node:crypto';
 const VT = { templatesView };
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -161,6 +165,22 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
     if (!v.ok) { page('Please check the form', VA.waitlistErrors(v.errors), 400); return true; }
     await WL.register(c.db, v.value, baseUrl(req));
     page('Check your email', VA.waitlistThanks());
+    return true;
+  }
+  const pi = path.match(/^\/intake\/([\w-]{16,64})$/);
+  if (pi) {
+    // B12 (G04): public intake. Same-origin, rate-limited, honeypot + form token; one generic answer.
+    if (req.method === 'GET') { page('Request a consultation', VG.publicIntakeForm(pi[1], formToken())); return true; }
+    if (req.method !== 'POST') return false;
+    if (!sameOrigin(req)) { send(res, 403, 'Cross-origin request refused', 'text/plain'); return true; }
+    if (!(await S.allow(c.db, 'pi:ip:' + clientKey(req), 3600, 10))) { page('Too many requests', VA.resultPage('Too many requests', 'Please try again later.'), 429); return true; }
+    const f = await readForm(req);
+    if ((f.get('website') ?? '') !== '' || !checkFormToken(f.get('ft'))) { page('Request received', VG.publicIntakeThanks()); return true; }
+    const v = PI.validate(f);
+    if (!v.ok) { page('Please check the form', VG.publicIntakeForm(pi[1], formToken(), v.errors), 400); return true; }
+    const o = await PI.submit(c.db, pi[1], v.value);
+    if (o === 'unavailable') { page('Not available', VA.resultPage('Form not available', 'This intake form is not available.'), 404); return true; }
+    page('Request received', VG.publicIntakeThanks());
     return true;
   }
   if (path === '/early-access/verify' || path === '/early-access/unsubscribe') {
@@ -347,12 +367,14 @@ async function mfaRoutes(c: Ctx) {
 
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
   const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }, { href: '/app/platform/ops', label: 'Operations', key: 'ops' }]
-    : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }] : []),
+    : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }, { href: '/app/intake/public', label: 'Public intake', key: 'intake-public' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
        { href: '/app/agents', label: 'Agents', key: 'agents' },
-       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }, { href: '/app/admin/workflows', label: 'Workflow templates', key: 'workflows' }] : []),
+       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }, { href: '/app/admin/workflows', label: 'Workflow templates', key: 'workflows' }, { href: '/app/admin/policies', label: 'Policies', key: 'policies' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'finance') ? [{ href: '/app/trust', label: 'Trust accounting', key: 'trust' }] : []),
        { href: '/app/documents', label: 'Documents', key: 'documents' },
+       { href: '/app/reports', label: 'Reports', key: 'reports' },
+       ...(a.actor.roles.some(r => ['owner', 'manager', 'lawyer', 'paralegal'].includes(r)) ? [{ href: '/app/admin/clauses', label: 'Clause library', key: 'clauses' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/workload', label: 'Workload', key: 'workload' }, { href: '/app/migrate', label: 'Migration', key: 'migrate' }, { href: '/app/admin', label: 'Administration', key: 'admin' }] : [])];
   const badge = a.method === 'demo' ? 'Demo persona · synthetic data' : a.method === 'mock_idp' ? 'Test identity (mock) · staging' : a.actor.environment === 'production' ? 'Signed in' : 'Signed in · staging';
   return send(c.res, status, V.layout({ title, actor: a.actor, active, body, q, nav, badge, noSearch: a.platform }));
@@ -376,7 +398,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
     }
     if (path === '/app/platform/ops') {
       const summary = (await c.db.tx({ firmId: null, personId: session.personId }, q => q.query(`select platform_ops_summary(24) s`)))[0].s;
-      return view('Operations', VC.opsView(await OPS.readiness(c.db, { workerExpected: process.env.FIDO_WORKER_EXPECTED === '1' }), summary), 'ops');
+      return view('Operations', html`${VC.opsView(await OPS.readiness(c.db, { workerExpected: process.env.FIDO_WORKER_EXPECTED === '1' }), summary)}${VG.alertsSection(await OPS.openAlerts(c.db))}`, 'ops');
     }
     if (path === '/app/platform/tenants') return view('Tenants', VC.tenantsView(await CM.tenants(c.db, session.personId), auth.csrf, msg, err), 'tenants');
     const lw = path.match(/^\/app\/platform\/waitlist\/([0-9a-f-]{36})$/);
@@ -444,6 +466,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
     const name = `${rev.title.replace(/[^\w.-]+/g, '_')}_r${rev.revision}.txt`;
     return send(res, 200, bytes, rev.content_type, { 'content-disposition': `attachment; filename="${name}"`, 'x-content-sha256': rev.sha256 });
   }
+  if (await gapRoutes.get(c, auth, view)) return;
   if (await extraRoutes.get(c, auth, view)) return;
   return view('Not found', V.notFoundView(), undefined, 404);
 }
@@ -518,6 +541,7 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
       try { await F.inviteStaff(c.db, session, actor, { email: f.get('email') ?? '', roles: f.getAll('roles') }, baseUrl(c.req)); return back(A, undefined, 'Invitation sent (mock email).'); }
       catch (e) { return back(A, e); }
   }
+  if (await gapRoutes.post(c, auth, f, back)) return;
   if (await extraRoutes.post(c, auth, f, back)) return;
   return send(res, 404, 'Not found', 'text/plain');
 }
@@ -526,6 +550,10 @@ export function createApp(db: Db, blobs: BlobStore): Server {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
     const t0 = process.hrtime.bigint();
+    // B12 (G39): a request ID on every response and error log line (inbound one kept when well-formed).
+    const inbound = String(req.headers['x-request-id'] ?? '');
+    const rid = /^[\w.-]{8,64}$/.test(inbound) ? inbound : randomUUID();
+    res.setHeader('x-request-id', rid);
     res.on('finish', () => {
       OPS.observe(res.statusCode, Number(process.hrtime.bigint() - t0) / 1e9);
       const kind = OPS.securityKind(url.pathname, res.statusCode);
@@ -536,8 +564,8 @@ export function createApp(db: Db, blobs: BlobStore): Server {
       const err = e as Error & { status?: number };
       if (err.status === 403) return send(res, 403, V.layout({ title: 'Not available', body: V.forbiddenView(err.message) }));
       if (err.status === 413) return send(res, 413, 'Request too large', 'text/plain');
-      console.error(JSON.stringify({ level: 'error', path: url.pathname, error: err.message }));
-      if (!res.headersSent) send(res, 500, 'Something went wrong. The error was logged.', 'text/plain');
+      console.error(JSON.stringify({ level: 'error', request_id: rid, path: url.pathname, error: err.message }));
+      if (!res.headersSent) send(res, 500, `Something went wrong. The error was logged. Reference: ${rid}`, 'text/plain');
     }
   });
 }

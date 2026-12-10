@@ -2,6 +2,8 @@
 // human review bound to the exact proposal → deterministic command execution → receipt.
 // Queue mechanics run on the owner connection (platform worker); everything an agent reads goes
 // through a declared tool in a firm-scoped transaction and is logged.
+import { sweep as sweepEscalations } from '../ops/escalations.ts';
+import { evaluateAlerts } from '../ops/health.ts';
 import { randomUUID } from 'node:crypto';
 import type { Db, Q } from '../db/client.ts';
 import type { BlobStore } from '../storage/blob.ts';
@@ -210,10 +212,14 @@ export async function runOnce(db: Db, blobs: BlobStore, o: RunOpts & { batch?: n
   return { ...d, ran };
 }
 export function startWorker(db: Db, blobs: BlobStore, everyMs = 2000) {
-  let busy = false;
+  let busy = false, lastSweep = 0;
   const t = setInterval(async () => {
     if (busy) return; busy = true;
-    try { const day = new Date().toISOString().slice(0, 10); await emitDaily(db, day); await db.admin.query(`select record_usage($1)`, [day]); await runOnce(db, blobs); }
+    try {
+      const day = new Date().toISOString().slice(0, 10); await emitDaily(db, day); await db.admin.query(`select record_usage($1)`, [day]); await runOnce(db, blobs);
+      // B12: escalation policies (G19) and platform alert rules (G39), once a minute.
+      if (Date.now() - lastSweep >= 60_000) { lastSweep = Date.now(); await sweepEscalations(db); await evaluateAlerts(db, { workerExpected: true }); }
+    }
     catch (e) { console.error(JSON.stringify({ level: 'error', msg: 'agent worker tick failed', error: (e as Error).message })); }
     finally { busy = false; }
   }, everyMs);

@@ -1,6 +1,7 @@
 // B10 operational readiness: liveness/readiness, request metrics, security events,
 // production preflight and data-integrity verification (used after a restore).
 import { readdirSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import { join } from 'node:path';
 import type { Db } from '../db/client.ts';
 import type { BlobStore } from '../storage/blob.ts';
@@ -120,3 +121,46 @@ export async function verifyIntegrity(db: Db, blobs?: BlobStore) {
     counts[t] = Number((await q(`select count(*) n from ${t}`))[0].n);
   return { ok: !failures.length, failures, counts, documents_checked: docs };
 }
+
+// ---------- B12 (G39): alert rules and routing ----------
+// Rules read aggregate operational signals only. An alert opens once per kind and resolves when the
+// signal clears. Routing: FIDO_ALERT_WEBHOOK_URL (HMAC-signed JSON); without it, the alert is recorded
+// as not delivered ('not_configured') and shown on the platform operations page. Never a confirmation.
+export type AlertPost = (url: string, body: string, signature: string) => Promise<number>;
+const defaultPost: AlertPost = async (url, body, signature) => (await fetch(url, { method: 'POST', body, headers: { 'content-type': 'application/json', 'fido-signature': signature }, signal: AbortSignal.timeout(5000) })).status;
+export async function evaluateAlerts(db: Db, o: { workerExpected?: boolean; post?: AlertPost; env?: NodeJS.ProcessEnv } = {}) {
+  const env = o.env ?? process.env;
+  const [x] = await db.admin.query(`select
+      (select extract(epoch from now() - max(beat_at))::int from worker_heartbeats) beat_age,
+      (select count(*)::int from jobs where status = 'dead' and updated_at > now() - interval '1 hour') dead,
+      (select count(*)::int from security_events where at > now() - interval '15 minutes') sec,
+      (select count(*)::int from security_events where kind = 'webhook_rejected' and at > now() - interval '15 minutes') wh,
+      (select count(*)::int from security_events where kind = 'server_error' and at > now() - interval '15 minutes') se`);
+  const rules: [kind: string, severity: 'warning' | 'critical', on: boolean][] = [
+    ['worker_stale', 'critical', !!o.workerExpected && (x.beat_age == null || x.beat_age > 120)],
+    ['jobs_dead', 'warning', x.dead > 0],
+    ['security_spike', 'warning', x.sec >= 50],
+    ['webhook_rejections', 'warning', x.wh >= 10],
+    ['server_errors', 'critical', x.se >= 5],
+  ];
+  const opened: string[] = [], resolved: string[] = [];
+  for (const [kind, severity, on] of rules) {
+    const [open] = await db.admin.query(`select id from ops_alerts where kind = $1 and resolved_at is null`, [kind]);
+    if (on && !open) {
+      const detail = { beat_age_s: x.beat_age, dead_jobs_1h: x.dead, security_events_15m: x.sec, webhook_rejections_15m: x.wh, server_errors_15m: x.se };
+      let delivery = 'not_configured', info: string | null = null;
+      if (env.FIDO_ALERT_WEBHOOK_URL) {
+        const body = JSON.stringify({ kind, severity, detail, at: new Date().toISOString() });
+        try { const st = await (o.post ?? defaultPost)(env.FIDO_ALERT_WEBHOOK_URL, body, createHmac('sha256', env.FIDO_ALERT_WEBHOOK_SECRET ?? '').update(body).digest('hex')); delivery = st >= 200 && st < 300 ? 'sent' : 'failed'; info = `HTTP ${st}`; }
+        catch (e) { delivery = 'failed'; info = (e as Error).message.slice(0, 200); }
+      }
+      const r = await db.admin.query(`insert into ops_alerts(kind, severity, detail, delivery, delivery_detail) values ($1, $2, $3, $4, $5) on conflict do nothing returning id`, [kind, severity, JSON.stringify(detail), delivery, info]);
+      if (r.length) opened.push(kind);
+    } else if (!on && open) {
+      await db.admin.query(`update ops_alerts set resolved_at = now() where id = $1`, [open.id]);
+      resolved.push(kind);
+    }
+  }
+  return { opened, resolved };
+}
+export const openAlerts = (db: Db) => db.admin.query(`select kind, severity, opened_at, resolved_at, delivery, delivery_detail from ops_alerts order by resolved_at is null desc, opened_at desc limit 50`);

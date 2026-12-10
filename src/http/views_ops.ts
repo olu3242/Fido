@@ -19,6 +19,7 @@ export function opsPanel(c: OpsCtx, csrf: string): Html {
     <label>New version of <select name="document"><option value="">(a new document)</option>${docOpts}</select></label>
     <label>Title (new documents) <input name="title" maxlength="160"></label><label>Note <input name="note" maxlength="300"></label>`, 'Upload', 'stack', true)}
     <p class="hint">PDF, Word, PNG, JPEG or text, up to 5 MB. Stored encrypted. A new version invalidates approvals and candidate deadlines bound to the old one.</p></details>
+  <p><a href="/app/matters/${c.matterId}/assemble">Assemble a draft from the clause library</a></p>
   ${c.templates.length ? html`<details><summary>Create from a template</summary>${f(b + '/template', csrf, html`<label>Template <select name="key">${c.templates.map(t => html`<option value="${t.key}">${t.title} (v${t.version})</option>`)}</select></label>`, 'Create document')}</details>` : ''}
   <details><summary>Add a task</summary>${f(b + '/task', csrf, html`<label>Title <input name="title" required maxlength="200"></label><label>Due <input type="date" name="due"></label>
     <label>Repeats <select name="recurrence"><option value="">No</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option></select></label>
