@@ -304,6 +304,7 @@ async function mfaRoutes(c: Ctx) {
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
   const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }]
     : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }] : []),
+       ...(a.actor.roles.some(r => r === 'owner' || r === 'finance') ? [{ href: '/app/trust', label: 'Trust accounting', key: 'trust' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin', label: 'Administration', key: 'admin' }] : [])];
   const badge = a.method === 'demo' ? 'Demo persona · synthetic data' : a.method === 'mock_idp' ? 'Test identity (mock) · staging' : a.actor.environment === 'production' ? 'Signed in' : 'Signed in · staging';
   return send(c.res, status, V.layout({ title, actor: a.actor, active, body, q, nav, badge, noSearch: a.platform }));

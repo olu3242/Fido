@@ -281,3 +281,62 @@ export async function closePeriod(q: Q, actor: Actor, periodId: string, reconcil
   await guarded(() => q.query(`update trust_periods set closed_at = now(), closed_by = $2, reconciliation_id = $3 where id = $1`, [periodId, actor.id, reconciliationId]));
   await audit(q, { person: actor.id }, 'trust.period_closed', periodId, null, { reconciliation_id: reconciliationId });
 }
+
+// ---------- controlled period reopening (B03, 005) ----------
+/** A trust approver asks to reopen a closed period, with a reason. The database enforces the rest. */
+export async function requestReopen(q: Q, actor: Actor, periodId: string, reason: string) {
+  await requireStaff(q, actor);
+  if (reason.trim().length < 10) throw new TrustError('reason_required', 'Explain why the period must reopen (at least 10 characters)');
+  const id = newId();
+  await guarded(() => q.query(`insert into trust_period_reopenings(id, firm_id, period_id, reason, requested_by) values ($1, app_firm(), $2, $3, $4)`, [id, periodId, reason.trim(), actor.id]));
+  await audit(q, { person: actor.id }, 'trust.reopen_requested', id, null, { period_id: periodId, reason: reason.trim() });
+  return id;
+}
+/** A different person holding the owner role approves or rejects. */
+export async function decideReopen(q: Q, actor: Actor, reopeningId: string, decision: 'approved' | 'rejected', note: string) {
+  await requireStaff(q, actor);
+  if (!['approved', 'rejected'].includes(decision)) throw new TrustError('bad_decision', 'Approve or reject');
+  const [r] = await q.query(`select requested_by, status from trust_period_reopenings where id = $1`, [reopeningId]);
+  if (!r) throw new Forbidden('Reopening not found.');
+  if (r.requested_by === actor.id) throw new Forbidden('The requester cannot decide their own reopening.');
+  if (decision === 'approved' && !actor.roles.includes('owner')) throw new Forbidden('Only a firm owner approves reopening a closed trust period.');
+  await guarded(() => q.query(`update trust_period_reopenings set status = $2, decided_by = $3, decision_note = $4 where id = $1`, [reopeningId, decision, actor.id, note.trim() || null]));
+  await audit(q, { person: actor.id }, 'trust.reopen_' + decision, reopeningId, null, { note: note.trim() || null });
+}
+export async function applyReopen(q: Q, actor: Actor, reopeningId: string) {
+  await requireStaff(q, actor);
+  await guarded(() => q.query(`select trust_apply_reopening($1)`, [reopeningId]));
+  await audit(q, { person: actor.id }, 'trust.period_reopened', reopeningId, null, {});
+}
+
+// ---------- workspace reads ----------
+export async function trustState(q: Q, actor: Actor) {
+  await requireStaff(q, actor);
+  const [pol] = await q.query(`select jurisdiction, approver_roles, independent_approval_kinds, policy_version from trust_policies where firm_id = app_firm()`);
+  const accounts = await q.query(`select id, name, institution_ref, currency, authority, funds_mode from trust_bank_accounts order by created_at`);
+  const proposals = await q.query(`select t.id, t.kind, t.amount_cents::bigint amount_cents, t.effective_on::text effective_on, t.memo, t.payee, t.status, t.tx_hash, t.bank_account_id,
+      t.proposed_by, t.proposed_by_agent, m.number, p.display_name proposer from trust_transactions t join matters m on m.id = t.matter_id
+      left join persons p on p.id = t.proposed_by where t.status in ('proposed','approved') order by t.created_at`);
+  const periods = await q.query(`select id, bank_account_id, starts_on::text starts_on, ends_on::text ends_on, closed_at, reconciliation_id from trust_periods order by starts_on`);
+  const reopenings = await q.query(`select r.id, r.period_id, r.reason, r.status, r.requested_by, rp.display_name requester, dp.display_name decider, r.requested_at
+      from trust_period_reopenings r join persons rp on rp.id = r.requested_by left join persons dp on dp.id = r.decided_by order by r.requested_at`);
+  const recons = await q.query(`select id, bank_account_id, as_of::text as_of, status from trust_reconciliations order by as_of desc`);
+  const matters = await q.query(`select id, number, title from matters where stage in ('active','closing','reopened','engagement') order by number`);
+  const invoices = await q.query(`select i.id, i.number, m.number matter from invoices i join matters m on m.id = i.matter_id where i.status in ('sent','paid') order by i.number`);
+  const ledgers = [];
+  for (const a of accounts.filter(a => a.authority === 'native')) ledgers.push({ account: a.id as string, ...(await ledgerReport(q, actor, a.id)) });
+  return { policy: pol ?? null, accounts, proposals: proposals.map(p => ({ ...p, amount_cents: cents(p.amount_cents) })), periods, reopenings, recons, matters, invoices, ledgers };
+}
+
+const csvCell = (v: unknown) => { const s = String(v ?? ''); const t = /^-?\d+$/.test(s) ? s : /^[=+\-@\t\r]/.test(s) ? "'" + s : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+/** Client ledger journal export for one native account: only rows the caller may see (RLS), audited. */
+export async function exportLedgerCsv(q: Q, actor: Actor, bankAccountId: string) {
+  await requireStaff(q, actor);
+  const rows = await q.query(`select e.effective_on::text effective_on, m.number, e.kind, e.memo, (-l.amount_cents)::bigint client_change_cents, e.id entry_id, e.posted_at
+      from trust_journal_entries e join trust_journal_lines l on l.entry_id = e.id join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'client'
+      join matters m on m.id = e.matter_id where e.bank_account_id = $1 order by e.effective_on, e.posted_at, e.id`, [bankAccountId]);
+  const head = ['effective_on', 'matter', 'kind', 'memo', 'client_change_cents', 'entry_id', 'posted_at'];
+  const body = rows.map(r => head.map(h => csvCell(h === 'matter' ? r.number : h === 'posted_at' ? new Date(r.posted_at).toISOString() : r[h])).join(','));
+  await audit(q, { person: actor.id }, 'trust.exported', bankAccountId, null, { rows: rows.length, format: 'csv' });
+  return ['# SYNTHETIC DATA: Fido native trust ledger export (not a certified record)', head.join(','), ...body].join('\n') + '\n';
+}

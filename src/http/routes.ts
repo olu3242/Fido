@@ -3,12 +3,22 @@ import type { Q } from '../db/client.ts';
 import * as R from '../workspaces/read.ts';
 import * as W from '../workflow/commands.ts';
 import * as VW from './views_workflow.ts';
+import * as T from '../trust/ledger.ts';
+import { trustView } from './views_trust.ts';
+import { send } from './server.ts';
 import { eligibleReviewers } from '../domain/policy.ts';
 import type { Html } from './html.ts';
 
 type Back = (to: string, e?: unknown, ok?: string) => void;
 type View = (title: string, body: Html, active?: string, status?: number) => void;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** "1,234.56" → 123456 cents; anything else is refused, never rounded. */
+export function dollars(s: string | null): number {
+  const t = (s ?? '').replace(/,/g, '').trim();
+  if (!/^\d{1,9}(\.\d{2})?$/.test(t)) throw Object.assign(new Error('Enter an amount like 1,000.00'), { status: 400 });
+  const [d, c = '00'] = t.split('.');
+  return Number(d) * 100 + Number(c);
+}
 const list = (s: string | null) => (s ?? '').split(/[,\n]/).map(x => x.trim()).filter(Boolean);
 
 /** Data for the matter's command panel (RLS-scoped; the commands re-check everything). */
@@ -34,6 +44,22 @@ export async function workflowContext(q: Q, actor: R.Actor, matterId: string, ws
 export const extraRoutes = {
   async get(c: any, auth: any, view: View): Promise<boolean> {
     const path: string = c.url.pathname;
+    if (path === '/app/trust') {
+      try {
+        const st = await R.inSession(c.db, auth.session, q => T.trustState(q, auth.actor));
+        view('Trust accounting', trustView(st, auth.actor, auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'trust');
+      } catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>Trust accounting is limited to the firm's trust approvers.</p></header>`, undefined, 403); }
+      return true;
+    }
+    if (path === '/app/trust/export.csv') {
+      const account = c.url.searchParams.get('account') ?? '';
+      if (!UUID.test(account)) { send(c.res, 400, 'Bad request', 'text/plain; charset=utf-8'); return true; }
+      try {
+        const csv = await R.inSession(c.db, auth.session, q => T.exportLedgerCsv(q, auth.actor, account));
+        send(c.res, 200, csv, 'text/csv; charset=utf-8', { 'content-disposition': 'attachment; filename="trust-ledger-synthetic.csv"' });
+      } catch (e) { if ((e as any).status !== 403) throw e; send(c.res, 403, 'Not available', 'text/plain; charset=utf-8'); }
+      return true;
+    }
     if (path === '/app/intake/new') {
       if (!auth.actor.roles.some((r: string) => ['intake', 'manager', 'owner'].includes(r))) { view('Not available', html403(), undefined, 403); return true; }
       view('New inquiry', VW.inquiryForm(auth.csrf, c.url.searchParams.get('err')), 'intake-new');
@@ -57,6 +83,31 @@ export const extraRoutes = {
         back(`/app/matters/${r.matterId}`, undefined, r.duplicate ? 'This request was already recorded: same matter.' : 'Inquiry recorded.');
       } catch (e) { back('/app/intake/new', e); }
       return true;
+    }
+    if (path.startsWith('/app/trust/')) {
+      const to = '/app/trust';
+      const tx = async (ok: string, cmd: string, fn: (q: Q) => Promise<unknown>) => {
+        try { await R.inSession(c.db, session, q => W.once(q, idem ? `${cmd}:${idem}` : null, cmd, actor.id, () => fn(q))); back(to, undefined, ok); }
+        catch (e) { back(to, e); }
+        return true;
+      };
+      switch (path) {
+        case '/app/trust/configure': return tx('Trust accounting configured on synthetic funds.', 'trust.configure', async q => {
+          await T.configureTrust(q, actor, { jurisdiction: (f.get('jurisdiction') ?? '').trim().slice(0, 120) });
+          return T.openBankAccount(q, actor, { name: (f.get('name') ?? '').trim().slice(0, 120), institutionRef: (f.get('ref') ?? '').trim().slice(0, 40), authority: 'native' });
+        });
+        case '/app/trust/propose': return tx('Proposed. It needs approval before posting where policy requires.', 'trust.propose', q => T.propose(q, { person: actor }, {
+          bankAccountId: f.get('account') ?? '', kind: f.get('kind') as T.TxKind, matterId: f.get('matter') ?? '', amountCents: dollars(f.get('amount')),
+          effectiveOn: f.get('effective_on') ?? '', memo: (f.get('memo') ?? '').trim().slice(0, 200), payee: f.get('payee')?.trim() || undefined,
+          invoiceId: f.get('invoice') || undefined, reference: f.get('reference')?.trim() || undefined, idempotencyKey: `ui:${idem ?? ''}` }));
+        case '/app/trust/decide': return tx('Decision recorded.', 'trust.decide', q => T.decide(q, actor, f.get('tx') ?? '', { decision: f.get('decision') as any, expectedHash: f.get('hash') ?? '' }));
+        case '/app/trust/post': return tx('Posted one balanced entry.', 'trust.post', q => T.post(q, actor, f.get('tx') ?? ''));
+        case '/app/trust/period/close': return tx('Period closed.', 'trust.period.close', q => T.closePeriod(q, actor, f.get('period') ?? '', f.get('recon') ?? ''));
+        case '/app/trust/period/reopen': return tx('Reopening requested. A different owner must approve.', 'trust.period.reopen', q => T.requestReopen(q, actor, f.get('period') ?? '', f.get('reason') ?? ''));
+        case '/app/trust/period/decide': return tx('Reopening decision recorded.', 'trust.period.decide', q => T.decideReopen(q, actor, f.get('reopening') ?? '', f.get('decision') as any, f.get('note') ?? ''));
+        case '/app/trust/period/apply': return tx('Period reopened.', 'trust.period.apply', q => T.applyReopen(q, actor, f.get('reopening') ?? ''));
+      }
+      return false;
     }
     const m = path.match(/^\/app\/matters\/([0-9a-f-]{36})\/([a-z/]+)$/);
     if (!m || !UUID.test(m[1])) return false;

@@ -249,3 +249,75 @@ test('financial reporting confidentiality: restricted matters, cross-firm, and n
                                                          (select count(*) from trust_transactions)::int t, (select count(*) from trust_policies)::int p`), 'cedar');
   assert.deepEqual(cross[0], { l: 0, b: 0, t: 0, p: 0 });
 });
+
+test('GOLDEN-05: deposit 10,000, earned fee 2,500, expense 500, refund 2,000 → client balance 5,000; control = clients', async () => {
+  const w = await trustWorld();
+  const inv = crypto.randomUUID();
+  await w.db.admin.query(`insert into invoices(id, firm_id, matter_id, number, amount_cents, description, status) values ($1, $2, $3, 'INV-G05', 250000, 'Flat fee (sample)', 'sent')`, [inv, firm('juniper'), matter('m1004')]);
+  await deposit(w, 'm1004', 10_000_00, '2026-11-02');
+  for (const [kind, amount, extra] of [['earned_fee_transfer', 2_500_00, { invoiceId: inv }], ['disbursement', 500_00, {}], ['refund', 2_000_00, { payee: 'Samuel Okoro (sample)' }]] as const) {
+    const id = await approvedOutflow(w, 'm1004', amount, kind, extra);
+    await as(w, 'rosa', (q, a) => T.post(q, a, id));
+  }
+  const r = await report(w);
+  assert.equal(await balanceOf(w, 'M-1004'), 5_000_00);
+  assert.equal(r.controlCents, 5_000_00);
+  assert.equal(r.clientSumCents, 5_000_00);
+  assert.equal(Number((await w.db.admin.query(`select count(*) n from trust_journal_entries where matter_id = $1`, [matter('m1004')]))[0].n), 4);
+  const csv = await as(w, 'rosa', (q, a) => T.exportLedgerCsv(q, a, w.bank));
+  assert.match(csv, /^# SYNTHETIC DATA/);
+  assert.deepEqual(csv.trim().split('\n').slice(2).map(l => l.split(',')[4]), ['1000000', '-250000', '-50000', '-200000']);
+  assert.equal(Number((await w.db.admin.query(`select count(*) n from audit_events where action = 'trust.exported'`))[0].n), 1);
+  await assert.rejects(as(w, 'ortega', (q, a) => T.exportLedgerCsv(q, a, w.bank)), forbidden);
+});
+
+test('closed period reopens only by request + independent owner approval; original close stays in history', async () => {
+  const w = await trustWorld();
+  await deposit(w, 'm1004', 100_00, '2026-11-03', 'DEP-9');
+  const period = await as(w, 'rosa', (q, a) => T.openPeriod(q, a, { bankAccountId: w.bank, startsOn: '2026-11-01', endsOn: '2026-11-30' }));
+  const stmt = await as(w, 'rosa', (q, a) => T.importStatement(q, a, { bankAccountId: w.bank, periodEnd: '2026-11-30', closingBalanceCents: 100_00,
+    lines: [{ postedOn: '2026-11-03', amountCents: 100_00, description: 'Deposit (sample)', externalRef: 'DEP-9' }] }));
+  const rec = await as(w, 'rosa', (q, a) => T.reconcile(q, a, stmt));
+  assert.equal(rec.status, 'balanced');
+  await as(w, 'rosa', (q, a) => T.closePeriod(q, a, period, rec.id));
+  // A direct reopen is refused by the database, even on the owner connection.
+  await assert.rejects(w.db.admin.query(`update trust_periods set closed_at = null, reconciliation_id = null where id = $1`, [period]), /period is closed/);
+  await assert.rejects(as(w, 'rosa', (q, a) => T.requestReopen(q, a, period, 'short')), code('reason_required'));
+  const ro = await as(w, 'rosa', (q, a) => T.requestReopen(q, a, period, 'Bank statement re-issued with a corrected line (sample).'));
+  await assert.rejects(as(w, 'rosa', (q, a) => T.requestReopen(q, a, period, 'A second concurrent request (sample).')));
+  await assert.rejects(as(w, 'rosa', (q, a) => T.decideReopen(q, a, ro, 'approved', '')), forbidden, 'requester cannot decide');
+  await assert.rejects(as(w, 'priya', (q, a) => T.decideReopen(q, a, ro, 'approved', '')), forbidden, 'managers are not trust approvers');
+  // Bypassing the app: setting another person as decider is refused by the database.
+  await assert.rejects(w.db.tx({ firmId: firm('juniper'), personId: person('rosa') }, q => q.query(`update trust_period_reopenings set status = 'approved', decided_by = $2 where id = $1`, [ro, person('dana')])), /different person, in their own name/);
+  await assert.rejects(as(w, 'rosa', (q, a) => T.applyReopen(q, a, ro)), code('ledger_guard'), 'not yet approved');
+  await as(w, 'dana', (q, a) => T.decideReopen(q, a, ro, 'approved', 'Agreed (sample).'));
+  await as(w, 'rosa', (q, a) => T.applyReopen(q, a, ro));
+  const p = (await w.db.admin.query(`select closed_at from trust_periods where id = $1`, [period]))[0];
+  assert.equal(p.closed_at, null);
+  const h = (await w.db.admin.query(`select status, prior_closed_at, prior_reconciliation_id, requested_by, decided_by from trust_period_reopenings where id = $1`, [ro]))[0];
+  assert.equal(h.status, 'applied');
+  assert.ok(h.prior_closed_at);
+  assert.equal(h.prior_reconciliation_id, rec.id);
+  assert.notEqual(h.requested_by, h.decided_by);
+  // Postings into the reopened period work again; re-closing needs a new balanced reconciliation.
+  const fee = await approvedOutflow(w, 'm1004', 10_00);
+  await as(w, 'rosa', (q, a) => T.post(q, a, fee));
+  await assert.rejects(as(w, 'rosa', (q, a) => T.applyReopen(q, a, ro)), code('ledger_guard'), 'single use');
+  const actions = (await w.db.admin.query(`select action from audit_events where action like 'trust.%reopen%' or action = 'trust.period_reopened' order by at`)).map(r => r.action);
+  assert.deepEqual(actions, ['trust.reopen_requested', 'trust.reopen_approved', 'trust.period_reopened']);
+});
+
+test('reopening approval needs the owner role at effect time', async () => {
+  const w = await trustWorld();
+  await deposit(w, 'm1004', 100_00, '2026-11-03', 'DEP-8');
+  const period = await as(w, 'rosa', (q, a) => T.openPeriod(q, a, { bankAccountId: w.bank, startsOn: '2026-11-01', endsOn: '2026-11-30' }));
+  const stmt = await as(w, 'rosa', (q, a) => T.importStatement(q, a, { bankAccountId: w.bank, periodEnd: '2026-11-30', closingBalanceCents: 100_00,
+    lines: [{ postedOn: '2026-11-03', amountCents: 100_00, description: 'Deposit (sample)', externalRef: 'DEP-8' }] }));
+  const rec = await as(w, 'rosa', (q, a) => T.reconcile(q, a, stmt));
+  await as(w, 'rosa', (q, a) => T.closePeriod(q, a, period, rec.id));
+  const ro = await as(w, 'rosa', (q, a) => T.requestReopen(q, a, period, 'Correcting a mis-dated deposit (sample).'));
+  await as(w, 'dana', (q, a) => T.decideReopen(q, a, ro, 'approved', ''));
+  await w.db.admin.query(`update role_grants set revoked_at = now() where person_id = $1 and role = 'owner'`, [person('dana')]);
+  await assert.rejects(as(w, 'rosa', (q, a) => T.applyReopen(q, a, ro)), /no longer holds the owner role/);
+  assert.ok((await w.db.admin.query(`select closed_at from trust_periods where id = $1`, [period]))[0].closed_at);
+});
