@@ -8,6 +8,8 @@ import { trustView } from './views_trust.ts';
 import * as M from '../migrate/service.ts';
 import { migrateView } from './views_migrate.ts';
 import { send } from './server.ts';
+import * as O from '../workflow/ops.ts';
+import type { OpsCtx } from './views_ops.ts';
 import { eligibleReviewers } from '../domain/policy.ts';
 import type { Html } from './html.ts';
 
@@ -43,6 +45,16 @@ export async function workflowContext(q: Q, actor: R.Actor, matterId: string, ws
     check: check ?? null, agreement: agreement ?? null, envelopes, action, eligible, tasks: ws.tasks, deadlines: ws.deadlines, blockers, environment: ws.summary.environment ?? m.environment, responsible };
 }
 
+export async function opsContext(q: Q, matterId: string): Promise<OpsCtx> {
+  const [m] = await q.query(`select stage, retention_until::text retention_until from matters where id = $1`, [matterId]);
+  return { matterId, stage: m.stage, retentionUntil: m.retention_until,
+    documents: await q.query(`select id, title, kind, current_revision, purged_at from documents where matter_id = $1 order by title`, [matterId]),
+    tasks: await q.query(`select id, title, status from tasks where matter_id = $1 order by created_at`, [matterId]),
+    notes: await q.query(`select n.body, n.created_at, p.display_name author from matter_notes n join persons p on p.id = n.created_by where n.matter_id = $1 order by n.created_at desc`, [matterId]),
+    hold: (await q.query(`select reason, placed_at from legal_holds where matter_id = $1 and released_at is null`, [matterId]))[0] ?? null,
+    templates: await q.query(`select key, title, version from document_templates where status = 'active' order by title`) };
+}
+
 export const extraRoutes = {
   async get(c: any, auth: any, view: View): Promise<boolean> {
     const path: string = c.url.pathname;
@@ -66,6 +78,24 @@ export const extraRoutes = {
         const csv = await R.inSession(c.db, auth.session, q => T.exportLedgerCsv(q, auth.actor, account));
         send(c.res, 200, csv, 'text/csv; charset=utf-8', { 'content-disposition': 'attachment; filename="trust-ledger-synthetic.csv"' });
       } catch (e) { if ((e as any).status !== 403) throw e; send(c.res, 403, 'Not available', 'text/plain; charset=utf-8'); }
+      return true;
+    }
+    if (path === '/app/workload') {
+      try { const rows = await R.inSession(c.db, auth.session, q => O.workload(q, auth.actor));
+        view('Workload', html`<header class="ph"><h1>Workload</h1><p class="hint">Open tasks per person on matters you can see.</p></header><section class="card"><table class="tbl"><thead><tr><th>Person</th><th class="num">Open tasks</th><th class="num">Overdue</th><th class="num">Responsible matters</th></tr></thead><tbody>${rows.map((r: any) => html`<tr><td>${r.name}</td><td class="num">${r.open_tasks}</td><td class="num">${r.overdue}</td><td class="num">${r.responsible_matters}</td></tr>`)}</tbody></table></section>`, 'workload');
+      } catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1></header>`, undefined, 403); }
+      return true;
+    }
+    if (path === '/app/calendar.ics') {
+      const ics = await R.inSession(c.db, auth.session, q => O.calendarIcs(q, auth.actor));
+      send(c.res, 200, ics, 'text/calendar; charset=utf-8', { 'content-disposition': 'attachment; filename="fido-deadlines.ics"' });
+      return true;
+    }
+    if (path === '/app/documents') {
+      const term = c.url.searchParams.get('q') ?? '';
+      const rows = await R.inSession(c.db, auth.session, q => O.searchDocuments(q, term));
+      view('Documents', html`<header class="ph"><h1>Documents</h1></header><section class="card"><form method="get" action="/app/documents" class="row"><label>Search titles <input name="q" value="${term}" minlength="2"></label><button class="btn">Search</button></form>
+        <ul class="plain">${rows.map((d: any) => html`<li><a href="/app/matters/${d.matter_id}">${d.number}</a> · ${d.title} <span class="hint">${d.kind} · r${d.current_revision}</span></li>`)}</ul></section>`, 'documents');
       return true;
     }
     if (path === '/app/intake/new') {
@@ -133,6 +163,37 @@ export const extraRoutes = {
         case '/app/trust/period/reopen': return tx('Reopening requested. A different owner must approve.', 'trust.period.reopen', q => T.requestReopen(q, actor, f.get('period') ?? '', f.get('reason') ?? ''));
         case '/app/trust/period/decide': return tx('Reopening decision recorded.', 'trust.period.decide', q => T.decideReopen(q, actor, f.get('reopening') ?? '', f.get('decision') as any, f.get('note') ?? ''));
         case '/app/trust/period/apply': return tx('Period reopened.', 'trust.period.apply', q => T.applyReopen(q, actor, f.get('reopening') ?? ''));
+      }
+      return false;
+    }
+    const op = path.match(/^\/app\/matters\/([0-9a-f-]{36})\/ops\/([a-z/]+)$/);
+    if (op && UUID.test(op[1])) {
+      const id = op[1], to = `/app/matters/${id}#ops`;
+      switch (op[2]) {
+        case 'upload': {
+          const file = (c.files ?? []).find((x: any) => x.field === 'file');
+          if (!file) { back(to, Object.assign(new Error('Choose a file.'), { status: 400 })); return true; }
+          return run(to, 'Uploaded.', 'ops.upload', q => O.uploadDocument(q, c.blobs, actor, id, file, { documentId: f.get('document') || null, title: f.get('title') || undefined, note: f.get('note') || undefined }));
+        }
+        case 'template': return run(to, 'Document created from template.', 'ops.template', q => O.instantiateTemplate(q, c.blobs, actor, id, f.get('key') ?? ''));
+        case 'task': return run(to, 'Task added.', 'ops.task', async q => {
+          const t = await W.createTask(q, actor, id, f.get('title') ?? '', actor.id, f.get('due') || null, false);
+          if (f.get('recurrence')) await O.setRecurrence(q, actor, t, f.get('recurrence'));
+          if (f.get('after')) await O.addDependency(q, actor, t, f.get('after')!);
+          return t;
+        });
+        case 'note': return run(to, 'Note added.', 'ops.note', q => O.addNote(q, actor, id, f.get('body') ?? ''));
+        case 'deadline': return run(to, 'Candidate deadline recorded. A lawyer must verify it.', 'ops.deadline', async q => {
+          const [d] = await q.query(`select current_revision from documents where id = $1`, [f.get('document')]);
+          return O.proposeDeadline(q, actor, id, { title: f.get('title') ?? '', dueOn: f.get('due') ?? '', documentId: f.get('document') ?? '', revision: d?.current_revision ?? -1, location: f.get('location') ?? '', excerpt: f.get('excerpt') ?? '' });
+        });
+        case 'hold': return run(to, 'Legal hold placed.', 'ops.hold', q => O.placeHold(q, actor, id, f.get('reason') ?? ''));
+        case 'hold/release': return run(to, 'Legal hold released.', 'ops.hold.release', q => O.releaseHold(q, actor, id, f.get('reason') ?? ''));
+        case 'purge': {
+          try { const keys = await W.inCommand(c.db, session, q => O.purgeMatter(q, c.blobs, actor, id)); await O.removeBlobs(c.blobs, actor.firmId, keys); back(to, undefined, `Purged ${keys.length} stored revision(s).`); }
+          catch (e) { back(to, e); }
+          return true;
+        }
       }
       return false;
     }

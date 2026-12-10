@@ -2,6 +2,7 @@
 // transaction, checks role + assignment + current evidence, writes audit, and is idempotent
 // by key (command_log). Stage changes are also guarded by a database trigger.
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_RETENTION_YEARS, scheduleReminders } from './ops.ts';
 import type { Db, Q } from '../db/client.ts';
 import type { BlobStore } from '../storage/blob.ts';
 import { Forbidden, inSession, type Actor, type Session } from '../workspaces/read.ts';
@@ -38,15 +39,15 @@ export async function once<T>(q: Q, key: string | null | undefined, command: str
 }
 
 // ---------- shared lookups ----------
-async function matterRow(q: Q, id: string) {
+export async function matterRow(q: Q, id: string) {
   const [m] = await q.query(`select m.*, f.environment from matters m join firms f on f.id = m.firm_id where m.id = $1 and can_see_matter(m.id) for update of m`, [id]);
   if (!m) throw new Forbidden('Matter not available.');
   return m;
 }
-async function assignments(q: Q, matterId: string) {
+export async function assignments(q: Q, matterId: string) {
   return q.query<Assignment & { matter_id: string }>(`select matter_id, person_id, kind, ended_at from matter_assignments where matter_id = $1`, [matterId]);
 }
-async function roleMap(q: Q): Promise<PersonRoles> {
+export async function roleMap(q: Q): Promise<PersonRoles> {
   const m: PersonRoles = new Map();
   for (const r of await q.query<{ person_id: string; role: Role }>(`select r.person_id, r.role from role_grants r join memberships ms on ms.person_id = r.person_id and ms.firm_id = r.firm_id and ms.status = 'active' where r.revoked_at is null`))
     m.set(r.person_id, [...(m.get(r.person_id) ?? []), r.role]);
@@ -54,7 +55,7 @@ async function roleMap(q: Q): Promise<PersonRoles> {
 }
 const current = (a: Assignment[]) => a.filter(x => !x.ended_at);
 const has = (a: Actor, r: Role) => a.roles.includes(r);
-async function onMatter(q: Q, a: Actor, matterId: string, kinds: string[], role: Role) {
+export async function onMatter(q: Q, a: Actor, matterId: string, kinds: string[], role: Role) {
   const as = current(await assignments(q, matterId));
   if (!has(a, role) || !as.some(x => x.person_id === a.id && kinds.includes(x.kind))) throw new Forbidden(`Only the ${kinds.join(' or ')} ${role} on this matter can do this.`);
 }
@@ -65,16 +66,16 @@ async function policy(q: Q): Promise<string[]> {
 export const partyHash = (parties: string[], adverse: string[]) => sha256(canonical({ parties: [...parties].sort(), adverse: [...adverse].sort() }));
 const cleanList = (xs: string[]) => [...new Set(xs.map(x => x.trim().replace(/\s+/g, ' ')).filter(x => x.length >= 2 && x.length <= 120))].slice(0, 30);
 
-async function setNext(q: Q, matterId: string, title: string, assignee: string | null, dueInDays: number | null) {
+export async function setNext(q: Q, matterId: string, title: string, assignee: string | null, dueInDays: number | null) {
   await q.query(`update tasks set is_next = false where matter_id = $1 and is_next and status = 'open'`, [matterId]);
   const [t] = await q.query(`insert into tasks(id, firm_id, matter_id, title, assignee_id, due_on, is_next) values (gen_random_uuid(), app_firm(), $1, $2, $3,
     case when $4::int is null then null else current_date + $4::int end, true) returning id`, [matterId, title, assignee, dueInDays]);
   return t.id as string;
 }
-async function closeNextTasks(q: Q, a: Actor, matterId: string) {
+export async function closeNextTasks(q: Q, a: Actor, matterId: string) {
   await q.query(`update tasks set status = 'done', is_next = false, completed_by = $2, completed_at = now() where matter_id = $1 and is_next and status = 'open'`, [matterId, a.id]);
 }
-async function responsibleOf(q: Q, matterId: string) {
+export async function responsibleOf(q: Q, matterId: string) {
   return current(await assignments(q, matterId)).find(x => x.kind === 'responsible')?.person_id ?? null;
 }
 
@@ -92,7 +93,7 @@ async function writeRevision(q: Q, blobs: BlobStore, a: Actor, matterId: string,
 }
 
 /** Evidence changed: pending or approved actions bound to older revisions are invalidated and their approvals superseded. */
-async function invalidateFor(q: Q, matterId: string, reason: string, test: (ev: EvidenceRef[]) => boolean) {
+export async function invalidateFor(q: Q, matterId: string, reason: string, test: (ev: EvidenceRef[]) => boolean) {
   const acts = await q.query(`select id, evidence from actions where matter_id = $1 and status in ('proposed','approved') for update`, [matterId]);
   const hit = acts.filter(x => test(x.evidence));
   for (const x of hit) {
@@ -379,11 +380,17 @@ export async function createTask(q: Q, a: Actor, matterId: string, title: string
 }
 /** Completing the next action always leaves a next action on an open matter (BR1). */
 export async function completeTask(q: Q, a: Actor, taskId: string) {
-  const [t] = await q.query(`select * from tasks where id = $1 for update`, [taskId]);
+  const [t] = await q.query(`select *, due_on::text due_on from tasks where id = $1 for update`, [taskId]);
   if (!t || t.status !== 'open') throw new Conflict('Task is not open.');
   const resp = await responsibleOf(q, t.matter_id);
   if (t.assignee_id !== a.id && resp !== a.id) throw new Forbidden('Only the assignee or the responsible lawyer completes this task.');
-  await q.query(`update tasks set status = 'done', is_next = false, completed_by = $2, completed_at = now() where id = $1`, [taskId, a.id]);
+  try { await q.query(`update tasks set status = 'done', is_next = false, completed_by = $2, completed_at = now() where id = $1`, [taskId, a.id]); }
+  catch (e) { const m = /tasks: (.*)/.exec((e as Error).message); if (m) throw new Conflict(m[1]); throw e; }
+  if (t.recurrence && t.due_on) {
+    const step = t.recurrence === 'weekly' ? `7 days` : t.recurrence === 'monthly' ? `1 month` : `3 months`;
+    await q.query(`insert into tasks(id, firm_id, matter_id, title, assignee_id, due_on, recurrence, recurrence_of, created_by) values (gen_random_uuid(), app_firm(), $1, $2, $3, ($4::date + $5::interval)::date, $6, $7, $8)`,
+      [t.matter_id, t.title, t.assignee_id, t.due_on, step, t.recurrence, t.recurrence_of ?? t.id, a.id]);
+  }
   if (t.is_next) {
     const [m] = await q.query(`select stage from matters where id = $1`, [t.matter_id]);
     const [n] = await q.query(`select id from tasks where matter_id = $1 and status = 'open' order by due_on nulls last, created_at limit 1`, [t.matter_id]);
@@ -407,6 +414,7 @@ export async function confirmDeadline(q: Q, a: Actor, deadlineId: string, decisi
     }
   }
   await q.query(`update deadlines set status = $2, verified_by = $3, verified_at = now() where id = $1`, [deadlineId, decision, a.id]);
+  if (decision === 'verified') await scheduleReminders(q, deadlineId);
   await audit(q, a, `deadline.${decision}`, 'deadline', deadlineId, d.matter_id, { title: d.title, due_on: d.due_on });
 }
 
@@ -464,6 +472,6 @@ export async function toRetention(q: Q, a: Actor, matterId: string) {
   await onMatter(q, a, matterId, ['responsible'], 'lawyer');
   const m = await matterRow(q, matterId);
   if (m.stage !== 'closed') throw new Conflict('Only closed matters move to retention.');
-  await q.query(`update matters set stage = 'retention' where id = $1`, [matterId]);
+  await q.query(`update matters set stage = 'retention', retention_until = (coalesce(closed_at, now())::date + make_interval(years => $2))::date where id = $1`, [matterId, DEFAULT_RETENTION_YEARS]);
   await audit(q, a, 'matter.retention', 'matter', matterId, matterId);
 }

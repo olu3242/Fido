@@ -2,13 +2,15 @@
 // Ciphertext is bound to its tenant and key path (AAD), so a blob copied to another
 // firm's path will not decrypt. Downloads go through the authorized app route only.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile , rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { sha256 } from '../core/ids.ts';
 
 export interface BlobStore {
   put(firmId: string, key: string, bytes: Uint8Array): Promise<{ storageKey: string; sha256: string; size: number }>;
   get(firmId: string, storageKey: string): Promise<Buffer>;
+  /** Deletes a stored object (retention purge). Missing objects are not an error. */
+  remove(firmId: string, storageKey: string): Promise<void>;
 }
 
 const DEMO_KEY_NOTE = 'fido-demo-storage-key: synthetic data only';
@@ -49,6 +51,9 @@ export function localEncryptedStore(rootDir: string, key: Buffer = storageKeyFro
       d.setAAD(Buffer.from(`${firmId}/${storageKey}`));
       d.setAuthTag(buf.subarray(12, 28));
       return Buffer.concat([d.update(buf.subarray(28)), d.final()]);
+    },
+    async remove(firmId, storageKey) {
+      await rm(pathFor(firmId, storageKey), { force: true });
     },
   };
 }

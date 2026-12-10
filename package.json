@@ -12,7 +12,7 @@
     "typecheck": "tsc -p .",
     "test": "node --test tests/*.test.*",
     "test:landing": "node --test tests/landing.test.mjs",
-    "test:pg": "node --test tests/workspaces.test.ts tests/http.test.ts tests/trust.test.ts tests/identity.test.ts tests/workflow.test.ts tests/migrate.test.ts"
+    "test:pg": "node --test tests/workspaces.test.ts tests/http.test.ts tests/trust.test.ts tests/identity.test.ts tests/workflow.test.ts tests/migrate.test.ts tests/ops.test.ts"
   },
   "engines": {
     "node": ">=20"
