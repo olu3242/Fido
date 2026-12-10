@@ -15,7 +15,12 @@ AI-native legal practice management for small U.S. law firms. *Every matter has 
   - `auth/` server-side sessions, TOTP MFA, OIDC adapter + mock IdP (refused in production), demo sign-in (demo firms only)
   - `workflow/commands.ts` lifecycle commands: intake → conflicts → engagement → opening → close/reopen/retention
   - `admin/`, `platform/` firm onboarding and staff admin; early-access waitlist and platform pipeline
-  - `migrate/` staged, approved, reversible imports (universal CSV; Clio profile unverified)
+  - `migrate/` staged, approved, reversible imports with dedup, quarantine and incremental sync (universal CSV; Clio profile unverified)
+  - `billing/` time, rates, versioned invoices, mock payment provider with signed webhooks, verification, refunds, disputes, payouts
+  - `portal/` client portal: scoped grants, exact-revision sharing, messages, tasks, consent, signing, mock payment
+  - `agents/` 13 agents (mock model), outbox worker with leases, review queue, evaluation release gate
+  - `commercial/` plans, seats, entitlements, tenant lifecycle, firm export
+  - `ops/health.ts` readiness, metrics, security events, production preflight, integrity verification
   - `http/` server-rendered workspaces
   - `trust/ledger.ts` native trust ledger service and workspace (synthetic funds only; see ADR-003, ADR-009)
 - `app/app.css` workspace styles
@@ -29,7 +34,10 @@ npm test              # all acceptance tests on embedded PostgreSQL (landing: `n
 npm run typecheck
 npm run screenshots   # recapture demo screenshots into assets/fido/screens
 npm run assets        # WebP variants, icons, manifest, internal archive (var/)
+npm run build:landing # dist/landing with SHA256SUMS (internal assets refused)
+npm run verify        # integrity check of DATABASE_URL (+ FIDO_STORAGE_DIR)
 ```
+Operations (probes, metrics, backup/restore, incident, deploy): `docs/RUNBOOK.md`.
 Real PostgreSQL: set `DATABASE_URL` (see `.env.example`). `FIDO_TEST_PG_ADMIN_URL=… npm run test:pg` runs the workspace and HTTP suites against fresh real databases.
 
 ## Seeded workspaces (synthetic)
@@ -47,26 +55,14 @@ Sign in at `/app/sign-in` as a persona. Juniper Row Law · Sample: Dana Whitfiel
 | M-1008 Brooks | Closed | History for conflict search |
 
 ## Status
-Build order: 1 landing ✅ · 2 seeded workspaces ✅ · 3 vertical slice ✅ (synthetic; live providers blocked) · 4 agent queue + invalidation (invalidation ✅, agent runtime not built) · 5 gap table ✅ (`docs/GAP_REGISTER.md`, G01–G40). Wave plan and gaps: `docs/IMPLEMENTATION_PLAN.md`, `docs/GAP_REGISTER.md`. Release decision: **NO-GO** (`docs/RELEASE_CERTIFICATION.md`).
+Build order 1–5 done on synthetic data with mock providers. B01–B10 and the inquiry→retention E2E are committed; see `docs/GAP_REGISTER.md` (G01–G40: 22 verified, 16 partial, 1 missing, 1 out of scope; GOLDEN-01–15: 14 verified, GOLDEN-14 blocked). Release: **GO** for development and synthetic testing; **NO-GO** for live legal operations, production financial transactions and native trust funds (`docs/RELEASE_CERTIFICATION.md`).
 
-**Verified by tests:**
-- RLS tenant isolation on every tenant table, the restricted-matter wall, grant revocation and membership deactivation.
-- Finance billing-only access and reviewer independence by person ID.
-- Candidate-deadline display, encrypted storage, and session tampering and expiry.
-- The landing page: nav, carousel, keyboard, reduced motion, responsive widths, images, links and banned claims.
-- The native trust ledger on synthetic funds: double entry, no negative client balance, concurrency, idempotency, approvals re-checked at posting, immutability and reversals, authority exclusivity, three-way reconciliation, period close, two-person reopening, audited export, GOLDEN-05.
-- Identity: sessions, MFA, invitations, onboarding (GOLDEN-01), staff admin, waitlist with consent and opt-out.
-- Matter lifecycle (GOLDEN-02, -03, -09, -15): duplicate request = one matter, conflicts on the exact party list, evidence-revision invalidation, effect-time re-checks, closeout blockers.
-- Migration foundation: dry run without mutation, owner approval of the exact plan, idempotent import, rollback, cutover.
-
-`npm test` (83 tests) passes on PGlite; `npm run test:pg` (71 tests) passes on PostgreSQL 16.
+`npm test` (130 tests: 129 pass, 1 PG-only skip) on PGlite and Chromium; `npm run test:pg` (114 tests) on PostgreSQL 16, as of 2026-12-10.
 
 **Simulated or not built:**
-- All data is synthetic.
-- Payments, signing and trust snapshots are mock-mode fixtures and never count as confirmation.
-- Agent proposals are seeded, not generated.
-- No production identity, email, signing, payment or calendar provider is selected; mock modes are labeled and refused where they would count as confirmation.
-- Not built: client portal, billing commands, time/expense, agent runtime, subscriptions, integrations, backups/restore, observability.
+- All data is synthetic. Payments, signing, email and the AI model run in mock mode and never count as confirmation; live adapters refuse to run.
+- No identity, email, signing, payment, calendar, accounting or AI provider is approved; no hosting target is selected.
+- Migration sources other than the universal CSV template are not available until their export formats are verified (Clio profile uses assumed columns).
 - The trust ledger cannot hold live funds (`funds_mode` constraint).
 - Photographs are illustrative, presumed AI-generated, and their usage rights are unverified. 6 of 12 are not supplied.
 

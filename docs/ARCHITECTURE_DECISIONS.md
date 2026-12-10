@@ -72,3 +72,23 @@
 - Source files are untrusted data: parsed, cleaned, never followed. Dry runs read only. A firm owner other than the creator approves the exact plan hash; import re-checks it and links each source record once.
 - Rollback removes only what the import created and only while nothing has happened on it; cutover ends rollback.
 - Source trust balances are reported, never posted. The Clio profile uses assumed column names until verified against a real export; no affiliation is implied.
+
+## ADR-011 SaaS billing is separate from client funds (accepted, B08)
+- Plans, subscriptions, usage and exports reference only `firms`/`plans`; a test asserts no foreign key reaches invoices, payments or trust.
+- Entitlements are checked in the database (`firm_entitled`) and in services; seats are enforced by a trigger on invitations. Prices are unset (draft plans) until approved.
+- Suspension revokes staff and portal sessions; offboarding requires a completed export (or an explicit "no export:" reason); offboarded firms are not reactivated in-app.
+
+## ADR-012 Incremental migration never overwrites Fido-side edits (accepted, B09)
+- Links remember the source data last imported. A changed source field updates the Fido record only if it still holds the last imported value; otherwise the row is an error or quarantined.
+- The plan hash covers the Fido values an update would replace; field changes are recorded and reversed on rollback only if unchanged since. Later imports must roll back first.
+- Dedup links a client by a unique email match; ambiguous matches are never guessed. Quarantined rows block cutover until resolved or discarded with a reason.
+
+## ADR-013 Operational signals carry no tenant content (accepted, B10)
+- Metrics are aggregate and off unless a scrape token is set; security events store status, masked path and a hashed client address only; tenants cannot read them.
+- Production preflight refuses to start without required controls and never prints values.
+
+## ADR-014 Backups are verified by invariants, not by row counts alone (accepted, B10)
+- Restore checks checksums first, then `verify.ts`: balanced trust entries, no negative client ledger, control = clients, migrations applied, every document digest. Storage keys are never in backups.
+
+## ADR-015 Hosting must run a persistent worker and persistent encrypted storage (proposed, awaiting owner)
+- The agent worker is a long-running process with heartbeats; documents live in an encrypted local store. Serverless-only platforms (for example Vercel functions) do not fit without a queue-triggered worker and an object-storage adapter. A container host with volumes (for example Railway) fits as built. No host is selected; no deploy was made.
