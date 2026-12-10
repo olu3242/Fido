@@ -16,6 +16,7 @@ import * as B from '../billing/billing.ts';
 import { billingView, mockCheckout } from './views_billing.ts';
 import { mockPayments, paymentProvider, signWebhook } from '../billing/provider.ts';
 import { deliver } from '../platform/email.ts';
+import * as P from '../portal/portal.ts';
 
 type Back = (to: string, e?: unknown, ok?: string) => void;
 type View = (title: string, body: Html, active?: string, status?: number) => void;
@@ -224,6 +225,31 @@ export const extraRoutes = {
         case '/app/trust/period/reopen': return tx('Reopening requested. A different owner must approve.', 'trust.period.reopen', q => T.requestReopen(q, actor, f.get('period') ?? '', f.get('reason') ?? ''));
         case '/app/trust/period/decide': return tx('Reopening decision recorded.', 'trust.period.decide', q => T.decideReopen(q, actor, f.get('reopening') ?? '', f.get('decision') as any, f.get('note') ?? ''));
         case '/app/trust/period/apply': return tx('Period reopened.', 'trust.period.apply', q => T.applyReopen(q, actor, f.get('reopening') ?? ''));
+      }
+      return false;
+    }
+    const pt = path.match(/^\/app\/matters\/([0-9a-f-]{36})\/portal\/([a-z]+)$/);
+    if (pt && UUID.test(pt[1])) {
+      const id = pt[1], to = `/app/matters/${id}#portal`;
+      const mail = async (ok: string, cmd: string, fn: (q: Q) => Promise<any>) => {
+        try {
+          // The message (an invitation carries a raw token) is never written to the idempotency log; a replay sends nothing.
+          let m: any = null;
+          await W.inCommand(c.db, session, q => W.once(q, idem ? `${cmd}:${idem}` : null, cmd, actor.id, async () => { const r = await fn(q); m = r?.message ?? (r?.kind ? r : null); return { ok: true }; }));
+          if (m) await deliver(c.db, m);
+          back(to, undefined, ok);
+        } catch (e) { back(to, e); }
+        return true;
+      };
+      const base = process.env.FIDO_PUBLIC_URL ?? `${c.req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${c.req.headers.host}`;
+      switch (pt[2]) {
+        case 'invite': return mail('Access granted. Invitation sent (mock email).', 'portal.invite', q => P.inviteClient(q, actor, id, { email: f.get('email') ?? '', scopes: f.getAll('scope') }, base));
+        case 'revoke': return run(to, 'Access revoked. It ends on the client’s next request.', 'portal.revoke', q => P.revokeGrant(q, actor, f.get('grant') ?? ''));
+        case 'share': return run(to, 'Revision shared.', 'portal.share', q => P.shareDocument(q, actor, id, f.get('account') ?? '', f.get('document') ?? ''));
+        case 'unshare': return run(to, 'Unshared.', 'portal.unshare', q => P.unshareDocument(q, actor, f.get('share') ?? ''));
+        case 'message': return mail('Message sent.', 'portal.message', q => P.messageClient(q, actor, id, f.get('account') ?? '', f.get('body') ?? ''));
+        case 'task': return run(to, 'To-do added.', 'portal.task', q => P.addClientTask(q, actor, id, f.get('account') ?? '', f.get('title') ?? '', f.get('due') || null));
+        case 'appointment': return run(to, 'Recorded.', 'portal.appointment', q => P.decideAppointment(q, actor, f.get('appointment') ?? '', f.get('decision') as any));
       }
       return false;
     }

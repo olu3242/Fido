@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 export type Row = Record<string, any>;
 export interface Q { query<T extends Row = Row>(sql: string, params?: unknown[]): Promise<T[]> }
-export interface Ctx { firmId: string | null; personId?: string | null; system?: boolean; worker?: boolean }
+export interface Ctx { firmId: string | null; personId?: string | null; system?: boolean; worker?: boolean; /** client portal account (B05); never combined with personId */ portal?: string | null }
 export interface Db {
   kind: 'pg' | 'pglite';
   admin: Q;
@@ -20,8 +20,8 @@ export interface Db {
 async function setContext(q: Q, ctx: Ctx) {
   await q.query(
     `select set_config('app.firm_id', $1, true), set_config('app.person_id', $2, true),
-            set_config('app.system', $3, true), set_config('app.worker', $4, true)`,
-    [ctx.firmId ?? '', ctx.personId ?? '', ctx.system ? 'on' : '', ctx.worker ? 'on' : ''],
+            set_config('app.system', $3, true), set_config('app.worker', $4, true), set_config('app.portal_account', $5, true)`,
+    [ctx.firmId ?? '', ctx.personId ?? '', ctx.system ? 'on' : '', ctx.worker ? 'on' : '', ctx.portal ?? ''],
   );
   await q.query('set local role fido_app');
 }

@@ -17,6 +17,9 @@ import { WORKSPACES, type Workspace } from '../domain/policy.ts';
 import { extraRoutes, workflowContext } from './routes.ts';
 import { readMultipart } from './multipart.ts';
 import * as B from '../billing/billing.ts';
+import { portalRoutes } from './portal_routes.ts';
+import * as VP from './views_portal.ts';
+import * as P from '../portal/portal.ts';
 import * as VW from './views_workflow.ts';
 import * as VO from './views_ops.ts';
 import { opsContext } from './routes.ts';
@@ -178,6 +181,7 @@ async function route(c: Ctx) {
   const path = url.pathname;
   if (path === '/healthz') return send(res, 200, JSON.stringify({ ok: true, db: c.db.kind }), 'application/json');
   if (await publicRoutes(c)) return;
+  if (await portalRoutes(c, { send, redirect, readForm, sameOrigin, secure, baseUrl, csrfFor, layout: V.layout })) return;
   if (path.startsWith('/assets/')) return staticFile(res, join(ROOT, 'landing'), path.slice(1));
   if (path.startsWith('/app/static/')) return staticFile(res, join(ROOT, 'app'), path.slice('/app/static/'.length));
   const page = (title: string, body: Html, status = 200) => send(res, status, V.layout({ title, body }));
@@ -388,7 +392,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
   if (m) {
     const ws = UUID.test(m[1]) ? await R.inSession(c.db, session, q => R.matterWorkspace(q, m[1])) : null;
     if (!ws) return view('Not found', V.notFoundView(), undefined, 404);
-    const panel = ws.summary.access === 'full' ? await R.inSession(c.db, session, async q => html`${VW.workflowPanel(await workflowContext(q, actor, m[1], ws), auth.csrf, msg, err)}${VO.opsPanel(await opsContext(q, m[1]), auth.csrf)}`) : undefined;
+    const panel = ws.summary.access === 'full' ? await R.inSession(c.db, session, async q => html`${VW.workflowPanel(await workflowContext(q, actor, m[1], ws), auth.csrf, msg, err)}${VO.opsPanel(await opsContext(q, m[1]), auth.csrf)}${actor.roles.some(r => ['lawyer', 'paralegal', 'owner', 'manager'].includes(r)) ? VP.portalPanel(await P.staffPortal(q, m[1]), m[1], auth.csrf) : ''}`) : undefined;
     return view(ws.summary.number, V.matterView(ws, panel), 'matters');
   }
   if (path === '/app/search') {
