@@ -155,6 +155,8 @@ export const extraRoutes = {
       switch (path) {
         case '/app/migrate/create': return go('Project created.', 'migrate.create', q => M.createProject(q, actor, f.get('name') ?? '', f.get('source') ?? ''));
         case '/app/migrate/stage': return go('File staged. Run a dry run to see the plan.', 'migrate.stage', q => M.stage(q, actor, pj, f.get('entity') as any, f.get('csv') ?? ''));
+        case '/app/migrate/quarantine-mode': return go('Quarantine mode changed. Run the dry run again.', 'migrate.quarantine_mode', q => M.setQuarantine(q, actor, pj, f.get('on') === '1'));
+        case '/app/migrate/discard': return go('Row discarded.', 'migrate.discard', q => M.discardQuarantined(q, actor, f.get('row') ?? '', f.get('reason') ?? ''));
         case '/app/migrate/dry-run': return go('Dry run complete. No live records changed.', 'migrate.dry_run', q => M.dryRun(q, actor, pj));
         case '/app/migrate/approve': return go('Plan approved.', 'migrate.approve', q => M.approve(q, actor, pj, f.get('hash') ?? ''));
         case '/app/migrate/import': return go('Imported.', 'migrate.import', q => M.runImport(q, actor, pj));

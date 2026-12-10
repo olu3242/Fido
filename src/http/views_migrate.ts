@@ -17,10 +17,15 @@ export function migrateView(s: any, me: { id: string; roles: string[] }, csrf: s
     ${p.last_result ? html`<details><summary>Last ${p.last_kind}</summary><pre class="wrap">${JSON.stringify(p.last_result, null, 2)}</pre></details>` : ''}
     ${['draft', 'staged', 'dry_run_ok', 'approved'].includes(p.status) ? f('/app/migrate/stage', csrf, html`${pid(p.id)}<label>File type <select name="entity"><option value="client">Clients</option><option value="matter">Matters</option><option value="trust_balance">Trust balances (report only)</option></select></label>
       <label>CSV content <textarea name="csv" rows="5" required></textarea></label>`, 'Stage file', 'stack') : ''}
+    ${['draft', 'staged', 'dry_run_ok', 'approved'].includes(p.status) ? f('/app/migrate/quarantine-mode', csrf, html`${pid(p.id)}<input type="hidden" name="on" value="${p.quarantine ? '0' : '1'}">`,
+      p.quarantine ? 'Quarantine mode on: turn off (errors block)' : 'Turn on quarantine mode (set unresolved rows aside)') : ''}
     ${['staged', 'dry_run_ok'].includes(p.status) ? f('/app/migrate/dry-run', csrf, pid(p.id), 'Dry run (no changes)') : ''}
     ${p.status === 'dry_run_ok' && isOwner && p.created_by !== me.id ? f('/app/migrate/approve', csrf, html`${pid(p.id)}<input type="hidden" name="hash" value="${p.plan_hash}">`, 'Approve this exact plan') : ''}
     ${p.status === 'dry_run_ok' && (!isOwner || p.created_by === me.id) ? html`<p class="hint">A firm owner other than the project creator approves the plan.</p>` : ''}
     ${p.status === 'approved' ? f('/app/migrate/import', csrf, pid(p.id), 'Import approved plan') : ''}
+    ${p.quarantine?.length ? html`<h3>Quarantined rows (${p.quarantine.length} open)</h3><p class="hint">Fix these in a later project from the same source, or discard each with a reason. Cutover waits until none are open.</p>
+      <table><thead><tr><th>Type</th><th>Source ID</th><th>Row</th><th>Why</th><th></th></tr></thead><tbody>${p.quarantine.map((r: any) => html`<tr><td>${r.entity}</td><td>${r.source_id}</td><td>${r.row}</td><td>${r.errors.join('; ')}</td>
+      <td>${f('/app/migrate/discard', csrf, html`<input type="hidden" name="row" value="${r.id}"><input name="reason" aria-label="Reason for discarding ${r.source_id}" required minlength="5" maxlength="300" placeholder="Reason">`, 'Discard')}</td></tr>`)}</tbody></table>` : ''}
     ${p.status === 'imported' ? html`${f('/app/migrate/reconcile', csrf, pid(p.id), 'Reconcile')}${f('/app/migrate/rollback', csrf, pid(p.id), 'Roll back')}${isOwner ? f('/app/migrate/cutover', csrf, pid(p.id), 'Cut over') : ''}` : ''}
   </section>`)}`;
 }

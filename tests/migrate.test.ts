@@ -54,8 +54,8 @@ test('MIG: stage → dry run (no live change) → independent owner approval →
   const before0 = await live();
   const id = await staged('Universal CSV pilot (sample)');
   const dry = await run('priya', (q, a) => M.dryRun(q, a, id));
-  assert.deepEqual(dry.clients, { create: 2, skip_existing: 0, errors: 0 });
-  assert.deepEqual(dry.matters, { create: 2, skip_existing: 0, errors: 0 });
+  assert.deepEqual(dry.clients, { create: 2, skip_existing: 0, errors: 0, update: 0, quarantine: 0, link_existing: 0 });
+  assert.deepEqual(dry.matters, { create: 2, skip_existing: 0, errors: 0, update: 0, quarantine: 0 });
   assert.equal(dry.trust_balances.report_only, 1);
   assert.equal(dry.trust_balances.total_cents, 125000);
   assert.deepEqual(await live(), before0, 'dry run changes no live table');
@@ -143,7 +143,7 @@ test('MIG rollback: removes exactly what the import created; refused once import
   await run('priya', (q, a) => M.runImport(q, a, id));
   assert.equal((await live()).matters, before0.matters + 1);
   const r = await run('priya', (q, a) => M.rollback(q, a, id));
-  assert.deepEqual(r, { matters_removed: 1, clients_removed: 1 });
+  assert.deepEqual(r, { matters_removed: 1, clients_removed: 1, updates_reverted: 0 });
   assert.deepEqual(await live(), before0);
   assert.equal(await n(`select count(*) n from migration_links where project_id = $1`, [id]), 0);
   await assert.rejects(run('priya', (q, a) => M.rollback(q, a, id)), status(409));

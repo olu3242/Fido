@@ -91,30 +91,83 @@ export async function stage(q: Q, a: Actor, projectId: string, entity: Entity, c
   return { rows: t.rows.length, errors };
 }
 
-/** Cross-file checks and the exact plan. Reads only: no live table changes. */
+// Fields an incremental import may update on a previously imported record.
+const SYNCED: Record<'client' | 'matter', string[]> = { client: ['name', 'email'], matter: ['title'] };
+const same = (x: unknown, y: unknown) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+
+/** Cross-file checks and the exact plan. Reads only: no live table changes.
+ *  Ops: create · link_existing (dedup by email) · update (source changed, Fido unchanged) · skip_existing ·
+ *  report_only (trust) · quarantine (unresolved, project allows it) · error (blocks the dry run). */
 async function plan(q: Q, p: any) {
   const rows = await q.query(`select entity, row_no, source_id, data, errors from migration_rows where project_id = $1 order by entity, source_id`, [p.id]);
-  const links = new Map<string, string>();
-  for (const l of await q.query(`select entity, source_id, target_id from migration_links where source = $1`, [p.source])) links.set(`${l.entity}:${l.source_id}`, l.target_id);
-  const clients = new Set(rows.filter(r => r.entity === 'client').map(r => r.source_id));
-  const matters = new Set(rows.filter(r => r.entity === 'matter').map(r => r.source_id));
-  const items = rows.map(r => {
-    const errors = [...r.errors];
-    if (r.entity === 'matter' && !clients.has(r.data.client_source_id) && !links.has(`client:${r.data.client_source_id}`)) errors.push('client_source_id not found in clients file or earlier imports');
-    if (r.entity === 'trust_balance' && !matters.has(r.data.matter_source_id) && !links.has(`matter:${r.data.matter_source_id}`)) errors.push('matter_source_id not found');
-    const op = errors.length ? 'error' : r.entity === 'trust_balance' ? 'report_only' : links.has(`${r.entity}:${r.source_id}`) ? 'skip_existing' : 'create';
-    return { entity: r.entity as Entity, source_id: r.source_id as string, row_no: r.row_no as number, op, errors, data: r.data };
-  });
-  const hash = sha256(canonical(items.map(i => [i.entity, i.source_id, i.op, i.data])));
+  const links = new Map<string, { target_id: string; source_data: any }>();
+  for (const l of await q.query(`select entity, source_id, target_id, source_data from migration_links where source = $1`, [p.source])) links.set(`${l.entity}:${l.source_id}`, l as any);
+  const byEmail = new Map<string, string[]>();
+  for (const c of await q.query(`select id, lower(email) email from clients where email is not null`)) byEmail.set(c.email, [...(byEmail.get(c.email) ?? []), c.id]);
+  const linkedIds = [...links.values()].map(l => l.target_id);
+  const current = new Map<string, any>();
+  for (const c of await q.query(`select id, name, email from clients where id = any($1::uuid[])`, [linkedIds])) current.set(c.id, { name: c.name, email: c.email });
+  for (const m of await q.query(`select id, title from matters where id = any($1::uuid[])`, [linkedIds])) current.set(m.id, { title: m.title });
+  const ok = { client: new Set<string>(), matter: new Set<string>() };
+  const items: { entity: Entity; source_id: string; row_no: number; op: string; errors: string[]; data: any; target?: string; before?: any; prev?: any }[] = [];
+  for (const entity of ENTITIES) for (const r of rows.filter(x => x.entity === entity)) {
+    const errors: string[] = [...r.errors];
+    if (entity === 'matter' && !ok.client.has(r.data.client_source_id) && !links.has(`client:${r.data.client_source_id}`)) errors.push('client_source_id not found in clients file or earlier imports');
+    if (entity === 'trust_balance' && !ok.matter.has(r.data.matter_source_id) && !links.has(`matter:${r.data.matter_source_id}`)) errors.push('matter_source_id not found');
+    let op = 'create', target: string | undefined, before: any, prev: any;
+    const link = links.get(`${entity}:${r.source_id}`);
+    if (errors.length) op = 'error';
+    else if (entity === 'trust_balance') op = 'report_only';
+    else if (link) {
+      target = link.target_id; prev = link.source_data;
+      const changed = prev ? SYNCED[entity].filter(f => !same(prev[f], r.data[f])) : [];
+      const now = current.get(link.target_id);
+      if (!changed.length) op = 'skip_existing';
+      else if (!now) { op = 'error'; errors.push('the linked Fido record no longer exists'); }
+      else if (changed.some(f => !same(now[f], prev[f]))) { op = 'error'; errors.push(`changed in Fido since the last import (${changed.join(', ')}); resolve by hand`); }
+      else { op = 'update'; before = now; }
+    } else if (entity === 'client' && r.data.email) {
+      const hits = byEmail.get(r.data.email) ?? [];
+      if (hits.length === 1) { op = 'link_existing'; target = hits[0]; }
+      else if (hits.length > 1) { op = 'error'; errors.push('email matches more than one existing client; resolve by hand'); }
+    }
+    if (op === 'error' && p.quarantine) op = 'quarantine';
+    if (op !== 'error' && op !== 'quarantine' && entity !== 'trust_balance') ok[entity].add(r.source_id);
+    items.push({ entity, source_id: r.source_id, row_no: r.row_no, op, errors, data: r.data, target, before, prev });
+  }
+  const hash = sha256(canonical([!!p.quarantine, items.map(i => [i.entity, i.source_id, i.op, i.data, i.target ?? null, i.before ?? null])]));
   const count = (e: string, op: string) => items.filter(i => i.entity === e && i.op === op).length;
+  const ops = (e: string) => ({ create: count(e, 'create'), skip_existing: count(e, 'skip_existing'), errors: count(e, 'error'),
+    update: count(e, 'update'), quarantine: count(e, 'quarantine'), ...(e === 'client' ? { link_existing: count(e, 'link_existing') } : {}) });
   const summary = {
-    clients: { create: count('client', 'create'), skip_existing: count('client', 'skip_existing'), errors: count('client', 'error') },
-    matters: { create: count('matter', 'create'), skip_existing: count('matter', 'skip_existing'), errors: count('matter', 'error') },
-    trust_balances: { report_only: count('trust_balance', 'report_only'), errors: count('trust_balance', 'error'),
+    clients: ops('client'), matters: ops('matter'),
+    trust_balances: { report_only: count('trust_balance', 'report_only'), errors: count('trust_balance', 'error'), quarantine: count('trust_balance', 'quarantine'),
       total_cents: items.filter(i => i.op === 'report_only').reduce((s, i) => s + (i.data.balance_cents as number), 0),
       note: 'Source trust balances are reported for reconciliation only. Fido does not post them and trust authority does not change.' },
   };
-  return { items, hash, summary, errors: items.filter(i => i.op === 'error') };
+  const bad = (op: string) => items.filter(i => i.op === op).slice(0, 200).map(e => ({ entity: e.entity, row: e.row_no, source_id: e.source_id, errors: e.errors }));
+  return { items, hash, summary, errors: items.filter(i => i.op === 'error'), error_rows: bad('error'), quarantine_rows: bad('quarantine') };
+}
+
+/** Quarantine mode: unresolved rows are set aside (kept and listed) instead of blocking the import. Resets the plan. */
+export async function setQuarantine(q: Q, a: Actor, projectId: string, on: boolean) {
+  admin(a);
+  const p = await project(q, projectId, true);
+  if (!['draft', 'staged', 'dry_run_ok', 'approved'].includes(p.status)) throw new Conflict(`Project is ${p.status}.`);
+  await q.query(`update migration_projects set quarantine = $2, status = case when status = 'draft' then 'draft' else 'staged' end,
+    plan_hash = null, approved_hash = null, approved_by = null, approved_at = null where id = $1`, [projectId, on]);
+  await audit(q, a, 'migration.quarantine_mode', 'migration_project', projectId, null, { on });
+}
+
+/** Set a quarantined row aside for good, with a reason. */
+export async function discardQuarantined(q: Q, a: Actor, id: string, reason: string) {
+  admin(a);
+  const why = clean(reason, 300);
+  if (why.length < 5) throw new Invalid('Give the reason (at least 5 characters).');
+  const [r] = await q.query(`update migration_quarantine set status = 'discarded', resolution = $2, resolved_by = $3, resolved_at = now()
+    where id = $1 and status = 'open' returning project_id, entity, source_id`, [id, why, a.id]);
+  if (!r) throw new Conflict('That quarantined row is not open.');
+  await run(q, a, r.project_id, 'quarantine', null, { discarded: { entity: r.entity, source_id: r.source_id }, reason: why });
 }
 
 export async function dryRun(q: Q, a: Actor, projectId: string) {
@@ -124,7 +177,7 @@ export async function dryRun(q: Q, a: Actor, projectId: string) {
   const pl = await plan(q, p);
   if (!pl.items.length) throw new Invalid('Stage at least one file first.');
   await q.query(`update migration_projects set status = $2, plan_hash = $3 where id = $1`, [projectId, pl.errors.length ? 'staged' : 'dry_run_ok', pl.hash]);
-  const result = { ...pl.summary, plan_hash: pl.hash, error_rows: pl.errors.slice(0, 200).map(e => ({ entity: e.entity, row: e.row_no, source_id: e.source_id, errors: e.errors })) };
+  const result = { ...pl.summary, plan_hash: pl.hash, quarantine_mode: !!p.quarantine, error_rows: pl.error_rows, quarantine_rows: pl.quarantine_rows };
   await run(q, a, projectId, 'dry_run', pl.hash, result);
   return result;
 }
@@ -155,13 +208,36 @@ export async function runImport(q: Q, a: Actor, projectId: string) {
   if (!tpl) throw new Conflict('Enable a practice area with a pilot template first.');
   const clientIds = new Map<string, string>();
   for (const l of await q.query(`select source_id, target_id from migration_links where source = $1 and entity = 'client'`, [p.source])) clientIds.set(l.source_id, l.target_id);
-  let created = { clients: 0, matters: 0 };
+  const link = (entity: string, i: any, id: string) => q.query(`insert into migration_links(firm_id, source, entity, source_id, target_id, project_id, source_data) values (app_firm(), $1, $2, $3, $4, $5, $6)`,
+    [p.source, entity, i.source_id, id, projectId, JSON.stringify(i.data)]);
+  let created = { clients: 0, matters: 0 }, linked = 0, updated = 0, quarantined = 0;
   for (const i of pl.items.filter(x => x.entity === 'client' && x.op === 'create')) {
     const id = randomUUID();
     await q.query(`insert into clients(id, firm_id, name, email, imported_by_project) values ($1, app_firm(), $2, $3, $4)`, [id, i.data.name, i.data.email, projectId]);
-    await q.query(`insert into migration_links(firm_id, source, entity, source_id, target_id, project_id) values (app_firm(), $1, 'client', $2, $3, $4)`, [p.source, i.source_id, id, projectId]);
+    await link('client', i, id);
     clientIds.set(i.source_id, id); created.clients++;
   }
+  for (const i of pl.items.filter(x => x.op === 'link_existing')) { await link('client', i, i.target!); clientIds.set(i.source_id, i.target!); linked++; }
+  for (const i of pl.items.filter(x => x.op === 'update')) {
+    const after = Object.fromEntries(SYNCED[i.entity as 'client' | 'matter'].map(f => [f, i.data[f] ?? null]));
+    const n = i.entity === 'client'
+      ? await q.query(`update clients set name = $2, email = $3 where id = $1 and name = $4 and email is not distinct from $5 returning id`, [i.target, after.name, after.email, i.before.name, i.before.email])
+      : await q.query(`update matters set title = $2 where id = $1 and title = $3 returning id`, [i.target, after.title, i.before.title]);
+    if (!n.length) throw new Stale('A record changed in Fido since the dry run. Run it again.');
+    await q.query(`insert into migration_changes(firm_id, project_id, entity, source_id, target_id, before, after, link_before) values (app_firm(), $1, $2, $3, $4, $5, $6, $7)`,
+      [projectId, i.entity, i.source_id, i.target, JSON.stringify(i.before), JSON.stringify(after), JSON.stringify(i.prev)]);
+    await q.query(`update migration_links set source_data = $4 where firm_id = app_firm() and source = $1 and entity = $2 and source_id = $3`, [p.source, i.entity, i.source_id, JSON.stringify(i.data)]);
+    updated++;
+  }
+  for (const i of pl.items.filter(x => x.op === 'quarantine')) {
+    await q.query(`insert into migration_quarantine(firm_id, project_id, entity, source_id, row_no, errors, data) values (app_firm(), $1, $2, $3, $4, $5, $6)`,
+      [projectId, i.entity, i.source_id, i.row_no, i.errors, JSON.stringify(i.data)]);
+    quarantined++;
+  }
+  // A row quarantined by an earlier project of the same source is resolved once a later one takes it.
+  for (const i of pl.items.filter(x => !['quarantine', 'error'].includes(x.op)))
+    await q.query(`update migration_quarantine mq set status = 'resolved', resolution = 'taken by a later import', resolved_by = $4, resolved_at = now(), resolved_by_project = $1
+      from migration_projects o where o.id = mq.project_id and o.source = $5 and mq.status = 'open' and mq.entity = $2 and mq.source_id = $3`, [projectId, i.entity, i.source_id, a.id, p.source]);
   for (const i of pl.items.filter(x => x.entity === 'matter' && x.op === 'create')) {
     const id = randomUUID();
     const [{ n }] = await q.query(`select next_matter_number() n`);
@@ -173,11 +249,11 @@ export async function runImport(q: Q, a: Actor, projectId: string) {
       [id, n, client, d.title, tpl.key, tpl.version, d.parties.length ? d.parties : [c.name], d.adverse_parties, d.status === 'open' ? 'active' : 'closed',
        d.opened_on, d.status === 'closed' ? d.closed_on : null, projectId, `${p.source}:${i.source_id}${d.number ? ` (${d.number})` : ''}`]);
     if (d.status === 'open') await q.query(`insert into tasks(id, firm_id, matter_id, title, assignee_id, due_on, is_next) values (gen_random_uuid(), app_firm(), $1, 'Imported: assign a responsible lawyer and run a conflict check', $2, current_date + 3, true)`, [id, a.id]);
-    await q.query(`insert into migration_links(firm_id, source, entity, source_id, target_id, project_id) values (app_firm(), $1, 'matter', $2, $3, $4)`, [p.source, i.source_id, id, projectId]);
+    await link('matter', i, id);
     created.matters++;
   }
   await q.query(`update migration_projects set status = 'imported' where id = $1`, [projectId]);
-  const result = { created, skipped: { clients: pl.summary.clients.skip_existing, matters: pl.summary.matters.skip_existing }, trust_balances: pl.summary.trust_balances, plan_hash: pl.hash };
+  const result = { created, linked_existing: linked, updated, quarantined, skipped: { clients: pl.summary.clients.skip_existing, matters: pl.summary.matters.skip_existing }, trust_balances: pl.summary.trust_balances, plan_hash: pl.hash };
   await run(q, a, projectId, 'import', pl.hash, result);
   return { ...result, already: false };
 }
@@ -187,19 +263,24 @@ export async function reconcile(q: Q, a: Actor, projectId: string) {
   admin(a);
   const p = await project(q, projectId);
   if (!['imported', 'cut_over'].includes(p.status)) throw new Conflict('Import first.');
-  const rows = await q.query(`select r.entity, r.source_id, r.data, l.target_id, c.name client_name, m.title matter_title, m.stage
+  const rows = await q.query(`select r.entity, r.source_id, r.data, l.target_id, c.name client_name, c.imported_by_project client_project, m.title matter_title, m.stage,
+        exists (select 1 from migration_changes ch where ch.project_id = $1 and ch.entity = r.entity and ch.source_id = r.source_id) changed
       from migration_rows r left join migration_links l on l.source = $2 and l.entity = r.entity and l.source_id = r.source_id
       left join clients c on r.entity = 'client' and c.id = l.target_id left join matters m on r.entity = 'matter' and m.id = l.target_id
-      where r.project_id = $1 and r.entity in ('client','matter') and cardinality(r.errors) = 0`, [projectId, p.source]);
+      where r.project_id = $1 and r.entity in ('client','matter') and cardinality(r.errors) = 0
+        and not exists (select 1 from migration_quarantine mq where mq.project_id = $1 and mq.entity = r.entity and mq.source_id = r.source_id)`, [projectId, p.source]);
   const mismatches: { entity: string; source_id: string; issue: string }[] = [];
+  const linkedExisting: string[] = [];
   for (const r of rows) {
     if (!r.target_id) mismatches.push({ entity: r.entity, source_id: r.source_id, issue: 'no Fido record' });
+    else if (r.entity === 'client' && r.client_project !== projectId && !r.changed && r.client_name !== r.data.name) linkedExisting.push(r.source_id);
     else if (r.entity === 'client' && r.client_name !== r.data.name) mismatches.push({ entity: r.entity, source_id: r.source_id, issue: 'name differs' });
     else if (r.entity === 'matter' && r.matter_title !== r.data.title) mismatches.push({ entity: r.entity, source_id: r.source_id, issue: 'title differs' });
     else if (r.entity === 'matter' && r.stage == null) mismatches.push({ entity: r.entity, source_id: r.source_id, issue: 'Fido record missing' });
   }
   const pl = await plan(q, p);
-  const result = { checked: rows.length, mismatches, trust_balances: pl.summary.trust_balances };
+  const [{ open }] = await q.query(`select count(*)::int open from migration_quarantine where project_id = $1 and status = 'open'`, [projectId]);
+  const result = { checked: rows.length, mismatches, linked_existing_name_differs: linkedExisting, quarantine_open: open, trust_balances: pl.summary.trust_balances };
   await run(q, a, projectId, 'reconcile', null, result);
   return result;
 }
@@ -209,7 +290,7 @@ export async function rollback(q: Q, a: Actor, projectId: string) {
   try {
     const [{ r }] = await q.query(`select migration_rollback($1) r`, [projectId]);
     await run(q, a, projectId, 'rollback', null, r);
-    return r as { matters_removed: number; clients_removed: number };
+    return r as { matters_removed: number; clients_removed: number; updates_reverted: number };
   } catch (e) {
     const m = /migration: (.*)/.exec((e as Error).message);
     if (m) throw new Conflict(m[1]);
@@ -224,6 +305,8 @@ export async function cutover(q: Q, a: Actor, projectId: string) {
   if (p.status !== 'imported') throw new Conflict('Only an imported project cuts over.');
   const [r] = await q.query(`select result from migration_runs where project_id = $1 and kind = 'reconcile' order by run_at desc limit 1`, [projectId]);
   if (!r || r.result.mismatches.length) throw new Conflict('Cutover needs a clean reconciliation.');
+  const [{ open }] = await q.query(`select count(*)::int open from migration_quarantine where project_id = $1 and status = 'open'`, [projectId]);
+  if (open) throw new Conflict(`Resolve or discard the ${open} quarantined row(s) first.`);
   await q.query(`update migration_projects set status = 'cut_over', cut_over_by = $2, cut_over_at = now() where id = $1`, [projectId, a.id]);
   await run(q, a, projectId, 'cutover', p.approved_hash, { note: 'Trust accounting authority is unchanged by migration.' });
 }
@@ -232,7 +315,9 @@ export async function overview(q: Q, a: Actor) {
   admin(a);
   const projects = await q.query(`select p.*, (select count(*)::int from migration_rows r where r.project_id = p.id) staged,
       (select result from migration_runs r where r.project_id = p.id order by run_at desc limit 1) last_result,
-      (select kind from migration_runs r where r.project_id = p.id order by run_at desc limit 1) last_kind
+      (select kind from migration_runs r where r.project_id = p.id order by run_at desc limit 1) last_kind,
+      (select coalesce(json_agg(json_build_object('id', mq.id, 'entity', mq.entity, 'source_id', mq.source_id, 'row', mq.row_no, 'errors', mq.errors) order by mq.entity, mq.source_id), '[]')
+         from migration_quarantine mq where mq.project_id = p.id and mq.status = 'open') quarantine
       from migration_projects p order by created_at desc`);
   return { projects, profiles: Object.values(PROFILES).map(p => ({ key: p.key, label: p.label, verified: p.verified })) };
 }
