@@ -2,7 +2,8 @@
 AI-native legal practice management for small U.S. law firms. *Every matter has a next step.*
 
 ## Contents
-- `docs/PRD.md`, `docs/BRD.md` product and business requirements
+- `docs/PRD.md`, `docs/BRD.md` product and business requirements; `docs/GAP_REGISTER.md`, `REQUIREMENT_TRACEABILITY.md`, `ARCHITECTURE_DECISIONS.md`, `IMPLEMENTATION_PLAN.md`, `RELEASE_CERTIFICATION.md`, `BRAND.md`
+- `assets/fido/` visual asset library: `assets.json` (source of truth), masters, real demo screenshots, `manifest.json` (SHA-256, alt, provenance), `LICENSES.md`
 - `landing/` standalone landing page (open in a browser; no build) and its illustrations. Role configurator and carousel are browser-local sample data; the access form is intentionally not connected.
 - `db/migrations/` PostgreSQL schema: tenant isolation and the restricted-matter wall enforced by RLS (role `fido_app`)
 - `fixtures/workspaces.ts` seeded workspaces: two fictional firms, ten personas, nine matters across the lifecycle
@@ -13,6 +14,7 @@ AI-native legal practice management for small U.S. law firms. *Every matter has 
   - `workspaces/read.ts` read models: four answers per matter, blockers, role dashboards, search, downloads
   - `auth/` demo sign-in (labeled; refused in production), signed sessions re-checked per request
   - `http/` server-rendered workspaces
+  - `trust/ledger.ts` native trust ledger service (synthetic funds only; see ADR-003)
 - `app/app.css` workspace styles
 - `tests/` acceptance tests (node:test; landing uses Playwright)
 
@@ -22,6 +24,8 @@ npm install
 npm start             # http://localhost:3000 — landing at /, workspaces at /app
 npm test              # all acceptance tests on embedded PostgreSQL (landing: `npx playwright install chromium` once)
 npm run typecheck
+npm run screenshots   # recapture demo screenshots into assets/fido/screens
+npm run assets        # WebP variants, icons, manifest, internal archive (var/)
 ```
 Real PostgreSQL: set `DATABASE_URL` (see `.env.example`). `FIDO_TEST_PG_ADMIN_URL=… npm run test:pg` runs the workspace and HTTP suites against fresh real databases.
 
@@ -40,8 +44,24 @@ Sign in at `/app/sign-in` as a persona. Juniper Row Law · Sample: Dana Whitfiel
 | M-1008 Brooks | Closed | History for conflict search |
 
 ## Status
-Build order: 1 landing ✅ · 2 seeded workspaces ✅ (read-only) · 3 vertical slice · 4 agent queue + invalidation · 5 gap table.
+Build order: 1 landing ✅ · 2 seeded workspaces ✅ (read-only) · 3 vertical slice · 4 agent queue + invalidation · 5 gap table. Wave plan and gaps: `docs/IMPLEMENTATION_PLAN.md`, `docs/GAP_REGISTER.md`. Release decision: **NO-GO** (`docs/RELEASE_CERTIFICATION.md`).
 
-**Verified by tests:** RLS tenant isolation on every tenant table, restricted-matter wall, grant revocation, membership deactivation, finance billing-only access, reviewer independence by person ID, candidate-deadline display, encrypted storage, session tampering/expiry, landing nav/carousel/keyboard. Workspace and HTTP suites pass on PGlite and on PostgreSQL 16.
+**Verified by tests:**
+- RLS tenant isolation on every tenant table, the restricted-matter wall, grant revocation and membership deactivation.
+- Finance billing-only access and reviewer independence by person ID.
+- Candidate-deadline display, encrypted storage, and session tampering and expiry.
+- The landing page: nav, carousel, keyboard, reduced motion, responsive widths, images, links and banned claims.
+- The native trust ledger on synthetic funds: double entry, no negative client balance, concurrency, idempotency, approvals re-checked at posting, immutability and reversals, authority exclusivity, three-way reconciliation, period close, and the confidentiality wall.
 
-**Simulated or not built:** all data is synthetic; payments, signing and trust snapshots are mock-mode fixtures and never count as confirmation; agent proposals are seeded, not generated; demo sign-in stands in for a live identity provider and staff MFA; decisions (approve, verify, route, close) arrive in step 3. Nothing here is a live provider, production AI, or verified legal workflow.
+The workspace, HTTP and trust suites pass on PGlite and on PostgreSQL 16.
+
+**Simulated or not built:**
+- All data is synthetic.
+- Payments, signing and trust snapshots are mock-mode fixtures and never count as confirmation.
+- Agent proposals are seeded, not generated.
+- Demo sign-in stands in for a live identity provider and staff MFA.
+- Decisions (approve, verify, route, close) arrive in step 3.
+- The trust ledger has no UI and cannot hold live funds (`funds_mode` constraint).
+- Photographs are illustrative, presumed AI-generated, and their usage rights are unverified. 6 of 12 are not supplied.
+
+Nothing here is a live provider, production AI, or verified legal workflow.
