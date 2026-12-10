@@ -103,5 +103,5 @@ Tests: `TP` = `templates.test.ts`, `GP` = `gaps.test.ts`, `PV` = `providers.test
 | Split app login role | `src/db/client.ts` `openPg(url, appUrl)` | BY-05 | verified (PG16) |
 | DB/service bypass attempts | — | `bypass` 5 | verified |
 | DocuSign JWT, trace context | `src/providers/adapters.ts`, `src/core/trace.ts` | `providers` | verified (mock transport) |
-| CI scanning | `.github/workflows/ci.yml` | CI run 48669583334 (gitleaks/Trivy findings fixed in V06 commit) | partial: rerun pending |
+| CI scanning | `.github/workflows/ci.yml` | CI run 48673148937 @ 16c0932: all jobs green | verified |
 | E01–E21, MIG01–25, WL01–20 definitions | — | ENGINE_REGISTER.md, MIGRATION_REQUIREMENTS.md, WAITLIST_REQUIREMENTS.md | written |

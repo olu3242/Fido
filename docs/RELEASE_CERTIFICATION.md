@@ -22,7 +22,7 @@ Evidence levels: **implemented** (code exists) · **simulated** (mock provider o
 | Fresh PG16 cluster, scram password auth, non-superuser CREATEROLE owner (managed-database and CI setup) | — | `test:pg` 164/164; all files with PG paths, 4 concurrent, 180/180 |
 | Vercel build `dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu` @ df03010 | build 6 s; 74 static, 23 deps; static 200 with security headers; function 503 by guard (target production, not approved) | |
 | Local Vercel simulation (`scripts/vercel_smoke.mjs`) | healthz, readyz, landing, sign-in 200; cron 401 → drain ok; traceparent echoed | |
-| CI run 48669583334 @ df03010 | dependencies pass, CodeQL pass; gitleaks and Trivy failed and are fixed in the next commit; tests job: see final report | |
+| CI run 48673148937 @ 16c0932 (GitHub Actions, PostgreSQL 16 service) | all files 180/180; test:pg 164/164; Vercel build + smoke 7/7; `npm audit` (high), gitleaks (full history), Trivy (fixed HIGH/CRITICAL), CodeQL: all pass | |
 | Load (`scripts/load.ts`, 25 users, 45 s) | — | 16,226 req, p95 140 ms, p99 175 ms, 360 rps, 0 errors |
 | Containers | Docker image (apt layer skipped: mirror blocked here) ran web + worker on PG16: readyz ok, drain exit 0 | |
 | Mutation checks (B11–B18) | every planted defect caught (B15 3/3, B17 5/5, B18 4/4, earlier batches as committed) | — |
