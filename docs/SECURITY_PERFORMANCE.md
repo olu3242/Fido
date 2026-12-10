@@ -50,8 +50,12 @@ Command: `node scripts/load.ts <base> <users> <seconds>`. The script exits non-z
 | S2 | Medium | A NUL byte in a query string or form reached PostgreSQL, which rejected it and returned a 500 and an error log line. | **Fixed.** Refused with 400 at the edge (URL, urlencoded and multipart fields). |
 | S3 | Medium | A 413 response left the unread body on a keep-alive connection, so the client's next request on it failed. | **Fixed.** `Connection: close` on every 413. |
 | S4 | Low | Sign-out accepted a cross-origin POST (logout CSRF). SameSite cookies already limited the impact. | **Fixed.** Same-origin required. |
+| S5 | **High** (financial control) | A person who accepted the Trust agent's earned-fee proposal was not recorded. Only the agent was the proposer, so the **same person could also approve and post** the transfer, and one human moved client funds alone. Found by the B18 pilot scenario. | **Fixed.** Migration 018 adds `trust_transactions.accepted_by` (immutable). The service refuses approval and posting by that person. A database trigger refuses any approval by the proposer or the accepting person. Regression tests: `tests/agents.test.ts`, `tests/pilot.test.ts`. |
+| S6 | Medium (functional) | `portal_messages` was the only matter-scoped table whose RLS policy had no `app_system()` read clause, so the Communication agent could never read a client message on live data. It passed its release gate only on fixtures. | **Fixed.** Migration 019 adds read-only system access; the write check is unchanged and restricted matters stay excluded. Covered by `tests/pilot.test.ts`. |
 
-All four fixes were mutation-checked: reverting each one makes `tests/security.test.ts` fail.
+All six fixes were mutation-checked: reverting any one of them makes `tests/security.test.ts` or `tests/pilot.test.ts` fail.
+
+**Process lesson (S6):** an agent's release gate runs on fixtures, so it cannot catch a policy that hides live data. The B18 pilot now runs all 13 agents on real events and fails if any agent does not run.
 
 **Open critical or high findings: none known.** The following remain before production:
 - an independent penetration test;

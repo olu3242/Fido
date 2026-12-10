@@ -14,7 +14,8 @@ export class TrustError extends Error {
 }
 export type TxKind = 'deposit' | 'disbursement' | 'earned_fee_transfer' | 'refund' | 'reversal';
 /** People act with their own identity; agents only propose, inside a system-scoped transaction. */
-export type By = { person: Actor } | { agent: string };
+/** acceptedBy: the person who accepted an agent's proposal; they can never also approve it (B18). */
+export type By = { person: Actor } | { agent: string; acceptedBy?: Actor };
 export type ProposeInput = {
   bankAccountId: string; kind: TxKind; matterId: string; amountCents: number; effectiveOn: string; memo: string;
   idempotencyKey: string; payee?: string; invoiceId?: string; reversesEntryId?: string; reference?: string;
@@ -128,11 +129,12 @@ export async function propose(q: Q, by: By, i: ProposeInput) {
   }
   const id = newId();
   const person = 'person' in by ? by.person.id : null, agent = 'agent' in by ? by.agent : null;
+  const acceptedBy = 'agent' in by ? by.acceptedBy?.id ?? null : null;
   await q.query(`insert into trust_transactions(id, firm_id, bank_account_id, kind, matter_id, amount_cents, currency, effective_on, payee, invoice_id,
-                   reverses_entry_id, reference, memo, idempotency_key, tx_hash, proposed_by, proposed_by_agent)
-                 values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+                   reverses_entry_id, reference, memo, idempotency_key, tx_hash, proposed_by, proposed_by_agent, accepted_by)
+                 values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
     [id, row.bank_account_id, row.kind, row.matter_id, amount, currency, row.effective_on, row.payee, row.invoice_id, row.reverses_entry_id,
-     row.reference, row.memo, i.idempotencyKey, txHash, person, agent]);
+     row.reference, row.memo, i.idempotencyKey, txHash, person, agent, acceptedBy]);
   await audit(q, { person: person ?? undefined, agent: agent ?? undefined }, 'trust.proposed', id, i.matterId, { kind: i.kind, amount_cents: amount, tx_hash: txHash });
   return { id, txHash, duplicate: false };
 }
@@ -152,6 +154,7 @@ export async function decide(q: Q, actor: Actor, txId: string, d: { decision: 'a
   if (d.expectedHash !== t.tx_hash) throw new TrustError('stale', 'The transaction changed since you reviewed it');
   const p = await policy(q);
   if (t.proposed_by === actor.id && p.independent_approval_kinds.includes(t.kind)) throw new Forbidden('The proposer cannot approve their own trust transaction.');
+  if (t.accepted_by && t.accepted_by === actor.id) throw new Forbidden('You accepted the agent’s proposal; a different person approves it.');
   await q.query(`insert into trust_approvals(id, firm_id, transaction_id, tx_hash, approver_id, decision, reason, policy_version)
                  values ($1, app_firm(), $2, $3, $4, $5, $6, $7)`, [newId(), txId, t.tx_hash, actor.id, d.decision, d.reason ?? null, p.policy_version]);
   await q.query(`update trust_transactions set status = $2 where id = $1`, [txId, d.decision === 'approve' ? 'approved' : 'rejected']);
@@ -170,7 +173,7 @@ export async function post(q: Q, actor: Actor, txId: string) {
     const [a] = await q.query(`select approver_id, tx_hash, decision from trust_approvals where transaction_id = $1 order by decided_at desc limit 1`, [txId]);
     if (!a || a.decision !== 'approve' || t.status !== 'approved') throw new TrustError('approval_required', 'An independent approval is required before posting');
     if (a.tx_hash !== t.tx_hash) throw new TrustError('approval_stale', 'Approval does not cover this exact transaction');
-    if (a.approver_id === t.proposed_by) throw new TrustError('approval_stale', 'Approval is not independent of the proposer');
+    if (a.approver_id === t.proposed_by || (t.accepted_by && a.approver_id === t.accepted_by)) throw new TrustError('approval_stale', 'Approval is not independent of the proposer');
     if (!(await isStaff(q, a.approver_id))) throw new TrustError('approval_stale', 'The approver no longer holds a trust approver role');
     approvedBy = a.approver_id;
   }

@@ -271,7 +271,7 @@ export async function decide(q: Q, a: Actor, blobs: BlobStore, proposalId: strin
     case 'candidate_deadline': receipt = { deadline: await O.proposeDeadline(q, a, p.matter_id, { title: x.title, dueOn: x.dueOn, documentId: x.documentId, revision: x.revision, location: x.location, excerpt: x.excerpt }), status: 'candidate' }; break;
     case 'draft_invoice': receipt = { invoice: (await B.draftInvoice(q, a, p.matter_id, { type: 'hourly' })).id, status: 'draft' }; break;
     case 'earned_fee_transfer': {
-      const t = await T.propose(q, { agent: p.agent_key }, { bankAccountId: x.bankAccountId, kind: 'earned_fee_transfer', matterId: p.matter_id, amountCents: x.amountCents, effectiveOn: new Date().toISOString().slice(0, 10),
+      const t = await T.propose(q, { agent: p.agent_key, acceptedBy: a }, { bankAccountId: x.bankAccountId, kind: 'earned_fee_transfer', matterId: p.matter_id, amountCents: x.amountCents, effectiveOn: new Date().toISOString().slice(0, 10),
         memo: `Earned fee for invoice (proposed by Trust agent, accepted by staff)`, invoiceId: x.invoiceId, idempotencyKey: `agent:${proposalId}` });
       receipt = { trust_transaction: t.id, status: 'proposed', note: 'needs independent trust approval and posting' }; break;
     }

@@ -200,6 +200,9 @@ test('trust agent proposes only: accepting creates a trust proposal that still n
   const t = await one(`select status, proposed_by_agent from trust_transactions where id = $1`, [r.receipt.trust_transaction]);
   assert.deepEqual([t.status, t.proposed_by_agent], ['proposed', 'trust']);
   await assert.rejects(run('rosa', (q, a) => T.post(q, a, r.receipt.trust_transaction)), (e: any) => e.code === 'approval_required');
+  const tx = await one(`select tx_hash, accepted_by from trust_transactions where id = $1`, [r.receipt.trust_transaction]);
+  assert.equal(tx.accepted_by, person('rosa'), 'the accepting person is recorded (B18)');
+  await assert.rejects(run('rosa', (q, a) => T.decide(q, a, r.receipt.trust_transaction, { decision: 'approve', expectedHash: tx.tx_hash })), status(403), 'who accepted cannot approve');
   assert.equal((await run('rosa', (q, a) => T.ledgerReport(q, a, bank))).clients.find(c => c.number === 'M-1004')!.balanceCents, before, 'no money moved');
 
   // Restricted matter activity never becomes agent work; other firms never see proposals.
