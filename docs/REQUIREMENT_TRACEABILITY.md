@@ -76,3 +76,18 @@ G01–G40 and GOLDEN-01–15 statuses are in GAP_REGISTER.md with their tests.
 | B09 migration ops | `012_migration_ops.sql`, `src/migrate/service.ts` | MG ops (4) | verified (universal CSV) |
 | B10 operations | `013_ops.sql`, `src/ops/health.ts`, `scripts/` | RD (7), AX (4) | verified locally; hosting blocked |
 | WL launch: registration, verification, dedup, rate limits, consent, opt-out, qualification, pilot invitation, conversion analytics | `src/platform/waitlist.ts` | ID waitlist (5), LP waitlist browser | verified (mock email); privacy policy and live email blocked |
+
+## B11–B18 additions (2026-12-10)
+Tests: `TP` = `templates.test.ts`, `GP` = `gaps.test.ts`, `PV` = `providers.test.ts`, `SC` = `security.test.ts`, `WO` = `waitlist_ops.test.ts`, `PL` = `pilot.test.ts`.
+
+| Req | Code | Tests | Status |
+|---|---|---|---|
+| B11 G28 versioned workflow templates, admin UI | `014_workflow_templates.sql`, `src/workflow/templates.ts` | TP (7) | verified (synthetic) |
+| B12 G04/G19/G20/G21/G26/G29/G39 | `015_gap_closure.sql`, `src/workflow/public_intake.ts`, `src/ops/{escalations,reports}.ts`, `routes_gaps.ts` | GP (7) | verified (synthetic) |
+| B13 providers: signed webhooks with rotation/replay window, bounded retries + idempotency keys, reconcile uncertain creates, approval gate, health probes, Anthropic adapter | `016_providers.sql`, `src/providers/*`, `src/agents/anthropic.ts` | PV (8) | verified against stubbed HTTP; no live call made |
+| B14 container, worker process, drain, readiness | `Dockerfile`, `deploy/railway/*`, `src/worker.ts`, `src/main.ts` | local PG16 + Docker runs (RUNBOOK) | verified locally; not deployed |
+| B15 authorization crawl (10 personas), IDOR, CSRF sweep, hostile input, concurrent intake; load targets | `src/http/server.ts` | SC (5), `scripts/load.ts` | verified (synthetic); not an independent pentest |
+| B17 WL: demo scheduling, migration interest (categorical only), explainable qualification, conversion analytics | `017_waitlist_ops.sql`, `src/platform/waitlist.ts` | WO (5) | verified (mock email); public release blocked (WAITLIST_RELEASE.md) |
+| B18 pilot: inquiry → retention on a published workflow, all 13 agents on real events, crash recovery | `018_trust_acceptance.sql`, `019_portal_agent_read.sql` | PL (1), AG | verified (synthetic, mock providers) |
+
+**Numbered definitions absent.** The directive cites E01–E21 (engines), WL01–WL20 and MIG01–MIG25. Only the range labels appear in this repository; no numbered requirement text exists. Rows above trace to capabilities, not to those numbers. Mapping needs the owner's definitions; none were invented.

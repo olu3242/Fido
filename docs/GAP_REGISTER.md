@@ -15,18 +15,18 @@ No row is "done" for production. Statuses below come from executed tests on synt
 
 | Gap | Capability | Status | Evidence (tests) / what is missing |
 |---|---|---|---|
-| C01 | Intake and scheduling | partial | Staff inquiry, dedup, routing, intake agent (`workflow`, `agents`). Missing: public intake form, live calendar. |
+| C01 | Intake and scheduling | verified (synthetic) · calendar blocked | Staff inquiry, dedup, routing, intake agent, public intake link (`workflow`, `agents`, `gaps`, `pilot`). Live calendar sync blocked (no provider). |
 | C02 | Conflict checks | verified (synthetic) | `workflow`. Missing: fuzzy/entity matching. |
-| C03 | Engagement and e-signature | partial · blocked | Revisions, mock envelopes, portal signing of the exact revision (`workflow`, `portal`). Live signing provider not approved. |
+| C03 | Engagement and e-signature | partial · blocked | Revisions, mock envelopes, portal signing of the exact revision (`workflow`, `portal`); DocuSign adapter with signed Connect webhooks and reconcile-by-ID (`providers`). Blocked: DocuSign account/JWT consent not provided; live signing not approved. |
 | C04 | Matter management and calendars | verified (synthetic) | Stage guard, tasks with dependencies/recurrence, deadline verification, reminders, ICS (`workflow`, `ops`). |
-| C05 | Documents, templates and legal work | partial | Upload, versions, encryption, search, holds, template merge (`ops`). Missing: clause assembly. |
+| C05 | Documents, templates and legal work | verified (synthetic) | Upload, versions, encryption, search, holds, template merge (`ops`), versioned clause assembly with provenance (`gaps`). |
 | C06 | Client portal and communications | verified (synthetic) | GOLDEN-11 (`portal`). Email delivery mock. |
-| C07 | Billing and payments | verified (synthetic) · payments simulated | GOLDEN-10/12 (`billing`, `e2e`). Payment provider not approved. |
+| C07 | Billing and payments | verified (synthetic) · payments simulated | GOLDEN-10/12 (`billing`, `e2e`, `pilot`). Client payments: LawPay contract unverified, stays mock. SaaS billing: Stripe adapter sandbox-ready (`providers`), not approved. |
 | C08 | Trust and accounting | verified (synthetic funds) | `trust`, `e2e`. Live funds disabled pending certification. |
-| C09 | AI practice management | verified (mock model) | 13 agents, proposals only (`agents`). Live model not approved. |
+| C09 | AI practice management | verified (mock model) | 13 agents, proposals only (`agents`); all 13 on one pilot matter's real events (`pilot`); Anthropic adapter with fallbacks and refusal handling (`providers`). Live model not approved. |
 | C10 | Legal research | out of scope | PRD §4 |
 | C11 | Agent governance and audit | verified | Review queue, invalidation, pause, revocation, release gate, append-only audit (`agents`, `workspaces`). |
-| C12 | Migration, integrations, reporting, operations | partial · blocked | Migration ops, firm export, backup/restore, probes, a11y (`migrate*`, `commercial`, `ops_readiness`, `app_a11y`). Blocked: source formats, providers, hosting. |
+| C12 | Migration, integrations, reporting, operations | partial · blocked | Migration ops, firm export, backup/restore, probes, a11y, report builder, alerts, container + worker (`migrate*`, `commercial`, `ops_readiness`, `app_a11y`, `gaps`). Blocked: Clio export, provider credentials, hosting approval. |
 
 ## R48–R53
 | Req | Status | Note |
@@ -53,48 +53,60 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 
 | Gap | Capability | Status | Evidence / what is missing |
 |---|---|---|---|
-| G01 | Production authentication and MFA | partial · blocked | Sessions, TOTP MFA, recovery codes, OIDC adapter vs a local issuer (`identity`). Blocked: no production IdP selected. |
+| G01 | Production authentication and MFA | partial · blocked | Sessions, TOTP MFA, recovery codes, OIDC adapter vs a local issuer (`identity`); Auth0 preset checked by preflight (`providers`). Blocked: Auth0 tenant and MFA policy not provided. |
 | G02 | Firm onboarding and configuration | verified (staging) | GOLDEN-01 (`identity`). Production onboarding disabled in the database. |
 | G03 | Staff invitations and roles | verified | `identity` invitations/deactivation; seat limits enforced in the database (`commercial`). |
-| G04 | Client intake automation | partial | Staff inquiry + dedup (`workflow`), intake agent proposal (`agents`). Missing: public client intake form. |
+| G04 | Client intake automation | verified (synthetic) | Staff inquiry + dedup (`workflow`), intake agent (`agents`), public intake: off by default, private link, generic answers, dedup, staff acceptance creates one inquiry (`gaps`); concurrent submissions dedup (`security`). |
 | G05 | Conflict detection and clearance | verified (synthetic) | `workflow` conflict tests; conflict agent summarizes (`agents`). |
-| G06 | Engagement and e-signature | partial · blocked | Revisions + mock envelopes; opening refuses mock evidence outside demo firms. Blocked: signing provider not approved. |
+| G06 | Engagement and e-signature | partial · blocked | Revisions + mock envelopes; opening refuses mock evidence outside demo firms; DocuSign adapter sandbox-ready (`providers`). Blocked: DocuSign account and JWT grant; not approved. |
 | G07 | Matter lifecycle | verified (synthetic) | GOLDEN-02/03/09/15 (`workflow`), full lifecycle (`e2e`). |
 | G08 | Documents and versioning | verified (synthetic) | Multipart upload, content-type check, encryption, versions, wall-aware search, holds (`ops`). |
 | G09 | Deadlines and calendar | verified (ICS) · provider blocked | Source-linked candidate → lawyer verification → reminders once → ICS feed (`ops`). Live calendar sync not built (no provider). |
 | G10 | Client portal and communication | verified (synthetic) | GOLDEN-11 (`portal`), a11y (`app_a11y`). Email delivery is mock. |
 | G11 | Time and expense | verified (synthetic) | Rate history snapshot, team-only entry (`billing`). |
 | G12 | Billing and invoicing | verified (synthetic) | GOLDEN-12, versioned approval, credits (`billing`, `e2e`). |
-| G13 | Payments and refunds | simulated · blocked | Signed webhooks, finance verification, refunds, disputes, payouts in mock mode (`billing`, `e2e`). Blocked: payment provider not approved; mock is never "paid". |
+| G13 | Payments and refunds | simulated · blocked | Signed webhooks, finance verification, refunds, disputes, payouts in mock mode (`billing`, `e2e`, `pilot`). Blocked: LawPay contract unverified (no adapter written against guessed endpoints); mock is never "paid". |
 | G14 | Native trust accounting | verified (synthetic funds) | `trust` incl. GOLDEN-05/06; live funds disabled by constraint. |
 | G15 | Three-way reconciliation | verified (synthetic) | `trust`, `e2e`. Missing: real bank statement formats. |
-| G16 | Persistent agent runtime | verified (mock model) | 13 agents, leased jobs, GOLDEN-13 (`agents`). Live model refuses to run (not approved). |
+| G16 | Persistent agent runtime | verified (mock model) | 13 agents, leased jobs, GOLDEN-13 (`agents`); separate worker process with drain on SIGTERM (B14, PG16 two-process run); crash after persist recovered without duplicates (`pilot`). Live model not approved. |
 | G17 | Workflow orchestration | verified | Outbox, leases, bounded retries, dead letters, requeue (`agents`). |
 | G18 | Agent governance | verified | Version-bound review, invalidation, firm pause, revocation, 18-case release gate (`agents`). |
-| G19 | Notifications and escalations | partial | In-app notifications, urgent alerts, deadline reminders (`ops`, `billing`). Missing: live delivery, escalation policies. |
-| G20 | Financial and operational reporting | partial | Trust report + CSV, receivables aging, workload, tenant usage (`trust`, `billing`, `commercial`). Missing: report builder. |
-| G21 | Document templates and automation | partial | Template merge of known fields only (`ops`). Missing: clause assembly. |
+| G19 | Notifications and escalations | verified (synthetic) · live email blocked | In-app notifications, reminders (`ops`, `billing`), escalation policies that respect matter walls (`gaps`); Resend adapter (`providers`). Blocked: sending domain not provided. |
+| G20 | Financial and operational reporting | verified (synthetic) | Trust report, aging, workload, usage (`trust`, `billing`, `commercial`); report builder with fixed datasets, RLS rows, formula-safe audited CSV (`gaps`). |
+| G21 | Document templates and automation | verified (synthetic) | Template merge (`ops`); versioned clause assembly with conditions and provenance (`gaps`). |
 | G22 | Accounting and calendar integrations | partial · blocked | ICS export only. Accounting/email/calendar/signing connectors blocked: providers and export formats unverified. |
 | G23 | Migration and Clio importer | partial · blocked | Universal CSV: dry run, approval, dedup, quarantine, incremental sync, reversible updates (`migrate`, `migrate_ops`). Blocked: Clio and other source formats unverified; GOLDEN-14 needs an authorized export. |
 | G24 | Legal research | out of scope | PRD §4 |
-| G25 | Production resilience and certification | partial · blocked | Preflight, probes, backup/restore drill (`ops_readiness`). Blocked: no hosting target. NO-GO. |
-| G26 | Multi-office | partial | Offices with one primary. Missing: office-scoped access. |
+| G25 | Production resilience and certification | partial · blocked | Preflight, probes, backup/restore drill (`ops_readiness`); container image, worker service, readiness, graceful drain, Railway configs, rollback runbook (B14, verified locally on PG16 + Docker); load test met targets (`scripts/load.ts`). Blocked: staging deploy not approved; apt layer unbuilt here. NO-GO. |
+| G26 | Multi-office | verified (synthetic) | Offices with one primary; opt-in office-scoped access that never widens the restricted wall (`gaps`). |
 | G27 | Practice areas | verified | GOLDEN-01 gate |
-| G28 | Custom matter workflow templates | missing | Fixed pilot templates only. |
-| G29 | Firm approval policies | partial | Versioned approvals policy; independence enforced. Missing: policy editor. |
+| G28 | Custom matter workflow templates | verified (synthetic) | Versioned per-practice-area workflows: strict validation, separate publisher, immutable versions, stage application, billing/approval rules, permitted agents, admin UI (`templates`); pilot runs on a published workflow (`pilot`). |
+| G29 | Firm approval policies | verified (synthetic) | Versioned policy editor, owner-only; workflow versions override (`gaps`); agent-proposal acceptor cannot approve the same trust transaction (`agents`, `pilot`, migration 018). |
 | G30 | Subscriptions and entitlements | verified (synthetic) | Plans, seats, trials, entitlements gate portal/agents/migration (`commercial`). Prices unset; no SaaS payment provider. |
 | G31 | Platform administration | verified | Tenant metadata only, lifecycle, ops page; no content access (`commercial`, `ops_readiness`). |
 | G32 | Retention and legal holds | verified | Hold blocks purge; retention date enforced (`ops`); waitlist anonymization (`identity`). |
-| G33 | Backup and disaster recovery | partial | Backup → restore → verify on PG16 with shipped scripts (`ops_readiness`). Missing: scheduled off-site backups, measured RTO/RPO on real hosting. |
+| G33 | Backup and disaster recovery | partial · blocked | Backup → restore → verify on PG16 (`ops_readiness`); scripts in the image; daily backup cron service config (B14). Blocked: off-site bucket and measured RTO/RPO need approved hosting. |
 | G34 | AI usage and cost | verified (mock pricing) | Per-run cost, budgets stop spending (`agents`); usage events (`commercial`). |
-| G35 | Integration health | partial | Provider modes on `/readyz` and ops page; webhook rejections recorded. Missing: live provider probes. |
+| G35 | Integration health | partial · blocked | Provider modes on `/readyz`; live probes that report ok/failing without secrets; mock reported as not probed (`providers`). Blocked: no credentials to run a live probe. |
 | G36 | Jurisdiction policies | partial · blocked | Policy keys; Texas rules need legal review. |
 | G37 | Consent | verified | Waitlist consent events; portal consent and withdrawal (`portal`). |
 | G38 | Data portability and offboarding | verified (synthetic) | Firm export with digests; offboarding requires export (`commercial`). |
-| G39 | Observability | partial | Metrics, readiness, security events (`ops_readiness`). Missing: tracing, alert routing. |
-| G40 | Public lead capture | verified | Waitlist (`identity`, `landing`). |
+| G39 | Observability | partial | Metrics, readiness, security events (`ops_readiness`); alerts open once, route to a signed webhook, resolve; request IDs on responses (`gaps`). Missing: distributed tracing. |
+| G40 | Public lead capture | verified (synthetic) · release blocked | Waitlist, verification, consent, dedup, rate limits (`identity`, `landing`); demo scheduling, migration interest, qualification, conversion (`waitlist_ops`). Blocked for public release: privacy policy, contact/terms, photo rights, sending domain (WAITLIST_RELEASE.md). |
 
-**Requirement-level completion (G01–G40, excluding out-of-scope G24; 39 rows):** verified 22 (56%), partial/simulated 16 (41%, of which 9 blocked on an external decision), missing 1 (3%). Verified means synthetic data and mock providers; production readiness is 0% until the certification gates pass.
+**Requirement-level completion (G01–G40, excluding out-of-scope G24; 39 rows), recomputed after B11–B18:** verified 29 (74%), partial 10 (26%, of which 9 blocked on an external decision: G01, G06, G13, G22, G23, G25, G33, G35, G36; G39 lacks tracing), missing 0. Verified means synthetic data and mock providers; production readiness is 0% until the certification gates pass.
+
+## Security findings (B15/B18)
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| S1 | High | Request with a destroyed socket threw in the finish handler and could crash the process | fixed, tested (`security`) |
+| S2 | Medium | NUL bytes in URL/form/multipart reached PostgreSQL as a 500 | fixed: 400 (`security`) |
+| S3 | Low | 413 left the socket open for the rest of the body | fixed: `connection: close` |
+| S4 | Low | Sign-out accepted cross-origin POST | fixed: same-origin required |
+| S5 | High | A person who accepted an agent's trust proposal could also approve it (one person, two keys) | fixed in code and DB trigger (migration 018; `agents`, `pilot`) |
+| S6 | Medium | Agents could not read portal messages (RLS), so the communication agent silently did nothing | fixed: system read in policy, writes unchanged (migration 019) |
+
+Open critical/high: none known. This is an internal sweep, not an independent penetration test.
 
 ## Golden scenarios
 

@@ -22,6 +22,8 @@ AI-native legal practice management for small U.S. law firms. *Every matter has 
   - `commercial/` plans, seats, entitlements, tenant lifecycle, firm export
   - `ops/health.ts` readiness, metrics, security events, production preflight, integrity verification
   - `http/` server-rendered workspaces
+  - `providers/` live adapters (Resend, Stripe SaaS, DocuSign, Auth0 preset) behind `FIDO_LIVE_PROVIDERS`; signed webhooks, retries, probes (`docs/PROVIDERS.md`)
+  - `worker.ts` separate agent/outbox worker process (`deploy/railway/`)
   - `trust/ledger.ts` native trust ledger service and workspace (synthetic funds only; see ADR-003, ADR-009)
 - `app/app.css` workspace styles
 - `tests/` acceptance tests (node:test; landing uses Playwright)
@@ -36,6 +38,8 @@ npm run screenshots   # recapture demo screenshots into assets/fido/screens
 npm run assets        # WebP variants, icons, manifest, internal archive (var/)
 npm run build:landing # dist/landing with SHA256SUMS (internal assets refused)
 npm run verify        # integrity check of DATABASE_URL (+ FIDO_STORAGE_DIR)
+node src/worker.ts    # worker process (web runs migrations; set FIDO_WORKER=off on web when split)
+node scripts/load.ts http://localhost:3000 25 45   # load test with pass/fail targets
 ```
 Operations (probes, metrics, backup/restore, incident, deploy): `docs/RUNBOOK.md`.
 Real PostgreSQL: set `DATABASE_URL` (see `.env.example`). `FIDO_TEST_PG_ADMIN_URL=… npm run test:pg` runs the workspace and HTTP suites against fresh real databases.
@@ -55,13 +59,13 @@ Sign in at `/app/sign-in` as a persona. Juniper Row Law · Sample: Dana Whitfiel
 | M-1008 Brooks | Closed | History for conflict search |
 
 ## Status
-Build order 1–5 done on synthetic data with mock providers. B01–B10 and the inquiry→retention E2E are committed; see `docs/GAP_REGISTER.md` (G01–G40: 22 verified, 16 partial, 1 missing, 1 out of scope; GOLDEN-01–15: 14 verified, GOLDEN-14 blocked). Release: **GO** for development and synthetic testing; **NO-GO** for live legal operations, production financial transactions and native trust funds (`docs/RELEASE_CERTIFICATION.md`).
+B01–B18 are committed on synthetic data with mock providers (B16 Clio blocked on an authorized export). See `docs/GAP_REGISTER.md` (G01–G40: 29 verified, 10 partial of which 9 externally blocked, 0 missing, 1 out of scope), `docs/RELEASE_CERTIFICATION.md`, `docs/SECURITY_PERFORMANCE.md`, `docs/PROVIDERS.md`, `docs/WAITLIST_RELEASE.md`.
 
-`npm test` (130 tests: 129 pass, 1 PG-only skip) on PGlite and Chromium; `npm run test:pg` (114 tests) on PostgreSQL 16, as of 2026-12-10.
+`npm test` (164 tests: 163 pass, 1 PG-only skip) on PGlite and Chromium; `npm run test:pg` (148 tests) on PostgreSQL 16, as of 2026-12-10. Nothing is deployed.
 
 **Simulated or not built:**
 - All data is synthetic. Payments, signing, email and the AI model run in mock mode and never count as confirmation; live adapters refuse to run.
-- No identity, email, signing, payment, calendar, accounting or AI provider is approved; no hosting target is selected.
+- Provider adapters exist but no identity, email, signing, payment or AI provider is approved or credentialed; LawPay, calendar and accounting have no adapter. Hosting configs exist for Railway; nothing is deployed.
 - Migration sources other than the universal CSV template are not available until their export formats are verified (Clio profile uses assumed columns).
 - The trust ledger cannot hold live funds (`funds_mode` constraint).
 - Photographs are illustrative, presumed AI-generated, and their usage rights are unverified. 6 of 12 are not supplied.

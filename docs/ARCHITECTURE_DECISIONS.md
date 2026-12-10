@@ -92,3 +92,15 @@
 
 ## ADR-015 Hosting must run a persistent worker and persistent encrypted storage (proposed, awaiting owner)
 - The agent worker is a long-running process with heartbeats; documents live in an encrypted local store. Serverless-only platforms (for example Vercel functions) do not fit without a queue-triggered worker and an object-storage adapter. A container host with volumes (for example Railway) fits as built. No host is selected; no deploy was made.
+
+## ADR-016 The worker is a separate process; the web service is the only migrator (accepted, B14)
+- `src/worker.ts` runs the outbox/agent loop; it waits for every migration file to be applied (`FIDO_WORKER_SCHEMA_WAIT_MS`) and never migrates. Both processes drain on SIGTERM; the worker awaits its in-flight tick. Rollback is image rollback; migrations are additive so the previous image runs on the newer schema.
+
+## ADR-017 Live providers need an explicit approval list (accepted, B13)
+- A live adapter refuses to construct unless its name is in `FIDO_LIVE_PROVIDERS` and its credentials are present; preflight names what is missing. Mock and redirects never count as confirmation. LawPay has no adapter until its contract is verified.
+
+## ADR-018 Accepting an agent's trust proposal counts as a key (accepted, B18)
+- `trust_transactions.accepted_by` records who turned an agent proposal into a transaction; a DB trigger refuses approval by `proposed_by` or `accepted_by`. Independence remains by person ID.
+
+## ADR-019 System-context reads are explicit in RLS (accepted, B18)
+- Agents run as `app_system()`. Policies that agents must read (portal messages) add a system read clause; write checks are unchanged. Each such widening is listed in a migration and covered by a test.
