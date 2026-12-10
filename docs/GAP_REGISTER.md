@@ -109,6 +109,7 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 | S8 | Residual, accepted | Arbitrary SQL as `fido_app` could call `set_config` to switch tenant context | mitigated: parameterized queries only, enforced by a static interpolation allowlist (`bypass`). Follow-up: a signed or verified context design |
 | S9 | High (image) | Trivy: fixed Debian CVEs and npm CLI dependencies (tar, cross-spawn, …) in the container image | fixed: `apt-get upgrade`, npm removed from the runtime image; CI rerun pending |
 | S10 | Low (CI) | gitleaks flagged a literal test secret | fixed: generated per run |
+| S11 | High (availability; fails closed) | PostgreSQL 16 with a non-superuser CREATEROLE owner (the managed-database default): the owner got `fido_app` membership without SET, so every app transaction failed `SET ROLE` | fixed: migration 021 grants SET; reproduced and verified on a fresh non-superuser PG16 cluster (164/164, all files 180/180); found by CI |
 
 Open critical/high: none known. This is an internal sweep, not an independent penetration test.
 
