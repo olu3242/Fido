@@ -123,9 +123,11 @@ export async function createInquiry(q: Q, blobs: BlobStore, a: Actor, v: Inquiry
   const [c] = await q.query(`insert into clients(id, firm_id, name, email) values (gen_random_uuid(), app_firm(), $1, $2) returning id`, [clientName, v.clientEmail?.trim().toLowerCase() || null]);
   // No RETURNING: the new matter is not yet visible to its creator until the intake assignment exists.
   const m = { id: randomUUID(), number: number as string };
-  await q.query(`insert into matters(id, firm_id, number, client_id, title, template_key, template_version, parties, adverse_parties, stage)
-    values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, 'inquiry')`,
-    [m.id, m.number, c.id, (v.title?.trim() || `${clientName} inquiry`).slice(0, 160), tpl.key, tpl.version, parties, adverse]);
+  // B11: new matters start on the firm's published workflow version for the practice area and keep it.
+  const [wf] = await q.query(`select id from workflow_templates where practice_area = $1 and status = 'published' order by published_at desc limit 1`, [tpl.key]);
+  await q.query(`insert into matters(id, firm_id, number, client_id, title, template_key, template_version, parties, adverse_parties, stage, workflow_template_id)
+    values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, 'inquiry', $9)`,
+    [m.id, m.number, c.id, (v.title?.trim() || `${clientName} inquiry`).slice(0, 160), tpl.key, tpl.version, parties, adverse, wf?.id ?? null]);
   if (has(a, 'intake')) await q.query(`insert into matter_assignments(id, firm_id, matter_id, person_id, kind, assigned_by) values (gen_random_uuid(), app_firm(), $1, $2, 'intake', $2)`, [m.id, a.id]);
   try {
     await q.query(`insert into intake_requests(id, firm_id, request_key, payload, matter_id, created_by) values (gen_random_uuid(), app_firm(), $1, $2, $3, $4)`,

@@ -1,0 +1,25 @@
+// B11 workflow template administration: versions, strict JSON definition, two-person publishing.
+import { html, type Html } from './html.ts';
+import { randomUUID } from 'node:crypto';
+
+const k = (csrf: string) => html`<input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="_idem" value="${randomUUID()}">`;
+const f = (action: string, csrf: string, body: Html, button: string, cls = 'inl') => html`<form method="post" action="${action}" class="${cls}">${k(csrf)}${body}<button class="btn">${button}</button></form>`;
+
+export function templatesView(rows: any[], me: { id: string; owner: boolean }, areas: string[], starter: unknown, csrf: string, msg?: string | null, err?: string | null): Html {
+  return html`<header class="ph"><h1>Workflow templates</h1><p class="hint">Versioned workflows per practice area: stages, tasks with roles and dependencies, document checklist, candidate deadlines, billing and approval rules, permitted agents, exceptions and jurisdiction notes. A firm owner other than the author publishes a version; published versions never change, and each matter keeps the version it started on. Template deadlines stay candidates until a lawyer verifies them.</p></header>
+  ${msg ? html`<p class="okmsg" role="status">${msg}</p>` : ''}${err ? html`<p class="err" role="alert">${err}</p>` : ''}
+  <section class="card"><h2>Versions</h2>${rows.length ? html`<div class="scroll"><table class="tbl"><thead><tr><th>Template</th><th>Version</th><th>Status</th><th>Practice area</th><th class="num">Matters</th><th>Actions</th></tr></thead><tbody>
+  ${rows.map(t => html`<tr><td>${t.name}<small>${t.key} · ${t.jurisdiction} · rules ${t.definition.jurisdiction_policy?.legal_review === 'reviewed' ? 'reviewed' : 'not legally reviewed'}</small></td><td>v${t.version}</td><td>${t.status}</td><td>${t.practice_area}</td><td class="num">${t.matters}</td>
+    <td>${t.status === 'draft' && me.owner && t.created_by !== me.id ? f('/app/admin/workflows/publish', csrf, html`<input type="hidden" name="id" value="${t.id}"><input type="hidden" name="hash" value="${t.definition_hash}">`, `Publish v${t.version}`) : ''}
+      ${t.status === 'draft' && t.created_by === me.id ? html`<small>Another owner publishes this draft.</small>` : ''}
+      ${t.status === 'published' && me.owner ? f('/app/admin/workflows/retire', csrf, html`<input type="hidden" name="id" value="${t.id}">`, 'Retire') : ''}
+      ${f('/app/admin/workflows/version', csrf, html`<input type="hidden" name="id" value="${t.id}">`, 'New version from this')}
+      <details><summary>Definition</summary>${t.status === 'draft' ? f('/app/admin/workflows/update', csrf, html`<input type="hidden" name="id" value="${t.id}"><label>Definition (JSON) <textarea name="definition" rows="14" spellcheck="false">${JSON.stringify(t.definition, null, 2)}</textarea></label>`, 'Save draft', 'stack') : html`<pre class="wrap">${JSON.stringify(t.definition, null, 2)}</pre>`}</details></td></tr>`)}
+  </tbody></table></div>` : html`<p class="empty">No workflow templates yet. Matters follow the built-in lifecycle only.</p>`}</section>
+  <section class="card"><h2>New template</h2>${f('/app/admin/workflows/create', csrf, html`<label>Key <input name="key" required pattern="[a-z][a-z0-9_]{2,40}" placeholder="estate_planning"></label>
+    <label>Name <input name="name" required minlength="3" maxlength="120"></label>
+    <label>Practice area <select name="area">${areas.map(a => html`<option value="${a}">${a}</option>`)}</select></label>
+    <label>Jurisdiction <input name="jurisdiction" required pattern="US(-[A-Z]{2})?" value="US-TX"></label>
+    <label>Definition (JSON) <textarea name="definition" rows="16" spellcheck="false">${JSON.stringify(starter, null, 2)}</textarea></label>`, 'Create draft', 'stack')}
+    <p class="hint">The starting definition is a sample, not legal advice; jurisdiction rules are marked not reviewed until counsel reviews them.</p></section>`;
+}

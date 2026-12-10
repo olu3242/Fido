@@ -72,6 +72,7 @@ const PAGES: [string, string | null, string | null, string][] = [
   ['migration', 'priya', 'juniper', '/app/migrate'],
   ['administration', 'dana', 'juniper', '/app/admin'],
   ['plan and data', 'dana', 'juniper', '/app/admin/plan'],
+  ['workflow templates', 'priya', 'juniper', '/app/admin/workflows'],
   ['workload', 'priya', 'juniper', '/app/workload'],
   ['platform tenants', 'morgan', null, '/app/platform/tenants'],
   ['platform operations', 'morgan', null, '/app/platform/ops'],

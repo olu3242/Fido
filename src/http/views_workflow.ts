@@ -12,6 +12,7 @@ export type WorkflowCtx = {
   matterId: string; stage: string; roles: string[]; me: string; lawyers: { id: string; name: string }[]; members: { id: string; name: string }[];
   parties: string[]; adverse: string[]; check: any | null; agreement: any | null; envelopes: any[]; action: any | null; eligible: boolean;
   tasks: any[]; deadlines: any[]; blockers: string[]; environment: string; responsible: string | null;
+  workflow?: { key: string; version: number; exceptions: { key: string; title: string; roles: string[] }[] } | null;
 };
 
 export function workflowPanel(c: WorkflowCtx, csrf: string, msg?: string | null, err?: string | null): Html {
@@ -51,8 +52,12 @@ export function workflowPanel(c: WorkflowCtx, csrf: string, msg?: string | null,
     parts.push(html`<details><summary>Parties (changes require a new conflict decision)</summary>${f(base + '/parties', csrf, html`<label>Parties <input name="parties" value="${c.parties.join(', ')}" required></label>
       <label>Adverse parties <input name="adverse" value="${c.adverse.join(', ')}"></label>`, 'Save parties')}</details>`);
   const openTasks = c.tasks.filter(t => t.status === 'open' && (t.assignee_id === c.me || resp));
-  if (openTasks.length) parts.push(html`<h3>Your open tasks</h3><ul class="plain">${openTasks.map(t => html`<li>${t.is_next ? html`<b>Next:</b> ` : ''}${t.title}
-    ${f(base + '/task/complete', csrf, html`<input type="hidden" name="task" value="${t.id}">`, 'Done', 'inl')}</li>`)}</ul>`);
+  const exc = c.workflow?.exceptions.filter(e => e.roles.some(r => c.roles.includes(r))) ?? [];
+  if (openTasks.length) parts.push(html`<h3>Your open tasks</h3><ul class="plain">${openTasks.map(t => html`<li>${t.is_next ? html`<b>Next:</b> ` : ''}${t.title}${t.required ? html` <span class="pill">Required by workflow</span>` : ''}
+    ${f(base + '/task/complete', csrf, html`<input type="hidden" name="task" value="${t.id}">`, 'Done', 'inl')}
+    ${t.required && exc.length ? html`<details><summary>Record an exception</summary>${f(base + '/task/waive', csrf, html`<input type="hidden" name="task" value="${t.id}">
+      <label>Exception <select name="exception">${exc.map(e => html`<option value="${e.key}">${e.title}</option>`)}</select></label><label>Reason <input name="reason" required minlength="10" maxlength="500"></label>`, 'Waive with exception', 'stack')}</details>` : ''}</li>`)}</ul>`);
+  if (c.workflow) parts.unshift(html`<p class="hint">Workflow: ${c.workflow.key} v${c.workflow.version}. Template tasks, document checklist items and candidate deadlines are added as the matter enters each stage.</p>`);
   if (!['closed', 'retention', 'declined'].includes(c.stage) && (is('lawyer') || is('paralegal') || is('manager')))
     parts.push(html`<details><summary>Add a task</summary>${f(base + '/task', csrf, html`<label>Task <input name="title" required maxlength="200"></label>${sel('assignee', c.members, 'Assignee')}
       <label>Due <input name="due" type="date"></label><label class="check"><input type="checkbox" name="next" value="1"> Make this the next action</label>`, 'Add task')}</details>`);

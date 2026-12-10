@@ -1,4 +1,5 @@
 // B02/B04 routes: inquiry intake and matter lifecycle commands (POST → command → redirect).
+import * as WT from '../workflow/templates.ts';
 import type { Q } from '../db/client.ts';
 import * as R from '../workspaces/read.ts';
 import * as W from '../workflow/commands.ts';
@@ -48,7 +49,8 @@ export async function workflowContext(q: Q, actor: R.Actor, matterId: string, ws
   const eligible = action ? eligibleReviewers(action, asg as any, roles).includes(actor.id) : false;
   const responsible = asg.find((a: any) => a.kind === 'responsible' && !a.ended_at)?.person_id ?? null;
   const blockers = m.stage === 'closing' ? await W.closeoutBlockers(q, matterId) : [];
-  return { matterId, stage: m.stage, roles: actor.roles, me: actor.id, lawyers: lawyers as any, members: members as any, parties: m.parties, adverse: m.adverse_parties,
+  const wf = await WT.templateOfMatter(q, matterId);
+  return { workflow: wf ? { key: wf.key, version: wf.version, exceptions: wf.definition.exceptions ?? [] } : null, matterId, stage: m.stage, roles: actor.roles, me: actor.id, lawyers: lawyers as any, members: members as any, parties: m.parties, adverse: m.adverse_parties,
     check: check ?? null, agreement: agreement ?? null, envelopes, action, eligible, tasks: ws.tasks, deadlines: ws.deadlines, blockers, environment: ws.summary.environment ?? m.environment, responsible };
 }
 
@@ -326,6 +328,7 @@ export const extraRoutes = {
       case 'opening/execute': return run(to, 'Matter opened.', 'opening.execute', q => W.executeOpening(q, actor, f.get('action') ?? ''));
       case 'task': return run(to, 'Task added.', 'task', q => W.createTask(q, actor, id, f.get('title') ?? '', f.get('assignee') || null, f.get('due') || null, f.get('next') === '1'));
       case 'task/complete': return run(to, 'Task done.', 'task.complete', q => W.completeTask(q, actor, f.get('task') ?? ''));
+      case 'task/waive': return run(to, 'Exception recorded; the required task is waived.', 'task.waive', q => WT.waiveTask(q, actor, f.get('task') ?? '', f.get('exception') ?? '', f.get('reason') ?? ''));
       case 'deadline': return run(to, 'Deadline decision recorded.', 'deadline', q => W.confirmDeadline(q, actor, f.get('deadline') ?? '', f.get('decision') as any, Number(f.get('revision'))));
       case 'closing': return run(to, 'Moved to closing.', 'closing', q => W.beginClosing(q, actor, id));
       case 'close': return run(to, 'Matter closed.', 'close', q => W.closeMatter(q, actor, id, f.get('note') ?? ''));

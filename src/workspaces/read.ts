@@ -255,7 +255,7 @@ export async function matterWorkspace(q: Q, matterId: string) {
       join clients c on c.id = m.client_id where m.id = $1`, [matterId]);
   const team = (await q.query(`select person_id, kind, assigned_at, ended_at, ended_reason from matter_assignments where matter_id = $1 order by ended_at nulls first, assigned_at`, [matterId]))
     .map(a => ({ ...a, name: nm.get(a.person_id) ?? 'Former member' }) as Row);
-  const tasks = (await q.query(`select id, title, assignee_id, due_on::text, status, is_next from tasks where matter_id = $1 order by status, is_next desc, due_on nulls last`, [matterId]))
+  const tasks = (await q.query(`select id, title, assignee_id, due_on::text, status, is_next, required from tasks where matter_id = $1 order by status, is_next desc, due_on nulls last`, [matterId]))
     .map(t => ({ ...t, assignee: t.assignee_id ? nm.get(t.assignee_id) : null }) as Row);
   const documents = await q.query(`select d.id, d.title, d.kind, d.current_revision,
         (select json_agg(json_build_object('revision', r.revision, 'note', r.note, 'size', r.size_bytes, 'sha256', r.sha256, 'at', r.created_at, 'by', r.created_by) order by r.revision desc)

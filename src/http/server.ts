@@ -1,4 +1,7 @@
 import * as OPS from '../ops/health.ts';
+import * as WT from '../workflow/templates.ts';
+import { templatesView } from './views_templates.ts';
+const VT = { templatesView };
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -347,7 +350,7 @@ function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, sta
     : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
        { href: '/app/agents', label: 'Agents', key: 'agents' },
-       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }] : []),
+       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }, { href: '/app/admin/workflows', label: 'Workflow templates', key: 'workflows' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'finance') ? [{ href: '/app/trust', label: 'Trust accounting', key: 'trust' }] : []),
        { href: '/app/documents', label: 'Documents', key: 'documents' },
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/workload', label: 'Workload', key: 'workload' }, { href: '/app/migrate', label: 'Migration', key: 'migrate' }, { href: '/app/admin', label: 'Administration', key: 'admin' }] : [])];
@@ -390,6 +393,11 @@ async function getRoutes(c: Ctx, auth: Auth) {
     if (!actor.roles.some(r => r === 'owner' || r === 'manager')) return view('Not available', V.forbiddenView('Administration is for owners and practice managers.'), undefined, 403);
     const o = await R.inSession(c.db, session, q => F.overview(q, actor));
     return view('Administration', VA.adminView(o, { id: actor.id, owner: actor.roles.includes('owner') }, auth.csrf, msg ?? undefined, err ?? undefined), 'admin');
+  }
+  if (path === '/app/admin/workflows') {
+    if (!actor.roles.some(r => r === 'owner' || r === 'manager')) return view('Not available', V.forbiddenView('Workflow templates are for owners and practice managers.'), undefined, 403);
+    const [rows, areas] = await R.inSession(c.db, session, async q => [await WT.overview(q), (await q.query(`select key from practice_templates where status = 'pilot' order by key`)).map(r => r.key)] as const);
+    return view('Workflow templates', VT.templatesView(rows, { id: actor.id, owner: actor.roles.includes('owner') }, areas, WT.STARTER, auth.csrf, msg, err), 'workflows');
   }
   if (path === '/app/admin/plan') {
     if (!actor.roles.some(r => r === 'owner' || r === 'manager')) return view('Not available', V.forbiddenView('The plan page is for owners and practice managers.'), undefined, 403);
@@ -490,6 +498,17 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
     case '/app/admin/role/revoke': return run(A, 'Role revoked.', q => F.revokeRole(q, actor, f.get('person') ?? '', f.get('role') ?? ''));
     case '/app/admin/deactivate': return run(A, 'Membership deactivated and sessions revoked.', q => F.deactivate(q, actor, f.get('person') ?? '', f.get('reason') ?? ''));
     case '/app/admin/invite/revoke': return run(A, 'Invitation revoked.', q => F.revokeInvitation(q, actor, f.get('id') ?? ''));
+    case '/app/admin/workflows/create': {
+      let def: unknown; try { def = JSON.parse(f.get('definition') ?? ''); } catch { return back('/app/admin/workflows', Object.assign(new Error('Definition is not valid JSON.'), { status: 400 })); }
+      return run('/app/admin/workflows', 'Draft created. Another owner reviews and publishes it.', q => WT.createDraft(q, actor, { key: f.get('key') ?? '', name: f.get('name') ?? '', practiceArea: f.get('area') ?? '', jurisdiction: (f.get('jurisdiction') ?? '').toUpperCase(), definition: def }));
+    }
+    case '/app/admin/workflows/update': {
+      let def: unknown; try { def = JSON.parse(f.get('definition') ?? ''); } catch { return back('/app/admin/workflows', Object.assign(new Error('Definition is not valid JSON.'), { status: 400 })); }
+      return run('/app/admin/workflows', 'Draft saved.', q => WT.updateDraft(q, actor, f.get('id') ?? '', def));
+    }
+    case '/app/admin/workflows/publish': return run('/app/admin/workflows', 'Published. New matters start on this version; existing matters keep theirs.', q => WT.publish(q, actor, f.get('id') ?? '', f.get('hash') ?? ''));
+    case '/app/admin/workflows/retire': return run('/app/admin/workflows', 'Retired. Matters already on it keep it.', q => WT.retire(q, actor, f.get('id') ?? ''));
+    case '/app/admin/workflows/version': return run('/app/admin/workflows', 'New draft version created.', q => WT.newVersionFrom(q, actor, f.get('id') ?? ''));
     case '/app/admin/export':
       try {
         const x = await R.inSession(c.db, session, q => CM.exportFirm(q, c.blobs, actor));

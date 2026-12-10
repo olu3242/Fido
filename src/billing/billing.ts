@@ -76,8 +76,12 @@ async function writeVersion(q: Q, inv: any, version: number, ls: { kind: string;
   return { total, hash: h };
 }
 /** Draft from unbilled time and expenses (hourly), or a flat fee plus expenses. */
-export async function draftInvoice(q: Q, a: Actor, matterId: string, o: { type: 'flat' | 'hourly'; flatCents?: number; description?: string }) {
+export async function draftInvoice(q: Q, a: Actor, matterId: string, o: { type?: 'flat' | 'hourly'; flatCents?: number; description?: string }) {
   const m = await billMatter(q, matterId);
+  // B11: the matter's workflow version supplies the default billing rule.
+  const [wf] = await q.query(`select t.definition->'billing' b from matters x join workflow_templates t on t.id = x.workflow_template_id where x.id = $1`, [matterId]);
+  o = { ...o, type: o.type ?? wf?.b?.type ?? 'hourly' };
+  if (o.type === 'flat' && o.flatCents == null && wf?.b?.type === 'flat') o.flatCents = Number(wf.b.flat_cents);
   if (!has(a, 'finance', 'owner') && (await responsible(q, matterId)) !== a.id) throw new Forbidden('Finance, an owner or the responsible lawyer drafts invoices.');
   if (!['active', 'closing', 'reopened'].includes(m.stage)) throw new Conflict('Invoices are drafted on open matters.');
   const ls: { kind: string; ref_id: string | null; description: string; amount_cents: number }[] = [];
@@ -121,6 +125,8 @@ export async function approveInvoice(q: Q, a: Actor, invoiceId: string, expected
   if (inv.status !== 'draft') throw new Conflict('Only drafts are approved.');
   if (inv.created_by === a.id) throw new Forbidden('The person who drafted the invoice cannot approve it.');
   if (!has(a, 'owner') && (await responsible(q, inv.matter_id)) !== a.id) throw new Forbidden('The responsible lawyer or an owner approves invoices.');
+  const [wf] = await q.query(`select (t.definition->'approvals'->>'invoice_owner_over_cents')::bigint lim from matters x join workflow_templates t on t.id = x.workflow_template_id where x.id = $1`, [inv.matter_id]);
+  if (wf?.lim != null && num(inv.amount_cents) > num(wf.lim) && !has(a, 'owner')) throw new Forbidden(`The matter's workflow requires an owner to approve invoices over ${(num(wf.lim) / 100).toFixed(2)} USD.`);
   if (expectedHash !== inv.version_hash || hashOf(inv, await lines(q, invoiceId, inv.version)) !== inv.version_hash) throw new Stale('The invoice changed since you reviewed it.');
   await q.query(`update invoices set status = 'approved', approved_by = $2, approved_hash = $3, approved_at = now() where id = $1`, [invoiceId, a.id, inv.version_hash]);
   await audit(q, a, 'invoice.approved', 'invoice', invoiceId, inv.matter_id, { version: inv.version, hash: inv.version_hash });

@@ -102,7 +102,7 @@ test('E2E: inquiry to retention on one matter, every hand-off by the right perso
   assert.equal(rep.controlCents, 0);
   assert.equal(rep.controlCents, rep.clientSumCents);
   const lines = await w.db.admin.query(`select t.kind, t.amount_cents, t.effective_on::text d, t.reference from trust_transactions t where t.bank_account_id = $1 and t.status = 'posted' order by t.effective_on, t.kind`, [bank]);
-  const last = new Date(lines.at(-1).d + 'T00:00:00Z');  // the earned-fee transfer is dated the day it is posted
+  const last = new Date(lines.at(-1)!.d + 'T00:00:00Z');  // the earned-fee transfer is dated the day it is posted
   const endsOn = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
   const period = await run('rosa', (q, a) => T.openPeriod(q, a, { bankAccountId: bank, startsOn: '2026-11-01', endsOn }));
   const stmt = await run('rosa', (q, a) => T.importStatement(q, a, { bankAccountId: bank, periodEnd: endsOn, closingBalanceCents: 0,

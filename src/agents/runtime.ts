@@ -63,12 +63,14 @@ export async function dispatch(db: Db, limit = 500) {
   const gate = await releaseGate(db);
   // Firms whose plan does not include agents (or that are suspended) get no agent work.
   const events = await db.admin.query(`select o.*, m.restricted, exists (select 1 from firm_plan(o.firm_id) fp join firms f on f.id = o.firm_id where 'agents' = any(fp.entitlements)
-      and f.status in ('active','onboarding') and (fp.status in ('pilot','active') or (fp.status = 'trialing' and fp.trial_ends_at > now()))) entitled
-    from outbox o left join matters m on m.id = o.matter_id where o.dispatched_at is null order by o.id limit $1`, [limit]);
+      and f.status in ('active','onboarding') and (fp.status in ('pilot','active') or (fp.status = 'trialing' and fp.trial_ends_at > now()))) entitled,
+      wt.definition->'ai_agents' ai_agents
+    from outbox o left join matters m on m.id = o.matter_id left join workflow_templates wt on wt.id = m.workflow_template_id where o.dispatched_at is null order by o.id limit $1`, [limit]);
   let created = 0;
   for (const e of events) {
     // Agents never react to their own events, and never see restricted matters.
-    if (!e.restricted && e.entitled) for (const a of AGENTS.filter(x => x.triggers.includes(e.topic) && gate.has(x.key) && e.actor_agent !== x.key)) {
+    if (!e.restricted && e.entitled) for (const a of AGENTS.filter(x => x.triggers.includes(e.topic) && gate.has(x.key) && e.actor_agent !== x.key
+        && (!Array.isArray(e.ai_agents) || e.ai_agents.includes(x.key)))) {  // B11: the matter's workflow version limits which agents act on it
       await db.admin.query(`insert into firm_agents(firm_id, agent_key) values ($1, $2) on conflict do nothing`, [e.firm_id, a.key]);
       const [fa] = await db.admin.query(`select enabled, revoked_at from firm_agents where firm_id = $1 and agent_key = $2`, [e.firm_id, a.key]);
       if (!fa.enabled || fa.revoked_at) continue;

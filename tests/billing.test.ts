@@ -161,6 +161,12 @@ test('flat-fee versions: revision clears approval, old hash is stale, approved r
   await assert.rejects(run('lee', (q, a) => B.receivables(q, a)), status(403));
 });
 
+test('separation of duties: an owner who is also the responsible lawyer cannot approve an invoice they drafted', async () => {
+  const d = await run('dana', (q, a) => B.draftInvoice(q, a, matter('m1004'), { type: 'flat', flatCents: 5000, description: 'Flat fee drafted by owner (sample)' }));
+  await assert.rejects(run('dana', (q, a) => B.approveInvoice(q, a, d.id, d.hash)), (e: any) => e.status === 403 && /drafted/.test(e.message));
+  assert.equal(await invStatus(d.id), 'draft');
+});
+
 test('disputes block closeout; payouts reconcile to payments minus fees, mismatches are exceptions', async () => {
   const d = await sentInvoice(60);
   const p = await pay(d.id, 30000);
