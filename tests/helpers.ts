@@ -11,9 +11,14 @@ import * as R from '../src/workspaces/read.ts';
 export type World = { db: Db; blobs: BlobStore; storageDir: string };
 
 /** Fresh embedded PostgreSQL (or, with FIDO_TEST_PG_ADMIN_URL, a fresh real PostgreSQL database). */
-async function freshDb(): Promise<Db> {
+export async function freshDb(): Promise<Db> {
+  const url = await freshUrl();
+  return url ? openPg(url) : openPglite();
+}
+/** A fresh real PostgreSQL database URL (FIDO_TEST_PG_ADMIN_URL), or null on the embedded engine. */
+export async function freshUrl(): Promise<string | null> {
   const admin = process.env.FIDO_TEST_PG_ADMIN_URL;
-  if (!admin) return openPglite();
+  if (!admin) return null;
   const { default: pg } = await import('pg');
   const name = 'fido_t_' + randomBytes(6).toString('hex');
   const c = new pg.Client({ connectionString: admin });
@@ -22,7 +27,7 @@ async function freshDb(): Promise<Db> {
   await c.end();
   const url = new URL(admin);
   url.pathname = '/' + name;
-  return openPg(url.toString());
+  return url.toString();
 }
 
 /** Fresh database with RLS + the synthetic workspaces. */

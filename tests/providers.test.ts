@@ -8,7 +8,9 @@ import { createServer, type IncomingMessage, type ServerResponse, type Server } 
 import type { AddressInfo } from 'node:net';
 import { request, ProviderError, requireLive } from '../src/providers/http.ts';
 import { verifyStripe, signStripe, verifySvix, signSvix, verifyDocusign, signDocusign } from '../src/providers/webhooks.ts';
-import { resendEmail, stripeSaas, docusign, probeProviders } from '../src/providers/adapters.ts';
+import { resendEmail, stripeSaas, docusign, docusignJwt, probeProviders } from '../src/providers/adapters.ts';
+import { generateKeyPairSync, createVerify } from 'node:crypto';
+import * as TR from '../src/core/trace.ts';
 import { anthropicModel, probeAnthropic } from '../src/agents/anthropic.ts';
 import { costOf } from '../src/agents/model.ts';
 import { deliver } from '../src/platform/email.ts';
@@ -206,4 +208,62 @@ test('health probes: mock providers are reported as not probed; live probes repo
     assert.equal(s.ok, false);
     assert.doesNotMatch(JSON.stringify(live), /secret_value/);
   } finally { f.close(); }
+});
+
+test('DocuSign JWT grant: signed RS256 assertion, token cached until expiry, consent_required surfaced; trace context forwarded', async () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const calls: { url: string; headers: Record<string, string>; body: string }[] = [];
+  let consent = true, clock = 1_800_000_000_000;
+  const fetchImpl = (async (url: string, init: any) => {
+    calls.push({ url, headers: init.headers, body: init.body });
+    if (url.endsWith('/oauth/token')) {
+      if (!consent) return new Response(JSON.stringify({ error: 'consent_required' }), { status: 400 });
+      return new Response(JSON.stringify({ access_token: 'at-' + calls.length, expires_in: 3600 }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ envelopeId: 'env-x' }), { status: 201 });
+  }) as typeof fetch;
+  const env = { FIDO_LIVE_PROVIDERS: 'docusign', DOCUSIGN_BASE_URI: 'https://demo.docusign.example.test', DOCUSIGN_ACCOUNT_ID: 'acct-1',
+    DOCUSIGN_INTEGRATION_KEY: 'ik-sample', DOCUSIGN_USER_ID: 'user-sample', DOCUSIGN_PRIVATE_KEY: Buffer.from(pem).toString('base64') } as any;
+  const trace = TR.fromHeader('00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01');
+  await TR.withTrace(trace, async () => {
+    const d = docusign(env, fetchImpl);
+    await d.createEnvelope('fido-1', { name: 'x', base64: 'eA==' }, [{ name: 'S', email: 's@example.test' }]);
+    await d.createEnvelope('fido-2', { name: 'x', base64: 'eA==' }, [{ name: 'S', email: 's@example.test' }]);
+  });
+  const tokenCalls = calls.filter(c => c.url.endsWith('/oauth/token'));
+  assert.equal(tokenCalls.length, 1, 'token reused while valid');
+  assert.equal(tokenCalls[0].url, 'https://account-d.docusign.com/oauth/token', 'demo account server by default');
+  const assertion = new URLSearchParams(tokenCalls[0].body).get('assertion')!;
+  const [h, c, sig] = assertion.split('.');
+  assert.ok(createVerify('RSA-SHA256').update(`${h}.${c}`).verify(publicKey, Buffer.from(sig, 'base64url')), 'assertion verifies with the integration public key');
+  const claims = JSON.parse(Buffer.from(c, 'base64url').toString());
+  assert.deepEqual([claims.iss, claims.sub, claims.aud, claims.scope, claims.exp - claims.iat], ['ik-sample', 'user-sample', 'account-d.docusign.com', 'signature impersonation', 3600]);
+  const api = calls.filter(x => x.url.includes('/envelopes'));
+  assert.ok(api.every(x => x.headers.authorization === 'Bearer at-1'));
+  assert.ok(calls.every(x => x.headers.traceparent?.startsWith('00-4bf92f3577b34da6a3ce929d0e0e4736-')), 'outbound calls continue the request trace');
+  assert.ok(calls.every(x => x.headers.traceparent.split('-')[2] !== '00f067aa0ba902b7'), 'with a new span ID');
+  // Expiry: a minute before the token lapses a new one is fetched.
+  const tok = docusignJwt(env, fetchImpl, () => clock);
+  await tok(); clock += 3540_000 + 1; await tok();
+  assert.equal(calls.filter(x => x.url.endsWith('/oauth/token')).length, 3);
+  // Before consent is granted in DocuSign, the error is surfaced, never treated as success.
+  consent = false;
+  await assert.rejects(docusignJwt(env, fetchImpl)(), (e: any) => e instanceof ProviderError && /consent_required/.test(e.message));
+  assert.ok(preflight({ FIDO_ENV: 'production', FIDO_SIGNING_MODE: 'live' } as any).some(x => /DOCUSIGN_PRIVATE_KEY is required for the DocuSign JWT grant/.test(x)));
+});
+
+test('trace context: invalid or all-zero inbound IDs start a new trace; responses carry traceparent', async () => {
+  assert.equal(TR.fromHeader('00-00000000000000000000000000000000-00f067aa0ba902b7-01').traceId.length, 32);
+  assert.notEqual(TR.fromHeader('00-00000000000000000000000000000000-00f067aa0ba902b7-01').traceId, '0'.repeat(32));
+  assert.notEqual(TR.fromHeader('garbage').traceId, TR.fromHeader('garbage').traceId);
+  const t = TR.fromHeader('00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01');
+  assert.deepEqual([t.traceId, t.sampled], ['4bf92f3577b34da6a3ce929d0e0e4736', true]);
+  assert.match(TR.header(t), /^00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01$/);
+  const server = createApp(w.db, w.blobs);
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  try {
+    const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/healthz`, { headers: { traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' } });
+    assert.match(r.headers.get('traceparent')!, /^00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01$/);
+  } finally { server.close(); }
 });

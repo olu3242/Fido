@@ -12,9 +12,11 @@
     "typecheck": "tsc -p .",
     "test": "node --test tests/*.test.*",
     "test:landing": "node --test tests/landing.test.mjs",
-    "test:pg": "node --test tests/workspaces.test.ts tests/http.test.ts tests/trust.test.ts tests/identity.test.ts tests/workflow.test.ts tests/migrate.test.ts tests/ops.test.ts tests/billing.test.ts tests/portal.test.ts tests/agents.test.ts tests/commercial.test.ts tests/migrate_ops.test.ts tests/ops_readiness.test.ts tests/e2e.test.ts tests/templates.test.ts tests/gaps.test.ts tests/providers.test.ts tests/security.test.ts tests/waitlist_ops.test.ts tests/pilot.test.ts",
+    "test:pg": "node --test tests/workspaces.test.ts tests/http.test.ts tests/trust.test.ts tests/identity.test.ts tests/workflow.test.ts tests/migrate.test.ts tests/ops.test.ts tests/billing.test.ts tests/portal.test.ts tests/agents.test.ts tests/commercial.test.ts tests/migrate_ops.test.ts tests/ops_readiness.test.ts tests/e2e.test.ts tests/templates.test.ts tests/gaps.test.ts tests/providers.test.ts tests/security.test.ts tests/waitlist_ops.test.ts tests/pilot.test.ts tests/serverless.test.ts tests/bypass.test.ts",
     "build:landing": "node scripts/build_landing.ts",
-    "verify": "node scripts/verify.ts"
+    "verify": "node scripts/verify.ts",
+    "build:vercel": "node scripts/vercel_build.mjs",
+    "migrate": "node scripts/migrate.ts"
   },
   "engines": {
     "node": ">=20"

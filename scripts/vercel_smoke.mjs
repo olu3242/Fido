@@ -1,0 +1,23 @@
+// Smoke test of the built Vercel function (.vercel/output) outside Vercel: loads index.func the way the
+// Node launcher does and checks health, landing, sign-in page, cron authentication and a cron drain.
+// Embedded database unless DATABASE_URL is set. Exit 1 on any failure.
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+const fn = join(import.meta.dirname, '../.vercel/output/functions/index.func/index.mjs');
+Object.assign(process.env, { VERCEL: '1', VERCEL_ENV: 'preview', FIDO_DATA_CLASS: 'synthetic', CRON_SECRET: process.env.CRON_SECRET ?? 'smoke-cron-secret-0123456789abcdef', FIDO_KICK: 'off' });
+const mod = await import(fn);
+const server = createServer((req, res) => { mod.default(req, res).catch(e => { console.error(e); res.statusCode = 500; res.end(); }); });
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+const checks = [];
+const check = async (name, fn) => { try { checks.push([name, !!(await fn())]); } catch (e) { checks.push([name, false, e.message]); } };
+await check('healthz 200', async () => (await fetch(base + '/healthz')).status === 200);
+await check('readyz ok', async () => (await (await fetch(base + '/readyz')).json()).ok === true);
+await check('landing 200', async () => (await fetch(base + '/')).status === 200);
+await check('sign-in page 200', async () => (await fetch(base + '/app/sign-in')).status === 200);
+await check('cron without secret 401', async () => (await fetch(base + '/cron/tick')).status === 401);
+await check('cron drain ok', async () => (await (await fetch(base + '/cron/tick', { headers: { authorization: 'Bearer ' + process.env.CRON_SECRET } })).json()).ok === true);
+await check('traceparent on responses', async () => /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/.test((await fetch(base + '/healthz')).headers.get('traceparent') ?? ''));
+server.close();
+console.log(JSON.stringify({ msg: 'vercel smoke', checks }));
+process.exit(checks.every(c => c[1]) ? 0 : 1);

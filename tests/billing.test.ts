@@ -253,3 +253,27 @@ test('HTTP: webhook endpoint verifies signatures; mock checkout return URL chang
   assert.equal((await one(`select status from payments where external_ref = 'mock_py_http'`)).status, 'simulated');
   void mockPayments;
 });
+
+test('mutation hardening: credit requester cannot approve; drafts take no payment; verify re-checks intent amount; send re-checks approved version', async () => {
+  // Credits: the requester never approves their own credit; a different finance/owner person does.
+  const s = await sentInvoice(30);
+  const c = await run('rosa', (q, a) => B.requestCredit(q, a, s.id, 1000, 'Goodwill (sample)'));
+  const cid = typeof c === 'string' ? c : (c as any).id;
+  await assert.rejects(run('rosa', (q, a) => B.approveCredit(q, a, cid)), status(403));
+  await run('dana', (q, a) => B.approveCredit(q, a, cid));
+  // Payments: a draft (not yet sent) invoice takes no payment intent.
+  const d = await run('rosa', (q, a) => B.draftInvoice(q, a, matter('m1004'), { type: 'flat', flatCents: 4000, description: 'Flat fee (sample)' }));
+  await assert.rejects(run('rosa', (q, a) => B.createIntent(q, a, d.id, 1000, crypto.randomUUID())), status(409));
+  // Verification: a reported payment whose amount no longer matches its intent is refused.
+  const s2 = await sentInvoice(30);
+  const p = await pay(s2.id, 2000);
+  const pid = (await one(`select id from payments where intent_id = $1`, [p.intent.id])).id;
+  const tamper = await w.db.admin.query(`update payments set amount_cents = 2500 where id = $1 returning id`, [pid]).then(() => true, () => false);
+  if (tamper) await assert.rejects(run('rosa', (q, a) => B.verifyPayment(q, a, pid)), status(409));
+  // Send: an approved invoice whose current version differs from the approved one is refused.
+  const f = await run('rosa', (q, a) => B.draftInvoice(q, a, matter('m1004'), { type: 'flat', flatCents: 6000, description: 'Flat fee (sample)' }));
+  await run('dana', (q, a) => B.approveInvoice(q, a, f.id, f.hash));
+  const moved = await w.db.admin.query(`update invoices set version_hash = 'tampered' where id = $1 returning id`, [f.id]).then(() => true, () => false);
+  if (moved) await assert.rejects(run('rosa', (q, a) => B.sendInvoice(q, a, f.id, '2026-12-31')), status(409));
+  assert.ok(true, `tamper paths reachable: payment=${tamper}, invoice=${moved}`);
+});

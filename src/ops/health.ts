@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import { join } from 'node:path';
 import type { Db } from '../db/client.ts';
-import type { BlobStore } from '../storage/blob.ts';
+import { storageKind, type BlobStore } from '../storage/blob.ts';
 import { sha256 } from '../core/ids.ts';
 
 const MIGRATIONS = join(import.meta.dirname, '../../db/migrations');
@@ -18,7 +18,8 @@ export const integrations = () => ({
   payments: process.env.FIDO_PAYMENTS_MODE ?? 'mock',
   signing: process.env.FIDO_SIGNING_MODE ?? 'mock',
   ai: process.env.FIDO_AI_MODE ?? 'mock',
-  storage: 'local-encrypted',
+  storage: storageKind() === 'pg' ? 'postgres-encrypted' : 'local-encrypted',
+  runtime: process.env.VERCEL ? `vercel-${process.env.VERCEL_ENV ?? 'unknown'}` : 'node-server',
 });
 
 /** Ready = database answers, every migration file is applied, and (if a worker is expected) it beat recently. */
@@ -35,21 +36,44 @@ export async function readiness(db: Db, opts: { workerExpected?: boolean; maxBea
       const age = w?.age == null ? null : Number(w.age);
       checks.worker = { ok: age != null && age <= (opts.maxBeatAgeS ?? 120), detail: age == null ? 'no heartbeat yet' : `last beat ${age}s ago` };
     }
+    try {  // the role request transactions log in as: never superuser, never BYPASSRLS, never the owner
+      const [r] = await db.tx({ firmId: null }, q => q.query(`select session_user u, r.rolsuper su, r.rolbypassrls br, pg_has_role(session_user, (select tableowner from pg_tables where tablename = 'matters'), 'MEMBER') owner_member
+        from pg_roles r where r.rolname = session_user`));
+      const split = !!r && !r.su && !r.br && !r.owner_member;
+      checks.app_role = { ok: split || db.kind === 'pglite' || process.env.FIDO_ENV !== 'production', detail: split ? `request role ${r.u}: member of fido_app only` : 'request transactions share the owner login (set DATABASE_APP_URL)' };
+    } catch (e) { checks.app_role = { ok: false, detail: (e as Error).message.slice(0, 120) }; }
     const [{ dead }] = await db.admin.query(`select count(*)::int dead from jobs where status = 'dead'`);
     checks.dead_letters = { ok: true, detail: `${dead} job(s) need review` };  // informational: does not fail readiness
   }
   return { ok: Object.values(checks).every(c => c.ok), checks, integrations: integrations() };
 }
 
-// ----- request metrics (process-local; Prometheus text format) -----
+// ----- request metrics: process-local counters plus a shared per-minute table (V01: many function
+// instances). Pending deltas are flushed at most every FLUSH_MS; a frozen instance loses at most that much.
 const BUCKETS = [0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
 const m = { requests: new Map<string, number>(), hist: new Array(BUCKETS.length + 1).fill(0) as number[], sum: 0, count: 0, started: Date.now() };
+type Pending = { count: number; sum: number; buckets: number[] };
+let pending = new Map<string, Pending>(), lastFlush = Date.now();
+const FLUSH_MS = 5000;
 export function observe(status: number, seconds: number) {
   const k = `${Math.floor(status / 100)}xx`;
   m.requests.set(k, (m.requests.get(k) ?? 0) + 1);
   const i = BUCKETS.findIndex(b => seconds <= b);
-  m.hist[i < 0 ? BUCKETS.length : i]++;
+  const bi = i < 0 ? BUCKETS.length : i;
+  m.hist[bi]++;
   m.sum += seconds; m.count++;
+  const p = pending.get(k) ?? { count: 0, sum: 0, buckets: new Array(BUCKETS.length + 1).fill(0) };
+  p.count++; p.sum += seconds; p.buckets[bi]++; pending.set(k, p);
+}
+/** Writes pending deltas into http_metrics (additive upsert, safe from many instances). */
+export async function flushMetrics(db: Db, force = false) {
+  if (!pending.size || (!force && Date.now() - lastFlush < FLUSH_MS)) return 0;
+  const batch = pending; pending = new Map(); lastFlush = Date.now();
+  const minute = new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString();
+  for (const [k, p] of batch) await db.admin.query(`insert into http_metrics(minute, class, count, sum_seconds, buckets) values ($1, $2, $3, $4, $5)
+      on conflict (minute, class) do update set count = http_metrics.count + excluded.count, sum_seconds = http_metrics.sum_seconds + excluded.sum_seconds,
+      buckets = (select array_agg(a + b order by n) from unnest(http_metrics.buckets, excluded.buckets) with ordinality t(a, b, n))`, [minute, k, p.count, p.sum, p.buckets]);
+  return batch.size;
 }
 export async function metricsText(db: Db) {
   const [g] = await db.admin.query(`select (select count(*) from outbox where dispatched_at is null)::int outbox, (select count(*) from jobs where status = 'queued')::int queued,
@@ -62,6 +86,9 @@ export async function metricsText(db: Db) {
   lines.push(`fido_http_request_seconds_bucket{le="+Inf"} ${m.count}`, `fido_http_request_seconds_sum ${m.sum.toFixed(4)}`, `fido_http_request_seconds_count ${m.count}`,
     `fido_outbox_pending ${g.outbox}`, `fido_jobs_queued ${g.queued}`, `fido_jobs_dead ${g.dead}`, `fido_security_events_last_hour ${g.sec}`,
     `fido_worker_heartbeat_age_seconds ${g.beat}`, `fido_process_uptime_seconds ${Math.round((Date.now() - m.started) / 1000)}`);
+  // Shared across instances (last hour, flushed every few seconds).
+  const shared = await db.admin.query(`select class, sum(count)::bigint n, sum(sum_seconds) s from http_metrics where minute > now() - interval '1 hour' group by class order by class`);
+  lines.push('# TYPE fido_http_requests_last_hour gauge', ...shared.map(r => `fido_http_requests_last_hour{class="${r.class}"} ${r.n}`));
   return lines.join('\n') + '\n';
 }
 
@@ -86,6 +113,7 @@ export function preflight(env: NodeJS.ProcessEnv = process.env): string[] {
   const key32 = (k: string) => { if (!env[k] || Buffer.from(env[k]!, 'base64').length !== 32) p.push(`${k} must be a 32-byte key, base64`); };
   strong('FIDO_SESSION_SECRET'); key32('FIDO_STORAGE_KEY'); key32('FIDO_MFA_KEY'); strong('FIDO_PAYMENT_WEBHOOK_SECRET');
   if (!env.DATABASE_URL) p.push('DATABASE_URL must point to PostgreSQL (the embedded database is for development only)');
+  if (!env.DATABASE_APP_URL) p.push('DATABASE_APP_URL must name a login role that is a member of fido_app only (request transactions must not run on the owner connection)');
   if (!env.FIDO_PUBLIC_URL?.startsWith('https://')) p.push('FIDO_PUBLIC_URL must be an https:// URL');
   if (env.FIDO_SEED !== 'off') p.push('FIDO_SEED must be off: synthetic workspaces are never seeded in production');
   for (const k of ['FIDO_OIDC_ISSUER', 'FIDO_OIDC_CLIENT_ID', 'FIDO_OIDC_CLIENT_SECRET', 'FIDO_OIDC_REDIRECT_URI'])
@@ -93,13 +121,16 @@ export function preflight(env: NodeJS.ProcessEnv = process.env): string[] {
   // Live providers: each needs explicit approval and its credentials; client payments have no live adapter.
   const approved = (env.FIDO_LIVE_PROVIDERS ?? '').split(',').map(s => s.trim());
   const need: [string, string, string[]][] = [['FIDO_EMAIL_MODE', 'resend', ['RESEND_API_KEY', 'FIDO_EMAIL_FROM', 'RESEND_WEBHOOK_SECRETS']], ['FIDO_AI_MODE', 'anthropic', ['ANTHROPIC_API_KEY']],
-    ['FIDO_SAAS_BILLING_MODE', 'stripe', ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRETS']], ['FIDO_SIGNING_MODE', 'docusign', ['DOCUSIGN_BASE_URI', 'DOCUSIGN_ACCOUNT_ID', 'DOCUSIGN_ACCESS_TOKEN', 'DOCUSIGN_CONNECT_SECRETS']]];
+    ['FIDO_SAAS_BILLING_MODE', 'stripe', ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRETS']], ['FIDO_SIGNING_MODE', 'docusign', ['DOCUSIGN_BASE_URI', 'DOCUSIGN_ACCOUNT_ID', 'DOCUSIGN_CONNECT_SECRETS']]];
   for (const [mode, name, vars] of need) if (env[mode] === 'live') {
     if (!approved.includes(name)) p.push(`${mode}=live needs "${name}" in FIDO_LIVE_PROVIDERS (recorded approval)`);
     for (const v of vars) if (!env[v]) p.push(`${v} is required when ${mode}=live`);
   }
+  if (env.FIDO_SIGNING_MODE === 'live' && !env.DOCUSIGN_ACCESS_TOKEN) for (const v of ['DOCUSIGN_INTEGRATION_KEY', 'DOCUSIGN_USER_ID', 'DOCUSIGN_PRIVATE_KEY']) if (!env[v]) p.push(`${v} is required for the DocuSign JWT grant`);
   if (env.FIDO_PAYMENTS_MODE && env.FIDO_PAYMENTS_MODE !== 'mock') p.push('FIDO_PAYMENTS_MODE must stay mock: live client payments are disabled until a provider is certified');
-  if (!env.FIDO_STORAGE_DIR) p.push('FIDO_STORAGE_DIR must name persistent, encrypted, backed-up storage');
+  if (storageKind(env) === 'local' && !env.FIDO_STORAGE_DIR) p.push('FIDO_STORAGE_DIR must name persistent, encrypted, backed-up storage (or set FIDO_STORAGE=pg)');
+  if (env.VERCEL && storageKind(env) !== 'pg') p.push('FIDO_STORAGE must be pg on Vercel (no persistent disk)');
+  if (env.VERCEL && !env.CRON_SECRET) p.push('CRON_SECRET is required on Vercel (authenticates the worker cron)');
   if (env.FIDO_METRICS_TOKEN && env.FIDO_METRICS_TOKEN.length < 24) p.push('FIDO_METRICS_TOKEN must be at least 24 characters');
   return p;
 }
@@ -174,3 +205,22 @@ export async function evaluateAlerts(db: Db, o: { workerExpected?: boolean; post
   return { opened, resolved };
 }
 export const openAlerts = (db: Db) => db.admin.query(`select kind, severity, opened_at, resolved_at, delivery, delivery_detail from ops_alerts order by resolved_at is null desc, opened_at desc limit 50`);
+
+// ---------- V05: deployment environment isolation (Vercel) ----------
+/** Refuses to serve when a deployment's environment and data class disagree. Previews only ever run on
+ *  synthetic data and never against the production database; production needs an explicit approval flag. */
+export function deploymentGuard(env: NodeJS.ProcessEnv = process.env): string[] {
+  if (!env.VERCEL) return [];
+  const p: string[] = [];
+  const venv = env.VERCEL_ENV ?? 'unknown';
+  const host = (u?: string) => { try { return u ? new URL(u).hostname : ''; } catch { return '?'; } };
+  if (venv === 'production') {
+    if (env.FIDO_PRODUCTION_APPROVED !== 'yes') p.push('Production deployment is not approved (FIDO_PRODUCTION_APPROVED). Promote only after certification.');
+  } else {
+    if (env.FIDO_ENV === 'production') p.push(`FIDO_ENV=production is not allowed in a ${venv} deployment`);
+    if (env.FIDO_DATA_CLASS !== 'synthetic') p.push(`${venv} deployments must declare FIDO_DATA_CLASS=synthetic`);
+    if (env.FIDO_PRODUCTION_DB_HOST && host(env.DATABASE_URL) === env.FIDO_PRODUCTION_DB_HOST) p.push(`${venv} deployment points at the production database host`);
+  }
+  if (storageKind(env) !== 'pg') p.push('FIDO_STORAGE must be pg on Vercel (no persistent disk)');
+  return p;
+}

@@ -42,18 +42,29 @@ export async function openPglite(dataDir?: string): Promise<Db> {
   };
 }
 
-export async function openPg(url: string): Promise<Db> {
+/** `appUrl` (DATABASE_APP_URL): a login role that is only a member of fido_app. Request transactions then
+ *  run on that connection, so even arbitrary SQL there (RESET ROLE included) cannot become the owner. */
+export async function openPg(url: string, appUrl?: string): Promise<Db> {
   const { default: pgmod } = await import('pg');
-  const pool = new pgmod.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 10) });
+  // V02: serverless instances keep few, short-lived connections; point DATABASE_URL at the provider's
+  // transaction pooler. Tenant context uses set_config(..., true) inside each transaction, so it never
+  // leaks between pooled sessions, and no named prepared statements are used.
+  const serverless = !!process.env.VERCEL;
+  const pool = new pgmod.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? (serverless ? 3 : 10)),
+    idleTimeoutMillis: serverless ? 10_000 : 30_000, connectionTimeoutMillis: 10_000 });
+  const appPool = appUrl ? new pgmod.Pool({ connectionString: appUrl, max: Number(process.env.PG_POOL_MAX ?? (serverless ? 3 : 10)),
+    idleTimeoutMillis: serverless ? 10_000 : 30_000, connectionTimeoutMillis: 10_000 }) : pool;
   const wrap = (c: { query: (s: string, p?: unknown[]) => Promise<{ rows: unknown[] }> }): Q => ({
     query: async <T extends Row>(s: string, p?: unknown[]) => (await c.query(s, p as any[])).rows as T[],
   });
   return {
     kind: 'pg',
     admin: wrap(pool),
-    exec: async sql => { await pool.query(sql); },
+    // One connection per script so a failed multi-statement transaction is rolled back on the same
+    // connection (never returned to the pool in an aborted state).
+    exec: async sql => { const c = await pool.connect(); try { await c.query(sql); } catch (e) { await c.query('rollback').catch(() => {}); throw e; } finally { c.release(); } },
     async tx(ctx, fn) {
-      const c = await pool.connect();
+      const c = await appPool.connect();
       try {
         await c.query('begin');
         const q = wrap(c);
@@ -66,27 +77,39 @@ export async function openPg(url: string): Promise<Db> {
         throw e;
       } finally { c.release(); }
     },
-    close: () => pool.end(),
+    close: async () => { await pool.end(); if (appPool !== pool) await appPool.end(); },
   };
 }
 
 /** DATABASE_URL → PostgreSQL; otherwise embedded PGlite (in-memory, or FIDO_PGLITE_DIR). */
 export function openDb(): Promise<Db> {
   const url = process.env.DATABASE_URL;
-  return url ? openPg(url) : openPglite(process.env.FIDO_PGLITE_DIR || undefined);
+  return url ? openPg(url, process.env.DATABASE_APP_URL || undefined) : openPglite(process.env.FIDO_PGLITE_DIR || undefined);
 }
 
-export async function migrate(db: Db, dir = join(import.meta.dirname, '../../db/migrations')): Promise<string[]> {
+// Within one process, migrations run one at a time (the embedded engine has a single connection);
+// across processes and instances the advisory lock below does the same.
+const migrating = new WeakMap<Db, Promise<unknown>>();
+export function migrate(db: Db, dir = join(import.meta.dirname, '../../db/migrations')): Promise<string[]> {
+  const run = (migrating.get(db) ?? Promise.resolve()).catch(() => {}).then(() => migrateNow(db, dir));
+  migrating.set(db, run);
+  return run;
+}
+async function migrateNow(db: Db, dir: string): Promise<string[]> {
   await db.admin.query('create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())');
   const done = new Set((await db.admin.query<{ name: string }>('select name from schema_migrations')).map(r => r.name));
   const applied: string[] = [];
   for (const f of readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) {
     if (done.has(f)) continue;
     const sql = readFileSync(join(dir, f), 'utf8');
+    const name = f.replace(/'/g, "''");
+    // V02: concurrent cold starts or deploys may migrate at once. A transaction-scoped advisory lock
+    // (safe behind a transaction pooler) serializes them; a migration applied meanwhile is skipped.
     try {
-      await db.exec(`begin;\n${sql}\n;insert into schema_migrations(name) values ('${f.replace(/'/g, "''")}');\ncommit;`);
+      await db.exec(`begin;\nselect pg_advisory_xact_lock(7420020);\ndo $fido$ begin if exists (select 1 from schema_migrations where name = '${name}') then raise exception 'fido:already-applied'; end if; end $fido$;\n${sql}\n;insert into schema_migrations(name) values ('${name}');\ncommit;`);
     } catch (e) {
       await db.exec('rollback').catch(() => {});
+      if (/fido:already-applied/.test((e as Error).message)) continue;
       throw new Error(`migration ${f} failed: ${(e as Error).message}`);
     }
     applied.push(f);

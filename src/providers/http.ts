@@ -1,6 +1,7 @@
 // B13 provider HTTP client: bounded retries with backoff on network errors, 408, 429 and 5xx (Retry-After
 // honoured, capped); other 4xx never retried. Writes carry an idempotency key so a retry after an uncertain
 // outcome (timeout after send) returns the provider's original result instead of acting twice.
+import { outbound } from '../core/trace.ts';
 export class ProviderError extends Error {
   status: number | null; retryable: boolean; uncertain: boolean;
   constructor(message: string, status: number | null, retryable: boolean, uncertain = false) { super(message); this.status = status; this.retryable = retryable; this.uncertain = uncertain; }
@@ -15,7 +16,7 @@ export async function request(url: string, o: ReqOpts = {}): Promise<{ status: n
     let res: Response;
     try {
       res = await f(url, { method: o.method ?? 'GET', body: o.body, signal: AbortSignal.timeout(o.timeoutMs ?? 15_000),
-        headers: { ...o.headers, ...(o.idempotencyKey ? { 'idempotency-key': o.idempotencyKey } : {}) } });
+        headers: { traceparent: outbound(), ...o.headers, ...(o.idempotencyKey ? { 'idempotency-key': o.idempotencyKey } : {}) } });
     } catch (e) {
       // The request may have reached the provider: only safe to repeat with an idempotency key.
       last = new ProviderError(`network: ${(e as Error).message}`, null, true, true);

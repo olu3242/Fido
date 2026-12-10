@@ -92,12 +92,12 @@ test('security events: refusals are recorded without bodies or identifiers; tena
 test('production preflight names every missing control and never prints values; the server refuses to start', () => {
   assert.deepEqual(OPS.preflight({ FIDO_ENV: 'development' } as any), []);
   const bad = OPS.preflight({ FIDO_ENV: 'production', FIDO_SESSION_SECRET: 'short', FIDO_PUBLIC_URL: 'http://x' } as any);
-  for (const k of ['FIDO_SESSION_SECRET', 'FIDO_STORAGE_KEY', 'FIDO_MFA_KEY', 'FIDO_PAYMENT_WEBHOOK_SECRET', 'DATABASE_URL', 'FIDO_PUBLIC_URL', 'FIDO_SEED', 'FIDO_OIDC_ISSUER', 'FIDO_STORAGE_DIR'])
+  for (const k of ['FIDO_SESSION_SECRET', 'FIDO_STORAGE_KEY', 'FIDO_MFA_KEY', 'FIDO_PAYMENT_WEBHOOK_SECRET', 'DATABASE_URL', 'FIDO_PUBLIC_URL', 'FIDO_SEED', 'FIDO_OIDC_ISSUER', 'FIDO_STORAGE_DIR', 'DATABASE_APP_URL'])
     assert.ok(bad.some(p => p.startsWith(k) || p.includes(k)), k);
   assert.ok(!bad.join().includes('short'));
   const key = Buffer.alloc(32, 7).toString('base64');
   assert.deepEqual(OPS.preflight({ FIDO_ENV: 'production', FIDO_SESSION_SECRET: 's'.repeat(40), FIDO_STORAGE_KEY: key, FIDO_MFA_KEY: key, FIDO_PAYMENT_WEBHOOK_SECRET: 'w'.repeat(40),
-    DATABASE_URL: 'postgres://db', FIDO_PUBLIC_URL: 'https://fido.example', FIDO_SEED: 'off', FIDO_OIDC_ISSUER: 'https://idp.example', FIDO_OIDC_CLIENT_ID: 'c', FIDO_OIDC_CLIENT_SECRET: 's',
+    DATABASE_URL: 'postgres://db', DATABASE_APP_URL: 'postgres://app@db', FIDO_PUBLIC_URL: 'https://fido.example', FIDO_SEED: 'off', FIDO_OIDC_ISSUER: 'https://idp.example', FIDO_OIDC_CLIENT_ID: 'c', FIDO_OIDC_CLIENT_SECRET: 's',
     FIDO_OIDC_REDIRECT_URI: 'https://fido.example/cb', FIDO_STORAGE_DIR: '/data' } as any), []);
   const r = spawnSync(process.execPath, ['src/main.ts'], { env: { PATH: process.env.PATH, FIDO_ENV: 'production', FIDO_SESSION_SECRET: 'do-not-print-me' }, encoding: 'utf8', timeout: 20000 });
   assert.equal(r.status, 1);

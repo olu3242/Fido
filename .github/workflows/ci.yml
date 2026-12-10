@@ -1,0 +1,79 @@
+# CI: typecheck, tests on the embedded engine and PostgreSQL 16, the Vercel build + smoke test, and
+# security scanning (dependencies, secrets, container image, static analysis). Synthetic data only;
+# no provider credentials are used or needed.
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: ci-only-password }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      FIDO_TEST_PG_ADMIN_URL: postgres://fido_owner:ci-only-password@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc -p .
+      - name: Test roles (owner may create databases and the request login role)
+        run: psql "postgres://postgres:ci-only-password@localhost:5432/postgres" -c "create role fido_owner login password 'ci-only-password' createdb createrole"
+      - name: Browser for landing and accessibility tests
+        run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: npm test
+      - run: npm run test:pg
+      - name: Vercel build output and smoke test
+        run: node scripts/vercel_build.mjs && node scripts/vercel_smoke.mjs
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --audit-level=critical
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: gitleaks (full history)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo --redact --verbose --exit-code 1
+
+  container:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t fido:ci .
+      - name: trivy image scan (fixed HIGH/CRITICAL fail the build)
+        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL fido:ci
+      - name: Internal assets never enter the image
+        run: |
+          ! docker run --rm --entrypoint sh fido:ci -c 'ls -d /srv/fido/assets /srv/fido/docs /srv/fido/tests /srv/fido/.env /srv/fido/var 2>/dev/null' | grep .
+
+  codeql:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with: { languages: javascript-typescript, queries: security-extended }
+      - uses: github/codeql-action/analyze@v3

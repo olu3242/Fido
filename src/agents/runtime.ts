@@ -211,15 +211,36 @@ export async function runOnce(db: Db, blobs: BlobStore, o: RunOpts & { batch?: n
   await db.admin.query(`insert into worker_heartbeats(worker, beat_at, detail) values ($1, now(), $2) on conflict (worker) do update set beat_at = now(), detail = excluded.detail`, [worker, JSON.stringify({ dispatched: d, ran })]);
   return { ...d, ran };
 }
+/** One worker tick: daily events and usage, dispatch, run leased jobs; escalation/alert sweep when asked.
+ *  Safe to run concurrently from several processes or functions: jobs are leased, dispatch is idempotent. */
+export async function tickOnce(db: Db, blobs: BlobStore, o: { sweep?: boolean; worker?: string } = {}) {
+  const day = new Date().toISOString().slice(0, 10); await emitDaily(db, day); await db.admin.query(`select record_usage($1)`, [day]);
+  const r = await runOnce(db, blobs, { worker: o.worker });
+  // B12: escalation policies (G19) and platform alert rules (G39).
+  if (o.sweep) { await sweepEscalations(db); await evaluateAlerts(db, { workerExpected: true }); }
+  return r;
+}
+/** V04: bounded, resumable work for serverless (cron or after a write). Stops when idle or when the time
+ *  budget is spent; whatever is left stays queued or leased and is picked up by the next call. */
+export async function drain(db: Db, blobs: BlobStore, o: { budgetMs: number; worker?: string; sweep?: boolean }) {
+  const until = Date.now() + o.budgetMs;
+  const out = { ticks: 0, events: 0, jobs: 0, ran: 0, budget_exhausted: false };
+  for (;;) {
+    const r = await tickOnce(db, blobs, { worker: o.worker, sweep: o.sweep && out.ticks === 0 });
+    out.ticks++; out.events += r.events; out.jobs += r.jobs; out.ran += r.ran;
+    if (!r.events && !r.ran) break;
+    if (Date.now() >= until) { out.budget_exhausted = true; break; }
+  }
+  return out;
+}
 export function startWorker(db: Db, blobs: BlobStore, everyMs = 2000) {
   let busy = false, lastSweep = 0, stopping = false, inflight: Promise<void> = Promise.resolve();
   const t = setInterval(() => { if (busy || stopping) return; inflight = tick(); }, everyMs);
   const tick = async () => {
     busy = true;
     try {
-      const day = new Date().toISOString().slice(0, 10); await emitDaily(db, day); await db.admin.query(`select record_usage($1)`, [day]); await runOnce(db, blobs);
-      // B12: escalation policies (G19) and platform alert rules (G39), once a minute.
-      if (Date.now() - lastSweep >= 60_000) { lastSweep = Date.now(); await sweepEscalations(db); await evaluateAlerts(db, { workerExpected: true }); }
+      const sweep = Date.now() - lastSweep >= 60_000; if (sweep) lastSweep = Date.now();
+      await tickOnce(db, blobs, { sweep });
     }
     catch (e) { console.error(JSON.stringify({ level: 'error', msg: 'agent worker tick failed', error: (e as Error).message })); }
     finally { busy = false; }

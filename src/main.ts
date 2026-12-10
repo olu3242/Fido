@@ -1,6 +1,6 @@
 // Entry point: migrate, seed synthetic workspaces (demo only), serve landing + workspaces.
 import { openDb, migrate } from './db/client.ts';
-import { localEncryptedStore } from './storage/blob.ts';
+import { openBlobStore } from './storage/blob.ts';
 import { seed } from './seed/seed.ts';
 import { createApp } from './http/server.ts';
 import { authMode } from './auth/session.ts';
@@ -15,7 +15,7 @@ if (problems.length) {
 authMode(); // refuses to start demo sign-in in production
 const db = await openDb();
 const applied = await migrate(db);
-const blobs = localEncryptedStore(process.env.FIDO_STORAGE_DIR ?? 'var/storage');
+const blobs = openBlobStore(db);
 const seeded = process.env.FIDO_SEED === 'off' ? { seeded: false } : await seed(db, blobs);
 // Agents: evaluate every agent (release gate), then run the durable worker unless disabled.
 const evals = await evaluateAll(db);

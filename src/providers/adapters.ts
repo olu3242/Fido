@@ -1,6 +1,7 @@
 // B13 live adapters behind Fido's provider-independent contracts. Each is off unless the environment
 // selects live mode AND lists the provider in FIDO_LIVE_PROVIDERS (approval). Base URLs are injectable
 // so contracts are tested against local fake servers; nothing here has been run against a real account.
+import { createPrivateKey, createSign } from 'node:crypto';
 import type { Db } from '../db/client.ts';
 import type { EmailProvider, Message } from '../platform/email.ts';
 import { request, requireLive, secretList, ProviderError } from './http.ts';
@@ -56,12 +57,35 @@ export async function applyStripeEvent(db: Db, e: any) {
 // Access tokens come from the JWT grant, which needs an integration key, RSA key and admin consent: not
 // configured (blocked). With a token, envelopes are created with Fido's envelope ID as a custom field so an
 // uncertain create is reconciled by searching that field rather than creating a second envelope.
+/** DocuSign JWT grant (service integration): an RS256 assertion for the impersonated user, exchanged for
+ *  an access token at the account server, cached until a minute before expiry. One-time user consent
+ *  for the integration key is an external step in DocuSign; until it is given the server answers
+ *  consent_required, which is surfaced as-is. */
+export function docusignJwt(env: Env = process.env, fetchImpl?: typeof fetch, now = () => Date.now()) {
+  let cached: { token: string; until: number } | null = null;
+  const auth = env.DOCUSIGN_AUTH_SERVER ?? 'account-d.docusign.com';  // demo by default; production: account.docusign.com
+  const pem = (env.DOCUSIGN_PRIVATE_KEY ?? '').includes('BEGIN') ? env.DOCUSIGN_PRIVATE_KEY! : Buffer.from(env.DOCUSIGN_PRIVATE_KEY ?? '', 'base64').toString('utf8');
+  const b64u = (x: string | Buffer) => Buffer.from(x).toString('base64url');
+  return async function token(): Promise<string> {
+    if (cached && now() < cached.until) return cached.token;
+    const iat = Math.floor(now() / 1000);
+    const unsigned = `${b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64u(JSON.stringify({ iss: env.DOCUSIGN_INTEGRATION_KEY, sub: env.DOCUSIGN_USER_ID, aud: auth, iat, exp: iat + 3600, scope: 'signature impersonation' }))}`;
+    const assertion = `${unsigned}.${b64u(createSign('RSA-SHA256').update(unsigned).sign(createPrivateKey(pem)))}`;
+    const r = await request(`https://${auth}/oauth/token`, { method: 'POST', fetchImpl, retries: 2, headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }).toString() });
+    if (!r.json?.access_token) throw new ProviderError('DocuSign token response had no access_token', r.status, false);
+    cached = { token: r.json.access_token, until: now() + (Number(r.json.expires_in ?? 3600) - 60) * 1000 };
+    return cached.token;
+  };
+}
 export function docusign(env: Env = process.env, fetchImpl?: typeof fetch) {
-  requireLive('docusign', ['DOCUSIGN_BASE_URI', 'DOCUSIGN_ACCOUNT_ID', 'DOCUSIGN_ACCESS_TOKEN'], env);
+  const jwt = !env.DOCUSIGN_ACCESS_TOKEN;
+  requireLive('docusign', ['DOCUSIGN_BASE_URI', 'DOCUSIGN_ACCOUNT_ID', ...(jwt ? ['DOCUSIGN_INTEGRATION_KEY', 'DOCUSIGN_USER_ID', 'DOCUSIGN_PRIVATE_KEY'] : ['DOCUSIGN_ACCESS_TOKEN'])], env);
   const api = `${env.DOCUSIGN_BASE_URI}/restapi/v2.1/accounts/${env.DOCUSIGN_ACCOUNT_ID}`;
-  const headers = { authorization: `Bearer ${env.DOCUSIGN_ACCESS_TOKEN}`, 'content-type': 'application/json' };
+  const token = jwt ? docusignJwt(env, fetchImpl) : async () => env.DOCUSIGN_ACCESS_TOKEN!;
+  const auth = async () => ({ authorization: `Bearer ${await token()}`, 'content-type': 'application/json' });
   async function find(fidoEnvelopeId: string) {
-    const r = await request(`${api}/envelopes?from_date=2020-01-01&custom_field=${encodeURIComponent('fido_envelope_id=' + fidoEnvelopeId)}`, { fetchImpl, headers });
+    const r = await request(`${api}/envelopes?from_date=2020-01-01&custom_field=${encodeURIComponent('fido_envelope_id=' + fidoEnvelopeId)}`, { fetchImpl, headers: await auth() });
     return (r.json?.envelopes ?? [])[0]?.envelopeId as string | undefined;
   }
   return {
@@ -71,7 +95,7 @@ export function docusign(env: Env = process.env, fetchImpl?: typeof fetch) {
         documents: [{ documentId: '1', name: doc.name, fileExtension: 'txt', documentBase64: doc.base64 }],
         recipients: { signers: signers.map((s, i) => ({ recipientId: String(i + 1), routingOrder: '1', name: s.name, email: s.email, tabs: { signHereTabs: [{ documentId: '1', pageNumber: '1', xPosition: '100', yPosition: '100' }] } })) },
         customFields: { textCustomFields: [{ name: 'fido_envelope_id', value: fidoEnvelopeId, show: 'false' }] } });
-      try { return (await request(`${api}/envelopes`, { method: 'POST', fetchImpl, headers, body, retries: 0 })).json.envelopeId as string; }
+      try { return (await request(`${api}/envelopes`, { method: 'POST', fetchImpl, headers: await auth(), body, retries: 0 })).json.envelopeId as string; }
       catch (e) {
         if (!(e instanceof ProviderError) || !(e.uncertain || e.status === null || (e.status ?? 0) >= 500)) throw e;
         const existing = await find(fidoEnvelopeId);  // reconcile: did the first attempt land?

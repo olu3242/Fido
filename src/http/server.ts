@@ -5,6 +5,9 @@ import { gapRoutes } from './routes_gaps.ts';
 import * as VG from './views_gaps.ts';
 import * as PI from '../workflow/public_intake.ts';
 import { randomUUID } from 'node:crypto';
+import { background } from '../core/background.ts';
+import * as TR from '../core/trace.ts';
+import * as AR from '../agents/runtime.ts';
 import * as PV from '../providers/inbox.ts';
 import { probeProviders } from '../providers/adapters.ts';
 import { probeAnthropic } from '../agents/anthropic.ts';
@@ -39,6 +42,8 @@ import { opsContext } from './routes.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.js': 'text/javascript' };
+// V01: Vercel functions accept request bodies up to 4.5 MB; stay below it there.
+const UPLOAD_MAX = Number(process.env.FIDO_UPLOAD_MAX_BYTES ?? (process.env.VERCEL ? 4 * 1024 * 1024 : 6 * 1024 * 1024));
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'DENY',
@@ -75,7 +80,10 @@ async function staticFile(res: ServerResponse, base: string, rel: string) {
 const baseUrl = (req: IncomingMessage) => process.env.FIDO_PUBLIC_URL ?? `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
 const secure = (req: IncomingMessage) => req.headers['x-forwarded-proto'] === 'https';
 /** Client address for rate limits. X-Forwarded-For is trusted only behind a declared proxy. */
-const clientKey = (req: IncomingMessage) => hashToken('ip:' + ((process.env.FIDO_TRUST_PROXY === '1' && (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0].trim()) || req.socket?.remoteAddress || '?'));
+// On Vercel the edge sets x-forwarded-for to the client address (it is not taken from the client), so it is
+// trusted there; elsewhere only behind a declared proxy (FIDO_TRUST_PROXY=1).
+const trustProxy = () => process.env.FIDO_TRUST_PROXY === '1' || (!!process.env.VERCEL && process.env.FIDO_TRUST_PROXY !== '0');
+const clientKey = (req: IncomingMessage) => hashToken('ip:' + ((trustProxy() && (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0].trim()) || req.socket?.remoteAddress || '?'));
 export const csrfFor = (sid: string) => hmac('csrf:' + sid);
 
 function sameOrigin(req: IncomingMessage) {
@@ -233,6 +241,15 @@ async function route(c: Ctx) {
     if (!safeEqual(req.headers.authorization ?? '', 'Bearer ' + t)) return send(res, 401, 'Unauthorized', 'text/plain', { 'www-authenticate': 'Bearer' });
     return send(res, 200, await OPS.metricsText(c.db), 'text/plain; version=0.0.4');
   }
+  if (path === '/cron/tick') {
+    // V04: Vercel Cron (GET, "Authorization: Bearer $CRON_SECRET"). Bounded, resumable: leased jobs and
+    // idempotent dispatch make overlapping runs safe. Off (404) when no secret is configured.
+    const t = process.env.CRON_SECRET;
+    if (!t) return send(res, 404, 'Not found', 'text/plain');
+    if (!safeEqual(req.headers.authorization ?? '', 'Bearer ' + t)) return send(res, 401, 'Unauthorized', 'text/plain', { 'www-authenticate': 'Bearer' });
+    const out = await workerRun(c.db, c.blobs, 'cron', Number(process.env.FIDO_CRON_BUDGET_MS ?? 45_000));
+    return send(res, out.ok ? 200 : 500, JSON.stringify(out), 'application/json');
+  }
   if (await publicRoutes(c)) return;
   if (await portalRoutes(c, { send, redirect, readForm, sameOrigin, secure, baseUrl, csrfFor, layout: V.layout })) return;
   if (path.startsWith('/assets/')) return staticFile(res, join(ROOT, 'landing'), path.slice(1));
@@ -321,7 +338,7 @@ async function route(c: Ctx) {
     if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
     let f: URLSearchParams;
     if (/^multipart\/form-data/i.test(req.headers['content-type'] ?? '')) {
-      const mp = await readMultipart(req, 6 * 1024 * 1024);
+      const mp = await readMultipart(req, UPLOAD_MAX);
       f = mp.fields; (c as any).files = mp.files;
     } else f = await readForm(req, 200_000);
     if (!safeEqual(f.get('_csrf') ?? '', auth.csrf)) return send(res, 403, 'Form expired. Go back, reload and try again.', 'text/plain');
@@ -564,36 +581,57 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
   return send(res, 404, 'Not found', 'text/plain');
 }
 
+/** One recorded worker run (cron, after a write, or manual): drain within a time budget, flush metrics. */
+export async function workerRun(db: Db, blobs: BlobStore, trigger: 'cron' | 'after_write' | 'manual', budgetMs: number) {
+  const trace = TR.current()?.traceId ?? null;
+  const [{ id }] = await db.admin.query(`insert into worker_runs(trigger, trace_id) values ($1, $2) returning id`, [trigger, trace]);
+  let ok = true, detail: any;
+  try { detail = await AR.drain(db, blobs, { budgetMs, worker: `${trigger}-${process.pid}`, sweep: trigger !== 'after_write' }); await OPS.flushMetrics(db, true); }
+  catch (e) { ok = false; detail = { error: (e as Error).message.slice(0, 300) }; }
+  await db.admin.query(`update worker_runs set finished_at = now(), ok = $2, detail = $3 where id = $1`, [id, ok, JSON.stringify(detail)]);
+  return { ok, run: Number(id), ...detail };
+}
+let kicking: Promise<unknown> | null = null;
+export type AppOptions = { /** run a short drain after successful writes (serverless: no resident worker) */ kickAfterWrite?: boolean };
 let probeCache: { at: number; v: any[] } | null = null;
 async function providerHealth() {
   if (!probeCache || Date.now() - probeCache.at > 60_000) probeCache = { at: Date.now(), v: await probeProviders(process.env, undefined, () => probeAnthropic()) };
   return probeCache.v;
 }
-export function createApp(db: Db, blobs: BlobStore): Server {
-  return createServer(async (req, res) => {
+export function createApp(db: Db, blobs: BlobStore, o: AppOptions = {}): Server {
+  return createServer(handler(db, blobs, o));
+}
+/** The request handler, shared by the Node server and the Vercel function. */
+export function handler(db: Db, blobs: BlobStore, o: AppOptions = {}) {
+  return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
     const t0 = process.hrtime.bigint();
     // B12 (G39): a request ID on every response and error log line (inbound one kept when well-formed).
     const inbound = String(req.headers['x-request-id'] ?? '');
     const rid = /^[\w.-]{8,64}$/.test(inbound) ? inbound : randomUUID();
     res.setHeader('x-request-id', rid);
+    const trace = TR.fromHeader(req.headers.traceparent as string | undefined);
+    res.setHeader('traceparent', TR.header(trace));
     if (/%00|\u0000/i.test(req.url ?? '')) { send(res, 400, 'Bad request', 'text/plain'); return; }
     res.on('finish', () => {
       // B15: telemetry must never throw out of an event handler (an uncaught exception would end the process).
       try {
         OPS.observe(res.statusCode, Number(process.hrtime.bigint() - t0) / 1e9);
         const kind = OPS.securityKind(url.pathname, res.statusCode);
-        if (kind) OPS.recordSecurity(db, kind, res.statusCode, req.method ?? '?', url.pathname, clientKey(req)).catch(() => {});
-      } catch (e) { console.error(JSON.stringify({ level: 'error', request_id: rid, msg: 'telemetry failed', error: (e as Error).message })); }
+        if (kind) background(OPS.recordSecurity(db, kind, res.statusCode, req.method ?? '?', url.pathname, clientKey(req)), 'security event');
+        background(OPS.flushMetrics(db), 'metrics flush');
+        if (o.kickAfterWrite && req.method === 'POST' && res.statusCode < 400 && !kicking)
+          kicking = background(workerRun(db, blobs, 'after_write', Number(process.env.FIDO_KICK_BUDGET_MS ?? 8000)), 'after-write drain').finally(() => { kicking = null; });
+      } catch (e) { console.error(JSON.stringify({ level: 'error', request_id: rid, trace_id: trace.traceId, msg: 'telemetry failed', error: (e as Error).message })); }
     });
-    try { await route({ req, res, url, db, blobs }); }
+    try { await TR.withTrace(trace, () => route({ req, res, url, db, blobs })); }
     catch (e) {
       const err = e as Error & { status?: number };
       if (err.status === 403) return send(res, 403, V.layout({ title: 'Not available', body: V.forbiddenView(err.message) }));
       if (err.status === 413) { send(res, 413, 'Request too large', 'text/plain', { connection: 'close' }); return; }
       if (err.status === 400) return send(res, 400, 'Bad request', 'text/plain');
-      console.error(JSON.stringify({ level: 'error', request_id: rid, path: url.pathname, error: err.message }));
+      console.error(JSON.stringify({ level: 'error', request_id: rid, trace_id: trace.traceId, path: url.pathname, error: err.message }));
       if (!res.headersSent) send(res, 500, `Something went wrong. The error was logged. Reference: ${rid}`, 'text/plain');
     }
-  });
+  };
 }

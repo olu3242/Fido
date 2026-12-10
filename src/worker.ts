@@ -1,10 +1,11 @@
-// B14: the durable worker as its own process (Railway "worker" service). The web process is the only
+// B14: the durable worker as its own process (any long-running host; on Vercel, /cron/tick and
+// after-write drains replace it — see src/vercel.ts). The web process is the only
 // migrator and seeder; the worker waits until every migration in this image is applied, then runs jobs,
 // agents, escalations and alert rules. SIGTERM stops scheduling and lets the in-flight tick finish.
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDb } from './db/client.ts';
-import { localEncryptedStore } from './storage/blob.ts';
+import { openBlobStore } from './storage/blob.ts';
 import { startWorker } from './agents/runtime.ts';
 import { preflight } from './ops/health.ts';
 
@@ -27,7 +28,7 @@ for (;;) {
   }
   await new Promise(r => setTimeout(r, 2000));
 }
-const stop = startWorker(db, localEncryptedStore(process.env.FIDO_STORAGE_DIR ?? 'var/storage'));
+const stop = startWorker(db, openBlobStore(db));
 console.log(JSON.stringify({ level: 'info', msg: 'fido worker running', db: db.kind, migrations: expected.length }));
 // Keep the event loop alive: startWorker's timer is unref'd so the web process can exit cleanly.
 const keepAlive = setInterval(() => {}, 1 << 30);
