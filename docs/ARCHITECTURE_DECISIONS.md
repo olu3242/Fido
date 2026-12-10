@@ -53,3 +53,22 @@
 - A mock or redirect result is never confirmation.
 - Only verified live evidence or a finance-verified record changes state.
 - No live provider is configured.
+
+## ADR-007 Server-side sessions, MFA and an identity-provider contract (accepted)
+- Sessions are server-side rows; the cookie holds an id and a token whose hash is stored. Revocation and membership deactivation end sessions at once.
+- Non-demo sessions require TOTP MFA (replay-protected) or a single-use recovery code.
+- Identity comes through a provider contract: an OIDC adapter (PKCE, nonce, verified email) and a mock IdP for tests, refused in production. No production IdP is selected (owner decision).
+- Platform administrators are a separate table with no firm membership and no matter access.
+
+## ADR-008 Matter stages change only through commands (accepted)
+- A database trigger enforces allowed transitions; opening and closing need their command context. Commands re-check approvals, evidence revisions, approver eligibility, conflict party list and signature at effect time.
+- A refusal that invalidates stale work commits the invalidation, then reports the refusal (`inCommand`).
+- Mock signing evidence counts only in demo firms.
+
+## ADR-009 Trust period reopening is a two-person, database-enforced exception (accepted)
+- A trust approver requests with a reason; a different person holding the owner role approves; `trust_apply_reopening()` is the only exit from "closed" and re-checks the owner role. The original close is kept on the reopening row.
+
+## ADR-010 Migration is staged, approved and reversible; it never touches trust authority (accepted)
+- Source files are untrusted data: parsed, cleaned, never followed. Dry runs read only. A firm owner other than the creator approves the exact plan hash; import re-checks it and links each source record once.
+- Rollback removes only what the import created and only while nothing has happened on it; cutover ends rollback.
+- Source trust balances are reported, never posted. The Clio profile uses assumed column names until verified against a real export; no affiliation is implied.

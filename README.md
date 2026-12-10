@@ -4,7 +4,7 @@ AI-native legal practice management for small U.S. law firms. *Every matter has 
 ## Contents
 - `docs/PRD.md`, `docs/BRD.md` product and business requirements; `docs/GAP_REGISTER.md`, `REQUIREMENT_TRACEABILITY.md`, `ARCHITECTURE_DECISIONS.md`, `IMPLEMENTATION_PLAN.md`, `RELEASE_CERTIFICATION.md`, `BRAND.md`
 - `assets/fido/` visual asset library: `assets.json` (source of truth), masters, real demo screenshots, `manifest.json` (SHA-256, alt, provenance), `LICENSES.md`
-- `landing/` standalone landing page (open in a browser; no build) and its illustrations. Role configurator and carousel are browser-local sample data; the access form is intentionally not connected.
+- `landing/` standalone landing page (open in a browser; no build) and its illustrations. Role configurator and carousel are browser-local sample data. The early-access form posts to `/early-access` when served by the app (mock email only).
 - `db/migrations/` PostgreSQL schema: tenant isolation and the restricted-matter wall enforced by RLS (role `fido_app`)
 - `fixtures/workspaces.ts` seeded workspaces: two fictional firms, ten personas, nine matters across the lifecycle
 - `src/` TypeScript server (no build step; Node 22 runs `.ts` directly)
@@ -12,9 +12,12 @@ AI-native legal practice management for small U.S. law firms. *Every matter has 
   - `storage/` private document storage, AES-256-GCM, bound to tenant + path
   - `domain/policy.ts` roles, workspaces, reviewer eligibility (independence by person ID)
   - `workspaces/read.ts` read models: four answers per matter, blockers, role dashboards, search, downloads
-  - `auth/` demo sign-in (labeled; refused in production), signed sessions re-checked per request
+  - `auth/` server-side sessions, TOTP MFA, OIDC adapter + mock IdP (refused in production), demo sign-in (demo firms only)
+  - `workflow/commands.ts` lifecycle commands: intake → conflicts → engagement → opening → close/reopen/retention
+  - `admin/`, `platform/` firm onboarding and staff admin; early-access waitlist and platform pipeline
+  - `migrate/` staged, approved, reversible imports (universal CSV; Clio profile unverified)
   - `http/` server-rendered workspaces
-  - `trust/ledger.ts` native trust ledger service (synthetic funds only; see ADR-003)
+  - `trust/ledger.ts` native trust ledger service and workspace (synthetic funds only; see ADR-003, ADR-009)
 - `app/app.css` workspace styles
 - `tests/` acceptance tests (node:test; landing uses Playwright)
 
@@ -44,24 +47,27 @@ Sign in at `/app/sign-in` as a persona. Juniper Row Law · Sample: Dana Whitfiel
 | M-1008 Brooks | Closed | History for conflict search |
 
 ## Status
-Build order: 1 landing ✅ · 2 seeded workspaces ✅ (read-only) · 3 vertical slice · 4 agent queue + invalidation · 5 gap table. Wave plan and gaps: `docs/IMPLEMENTATION_PLAN.md`, `docs/GAP_REGISTER.md`. Release decision: **NO-GO** (`docs/RELEASE_CERTIFICATION.md`).
+Build order: 1 landing ✅ · 2 seeded workspaces ✅ · 3 vertical slice ✅ (synthetic; live providers blocked) · 4 agent queue + invalidation (invalidation ✅, agent runtime not built) · 5 gap table ✅ (`docs/GAP_REGISTER.md`, G01–G40). Wave plan and gaps: `docs/IMPLEMENTATION_PLAN.md`, `docs/GAP_REGISTER.md`. Release decision: **NO-GO** (`docs/RELEASE_CERTIFICATION.md`).
 
 **Verified by tests:**
 - RLS tenant isolation on every tenant table, the restricted-matter wall, grant revocation and membership deactivation.
 - Finance billing-only access and reviewer independence by person ID.
 - Candidate-deadline display, encrypted storage, and session tampering and expiry.
 - The landing page: nav, carousel, keyboard, reduced motion, responsive widths, images, links and banned claims.
-- The native trust ledger on synthetic funds: double entry, no negative client balance, concurrency, idempotency, approvals re-checked at posting, immutability and reversals, authority exclusivity, three-way reconciliation, period close, and the confidentiality wall.
+- The native trust ledger on synthetic funds: double entry, no negative client balance, concurrency, idempotency, approvals re-checked at posting, immutability and reversals, authority exclusivity, three-way reconciliation, period close, two-person reopening, audited export, GOLDEN-05.
+- Identity: sessions, MFA, invitations, onboarding (GOLDEN-01), staff admin, waitlist with consent and opt-out.
+- Matter lifecycle (GOLDEN-02, -03, -09, -15): duplicate request = one matter, conflicts on the exact party list, evidence-revision invalidation, effect-time re-checks, closeout blockers.
+- Migration foundation: dry run without mutation, owner approval of the exact plan, idempotent import, rollback, cutover.
 
-The workspace, HTTP and trust suites pass on PGlite and on PostgreSQL 16.
+`npm test` (83 tests) passes on PGlite; `npm run test:pg` (71 tests) passes on PostgreSQL 16.
 
 **Simulated or not built:**
 - All data is synthetic.
 - Payments, signing and trust snapshots are mock-mode fixtures and never count as confirmation.
 - Agent proposals are seeded, not generated.
-- Demo sign-in stands in for a live identity provider and staff MFA.
-- Decisions (approve, verify, route, close) arrive in step 3.
-- The trust ledger has no UI and cannot hold live funds (`funds_mode` constraint).
+- No production identity, email, signing, payment or calendar provider is selected; mock modes are labeled and refused where they would count as confirmation.
+- Not built: client portal, billing commands, time/expense, agent runtime, subscriptions, integrations, backups/restore, observability.
+- The trust ledger cannot hold live funds (`funds_mode` constraint).
 - Photographs are illustrative, presumed AI-generated, and their usage rights are unverified. 6 of 12 are not supplied.
 
 Nothing here is a live provider, production AI, or verified legal workflow.

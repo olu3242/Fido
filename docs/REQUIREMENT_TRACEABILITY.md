@@ -5,7 +5,7 @@
 - **partial:** some criteria are tested.
 - **missing:** nothing is built.
 
-Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `tests/trust.test.ts`, `LP` = `tests/landing.test.mjs`.
+Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `tests/trust.test.ts`, `LP` = `tests/landing.test.mjs`, `ID` = `tests/identity.test.ts`, `WF` = `tests/workflow.test.ts`, `MG` = `tests/migrate.test.ts`.
 
 | Req | Acceptance (PRD §5) | Code | Tests | Status |
 |---|---|---|---|---|
@@ -49,3 +49,22 @@ Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `t
 | Simulated payment verification | display only (WS) |
 | Closeout blockers | missing |
 | Responsive nav, carousel, keyboard | verified (LP) |
+
+## Directive requirements (G, WL, MIG)
+
+G01–G40 and GOLDEN-01–15 statuses are in GAP_REGISTER.md with their tests.
+
+| Req | Code | Tests | Status |
+|---|---|---|---|
+| WL: persistent waitlist, validation, generic answers, hashed single-use expiring tokens, consent records, opt-out, retention purge, rate limits, bot checks | `003_identity_access.sql`, `src/platform/waitlist.ts`, landing `#pilot` form | ID waitlist tests 1–4, LP test 12 | verified (mock email) |
+| WL: platform pipeline, notes, transitions, pilot invitation → onboarding → activated | `src/platform/waitlist.ts`, `views_admin.ts` | ID GOLDEN-01, platform RLS | verified |
+| WL: live marketing email | — | — | blocked: no email provider or consent flow for marketing; disabled |
+| MIG: staging as untrusted data, profiles (universal, Clio assumed) | `src/migrate/csv.ts`, `profiles.ts` | MG parsing, access | verified; Clio columns unverified |
+| MIG: dry run without mutation; error report | `src/migrate/service.ts` | MG flow, validation | verified |
+| MIG: owner approval of the exact plan; re-check at import | `006_migration.sql` guard, service | MG validation (stale, tamper, self-approval) | verified |
+| MIG: idempotent import by source ID; reconciliation; cutover | service, `migration_links` | MG flow (re-run project creates nothing) | verified |
+| MIG: rollback until cutover, refused after activity | `migration_rollback()` | MG rollback | verified |
+| MIG: trust balances reported, never posted; authority unchanged | service | MG flow (no trust rows) | verified |
+| MIG: other sources (MyCase, PracticePanther, …) | — | MG "Unsupported source" | missing (labeled planned on the landing page) |
+| B02 lifecycle commands, CSRF, idempotency over HTTP | `src/workflow/commands.ts`, `src/http/routes.ts` | WF (14) | verified |
+| B03 trust workspace, reopening, export | `005_trust_ops.sql`, `src/trust/ledger.ts`, `views_trust.ts` | TR 13–15, WF HTTP trust | verified (synthetic) |
