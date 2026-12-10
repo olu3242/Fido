@@ -1,0 +1,3 @@
+# Historical synthetic test value (not a credential): a cron secret literal in tests/serverless.test.ts
+# at df03010, replaced by a per-run random value in 8296875. History is not rewritten (no force-push).
+df03010cfc17383ca497ae87e2ebdf4d8004fc4c:tests/serverless.test.ts:generic-api-key:15
