@@ -1,38 +1,53 @@
-// Landing page acceptance: responsive nav, carousel, keyboard (CLAUDE.md required tests).
+// Landing page acceptance, served by the real app (so the production CSP applies):
+// responsive nav, carousel, keyboard (CLAUDE.md), plus W03A brand, asset, link, overflow and claim checks.
 // Uses the pre-installed Playwright (require resolution, not an npm dependency).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { world } from './helpers.ts';
+import { createApp } from '../src/http/server.ts';
 
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { /* reported below */ }
-const URL_ = pathToFileURL(resolve('landing/index.html')).href;
-let browser;
+let browser, server, w, BASE;
+const SLIDES = 6;
 
 before(async () => {
   assert.ok(chromium, 'Playwright not found: install it (npx playwright install chromium) to run landing tests');
+  w = await world();
+  server = createApp(w.db, w.blobs).listen(0);
+  await new Promise(r => server.once('listening', r));
+  BASE = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch();
 });
-after(async () => { await browser?.close(); });
+after(async () => { await browser?.close(); server?.close(); await w?.db.close(); });
 
 async function open(viewport, opts = {}) {
   const page = await browser.newPage({ viewport, ...opts });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => m.type() === 'error' && !/fonts\.g/.test(m.text()) && errors.push(m.text()));
-  await page.goto(URL_);
+  await page.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.error('CSP violation: ' + e.violatedDirective + ' ' + e.blockedURI)));
+  await page.goto(BASE + '/');
   return { page, errors };
 }
 const count = page => page.textContent('#count');
+/** Scroll the whole page so lazy images load and reveals run. */
+const scrollAll = page => page.evaluate(async () => {
+  for (let y = 0; y < document.body.scrollHeight; y += 500) { scrollTo(0, y); await new Promise(r => setTimeout(r, 30)); }
+  scrollTo(0, 0);
+});
 
-test('desktop nav shows links, hides menu button; no script errors; illustrations load', async () => {
+test('desktop nav shows links, hides menu button; every image loads; no script or CSP errors', async () => {
   const { page, errors } = await open({ width: 1280, height: 800 });
   assert.equal(await page.isVisible('#links'), true);
   assert.equal(await page.isVisible('#menu'), false);
-  const broken = await page.$$eval('img:not([loading=lazy])', imgs => imgs.filter(i => !i.complete || i.naturalWidth === 0).map(i => i.src));
+  await scrollAll(page);
+  await page.$$eval('img:not(#track img), #track .slide.on img', imgs => Promise.all(imgs.map(i => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
+  const broken = await page.$$eval('img:not(#track img), #track .slide.on img', imgs => imgs.filter(i => !i.complete || i.naturalWidth === 0).map(i => i.currentSrc || i.src));
   assert.deepEqual(broken, []);
   assert.deepEqual(errors, []);
   await page.close();
@@ -49,28 +64,39 @@ test('mobile nav: menu toggles, Escape closes and returns focus, link click clos
   assert.equal(await page.isVisible('#links'), false);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'menu');
   await page.click('#menu');
-  await page.click('#links a[href="#faq"]');
+  await page.click('#links a[href="#resources"]');
   assert.equal(await page.isVisible('#links'), false);
-  // no horizontal overflow on a phone
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.close();
 });
 
-test('carousel: next/previous wrap, dots, pause, only the active slide is exposed', async () => {
+test('no horizontal overflow at phone, tablet, laptop and wide widths', async () => {
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    const { page } = await open({ width, height: 900 }, { reducedMotion: 'reduce' });
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(over <= 1, `overflow ${over}px at ${width}px`);
+    await page.close();
+  }
+});
+
+test('carousel: real screenshots, next/previous wrap, dots, pause, only the active slide is exposed', async () => {
   const { page } = await open({ width: 1280, height: 800 });
-  assert.equal(await count(page), '1 of 5');
+  assert.equal(await count(page), `1 of ${SLIDES}`);
   assert.equal(await page.textContent('#play'), 'Pause');
+  const imgs = await page.$$eval('#track img', i => i.map(x => x.getAttribute('src')));
+  assert.equal(imgs.length, SLIDES);
+  assert.ok(imgs.every(s => /^assets\/fido\/screens\/screen-[a-z-]+-1024\.webp$/.test(s)), 'slides use captured app screenshots');
+  assert.equal(await page.$$eval('#track figcaption', f => f.filter(x => /synthetic data/i.test(x.textContent)).length), SLIDES);
   await page.click('#next');
-  assert.equal(await count(page), '2 of 5');
+  assert.equal(await count(page), `2 of ${SLIDES}`);
   assert.equal(await page.textContent('#play'), 'Play', 'manual navigation stops autoplay');
   await page.click('#prev'); await page.click('#prev');
-  assert.equal(await count(page), '5 of 5', 'previous wraps to the last slide');
+  assert.equal(await count(page), `${SLIDES} of ${SLIDES}`, 'previous wraps to the last slide');
   await page.click('#dots button:nth-child(3)');
-  assert.equal(await count(page), '3 of 5');
+  assert.equal(await count(page), `3 of ${SLIDES}`);
   assert.equal(await page.getAttribute('#dots button:nth-child(3)', 'aria-current'), 'true');
   const exposed = await page.$$eval('#track .slide', s => s.map(e => [e.getAttribute('aria-hidden'), e.inert]));
-  assert.deepEqual(exposed.map(([h]) => h), ['true', 'true', 'false', 'true', 'true']);
-  assert.deepEqual(exposed.map(([, i]) => i), [true, true, false, true, true]);
+  assert.deepEqual(exposed.map(([h]) => h), Array.from({ length: SLIDES }, (_, k) => String(k !== 2)));
+  assert.deepEqual(exposed.map(([, i]) => i), Array.from({ length: SLIDES }, (_, k) => k !== 2));
   assert.match(await page.textContent('#track .slide.on h3'), /Engagement/);
   await page.click('#play');
   assert.equal(await page.textContent('#play'), 'Pause');
@@ -85,15 +111,15 @@ test('keyboard: skip link first, carousel arrows/Home/End, configurator by keybo
   await page.focus('#car');
   assert.equal(await page.textContent('#play'), 'Play', 'focus stops autoplay');
   await page.keyboard.press('ArrowRight');
-  assert.equal(await count(page), '2 of 5');
+  assert.equal(await count(page), `2 of ${SLIDES}`);
   await page.keyboard.press('End');
-  assert.equal(await count(page), '5 of 5');
+  assert.equal(await count(page), `${SLIDES} of ${SLIDES}`);
   await page.keyboard.press('ArrowRight');
-  assert.equal(await count(page), '1 of 5');
+  assert.equal(await count(page), `1 of ${SLIDES}`);
   await page.keyboard.press('Home');
-  assert.equal(await count(page), '1 of 5');
+  assert.equal(await count(page), `1 of ${SLIDES}`);
   await page.keyboard.press('ArrowLeft');
-  assert.equal(await count(page), '5 of 5');
+  assert.equal(await count(page), `${SLIDES} of ${SLIDES}`);
   await page.focus('#role');
   await page.selectOption('#role', 'manager');
   assert.match(await page.textContent('#out'), /Practice manager dashboard/);
@@ -101,11 +127,78 @@ test('keyboard: skip link first, carousel arrows/Home/End, configurator by keybo
   await page.close();
 });
 
-test('reduced motion: no autoplay and all content visible without scrolling', async () => {
+test('reduced motion: no autoplay, no lifecycle cycling, all content visible without scrolling', async () => {
   const { page } = await open({ width: 1280, height: 800 }, { reducedMotion: 'reduce' });
   assert.equal(await page.textContent('#play'), 'Play');
   const hidden = await page.$$eval('.rv', els => els.filter(e => getComputedStyle(e).opacity !== '1').length);
   assert.equal(hidden, 0);
   assert.equal(await page.getAttribute('#headline', 'aria-label'), 'Every matter has a next step.');
+  assert.equal(await page.$$eval('#lc li', l => l.length), 10);
+  assert.equal(await page.$$eval('#lc li.on', l => l.length), 0);
+  await page.close();
+});
+
+test('brand preserved: original mark file, tokens and typography', async () => {
+  const mark = readFileSync(new URL('../landing/assets/fido-mark.png', import.meta.url));
+  assert.equal(createHash('sha256').update(mark).digest('hex'), '94d0eadff4a7d86961b7fbb136aa7f2c826a1f9c7f46ceffd20f1d81ee91e45e');
+  const { page } = await open({ width: 1280, height: 800 });
+  const tokens = await page.evaluate(() => { const s = getComputedStyle(document.documentElement); return ['--navy', '--indigo', '--amber', '--paper', '--serif', '--sans'].map(k => s.getPropertyValue(k).trim()); });
+  assert.deepEqual(tokens.slice(0, 4).map(t => t.toUpperCase()), ['#13233F', '#3447AA', '#E9AD49', '#F8F6F1']);
+  assert.match(tokens[4], /DM Serif Text/); assert.match(tokens[5], /Inter/);
+  assert.equal(await page.getAttribute('header .brand img', 'src'), 'assets/fido-mark.png');
+  await page.close();
+});
+
+test('every image and variant is independently served; manifest variants exist', async () => {
+  const { page } = await open({ width: 1280, height: 800 });
+  const urls = await page.$$eval('img', imgs => [...new Set(imgs.flatMap(i => [i.getAttribute('src'), ...(i.getAttribute('srcset') ?? '').split(',').map(s => s.trim().split(' ')[0])]).filter(Boolean))]);
+  const manifest = JSON.parse(readFileSync(new URL('../assets/fido/manifest.json', import.meta.url), 'utf8'));
+  for (const a of [...manifest.images.filter(i => i.web), ...manifest.screens]) for (const v of a.web) urls.push(v.path.replace(/^landing\//, ''));
+  for (const u of new Set(urls)) {
+    const r = await page.request.get(new URL(u, BASE + '/').href);
+    assert.equal(r.status(), 200, u);
+    assert.match(r.headers()['content-type'], /^image\//, u);
+  }
+  await page.close();
+});
+
+test('images: alt text everywhere, photos labeled illustrative, screenshots labeled synthetic', async () => {
+  const { page } = await open({ width: 1280, height: 800 });
+  const rows = await page.$$eval('img', imgs => imgs.map(i => {
+    const box = i.closest('figure, .photo, .band');
+    return { src: i.getAttribute('src'), alt: i.getAttribute('alt'), label: box ? (box.querySelector('figcaption, .ph-tag')?.textContent ?? '') : null };
+  }));
+  for (const r of rows) {
+    assert.notEqual(r.alt, null, `missing alt: ${r.src}`);
+    if (r.src.includes('/fido/')) assert.ok(r.alt.length > 20, `content image needs a description: ${r.src}`);
+    if (r.src.includes('/fido/images/')) assert.match(r.label ?? '', /illustrative photo/i, r.src);
+    if (r.src.includes('/fido/screens/')) assert.match(r.label ?? '', /synthetic data/i, r.src);
+  }
+  await page.close();
+});
+
+test('every link resolves: in-page anchors exist, site links return 200', async () => {
+  const { page } = await open({ width: 1280, height: 800 });
+  const hrefs = await page.$$eval('a[href]', as => [...new Set(as.map(a => a.getAttribute('href')))]);
+  for (const h of hrefs) {
+    if (h.startsWith('#')) assert.ok(await page.$(h), `missing anchor ${h}`);
+    else {
+      assert.ok(!/^https?:/.test(h), `unexpected external link ${h}`);
+      assert.equal((await page.request.get(new URL(h, BASE + '/').href)).status(), 200, h);
+    }
+  }
+  await page.close();
+});
+
+test('no unsupported marketing claims; unreleased capabilities carry a status', async () => {
+  const { page } = await open({ width: 1280, height: 800 });
+  const text = await page.evaluate(() => document.body.innerText);
+  for (const re of [/\bSOC ?2\b/i, /\bISO ?\d{4,5}\b/i, /HIPAA/i, /trusted by/i, /award/i, /guarantee/i, /\bGDPR[- ]compliant/i, /\bgenerally available\b(?! )/i, /\bbank-grade\b/i])
+    assert.doesNotMatch(text, re);
+  assert.match(await page.textContent('#trust'), /Not available for client funds/);
+  assert.match(await page.textContent('#trust'), /live funds stay disabled until independent certification/);
+  assert.match(await page.textContent('#security'), /not an independent audit/i);
+  const unlabeled = await page.$$eval('.fc, .agent', cards => cards.filter(c => !c.querySelector('.st')).length);
+  assert.equal(unlabeled, 0, 'every capability and agent card shows its status');
   await page.close();
 });

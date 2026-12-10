@@ -5,10 +5,11 @@
 <link rel="icon" href="assets/fido-mark.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Text&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="assets/fido/images/fido-hero-team-1024.webp" imagesrcset="assets/fido/images/fido-hero-team-640.webp 640w, assets/fido/images/fido-hero-team-1024.webp 1024w, assets/fido/images/fido-hero-team-1600.webp 1600w" imagesizes="(max-width:900px) 92vw, 560px">
 <style>
 :root{--navy:#13233F;--navy2:#1A2D5C;--indigo:#3447AA;--indigo2:#6B7FD7;--amber:#E9AD49;--paper:#F8F6F1;--ink:#13233F;--muted:#4a5670;--line:#d9d5c8;--serif:'DM Serif Text',Georgia,serif;--sans:Inter,system-ui,sans-serif;--ease:cubic-bezier(.2,.7,.2,1)}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:76px}
-body{margin:0;font:16px/1.6 var(--sans);color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
+body{margin:0;font:16px/1.6 var(--sans);color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased;overflow-x:hidden}
 a{color:inherit}:focus-visible{outline:3px solid var(--amber);outline-offset:3px;border-radius:4px}
 img{max-width:100%;display:block}
 .skip{position:absolute;left:12px;top:-60px;background:var(--amber);color:var(--navy);padding:10px 14px;border-radius:8px;z-index:50;font-weight:600}.skip:focus{top:12px}
@@ -16,21 +17,24 @@ img{max-width:100%;display:block}
 /* header */
 header{position:sticky;top:0;z-index:20;background:var(--navy);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);color:#fff;border-bottom:1px solid transparent;transition:border-color .3s,box-shadow .3s}
 header.scrolled{background:rgba(19,35,63,.93);border-bottom-color:#ffffff1f;box-shadow:0 10px 30px #0b152a55}
-nav{display:flex;align-items:center;justify-content:space-between;height:64px}
+nav{display:flex;align-items:center;justify-content:space-between;height:64px;gap:20px}
 .brand{display:flex;align-items:center;gap:10px;font:600 20px var(--sans);text-decoration:none}.brand img{width:30px;height:30px}
-nav ul{display:flex;gap:22px;list-style:none;margin:0;padding:0}
-nav ul a{text-decoration:none;font-size:14px;opacity:.8;position:relative;padding:4px 0}nav ul a:hover,nav ul a[aria-current=true]{opacity:1}
+nav ul{display:flex;gap:20px;list-style:none;margin:0;padding:0;align-items:center}
+nav ul a{text-decoration:none;font-size:14px;opacity:.8;position:relative;padding:4px 0;white-space:nowrap}nav ul a:hover,nav ul a[aria-current=true]{opacity:1}
 nav ul a::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;background:var(--amber);transform:scaleX(0);transform-origin:left;transition:transform .3s var(--ease)}
 nav ul a:hover::after,nav ul a[aria-current=true]::after{transform:scaleX(1)}
+nav ul li.sep{width:1px;height:22px;background:#ffffff33}
+nav ul a.mini{opacity:1;background:var(--amber);color:var(--navy);font-weight:600;padding:7px 14px;border-radius:9px}nav ul a.mini::after{display:none}
 #menu{display:none;background:none;border:1px solid #fff6;color:#fff;border-radius:8px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer}
 .btn{display:inline-flex;align-items:center;gap:8px;background:var(--amber);color:var(--navy);font-weight:600;padding:12px 22px;border-radius:10px;text-decoration:none;border:0;cursor:pointer;font-size:16px;box-shadow:0 8px 24px #e9ad4940;transition:transform .2s var(--ease),box-shadow .2s,filter .2s}
 .btn:hover{transform:translateY(-2px);box-shadow:0 12px 30px #e9ad4966}.btn[disabled]{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
 .btn.ghost{background:transparent;color:#fff;border:1px solid #ffffff4d;box-shadow:none}.btn.ghost:hover{border-color:#fff}
+.btn svg{width:18px;height:18px;transition:transform .25s var(--ease)}.btn:hover svg{transform:translateX(3px)}
 /* hero */
 .hero{position:relative;overflow:hidden;background:var(--navy);color:#fff;padding:84px 0 150px;isolation:isolate}
 .hero::before{content:"";position:absolute;inset:-20%;z-index:-1;background:radial-gradient(40% 50% at 78% 30%,#3447aa88,transparent 70%),radial-gradient(30% 40% at 12% 85%,#e9ad4926,transparent 70%),radial-gradient(50% 60% at 50% 120%,#1a2d5c,transparent)}
 .hero .grain{position:absolute;inset:0;z-index:-1;opacity:.25;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:44px 44px;mask-image:radial-gradient(70% 70% at 60% 40%,#000,transparent)}
-.hero .wrap{display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:center}
+.hero .wrap{display:grid;grid-template-columns:1fr 1.05fr;gap:56px;align-items:center}
 .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;letter-spacing:.02em;color:#dfe5f3;border:1px solid #ffffff2e;background:#ffffff0d;padding:6px 12px;border-radius:99px}
 .eyebrow i{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 0 #e9ad4999;animation:pulse 2.4s infinite}
 h1,h2,h3{font-family:var(--serif);font-weight:400;line-height:1.1;margin:0}
@@ -38,17 +42,21 @@ h1{font-size:clamp(42px,6vw,72px);margin-top:18px}h2{font-size:clamp(30px,4vw,46
 h1 .w{display:inline-block;opacity:0;transform:translateY(.4em);animation:rise .8s var(--ease) forwards;animation-delay:calc(var(--i)*90ms + .1s)}
 h1 em{font-style:normal;color:var(--amber)}
 .hero p{color:#c9d2e6;max-width:46ch;font-size:18px;margin:20px 0 30px}
+.hero .fine{font-size:13px;color:#9fb0d4;margin:18px 0 0}
 .cta{display:flex;gap:12px;flex-wrap:wrap}
 .stage{position:relative}
-.stage .scene{width:100%;height:auto;border-radius:28px;box-shadow:0 40px 80px #050c1c99,0 0 0 1px #ffffff14;animation:rise 1s var(--ease) .2s both}
+.stage .photo{position:relative;border-radius:28px;overflow:hidden;aspect-ratio:5/4;box-shadow:0 40px 80px #050c1c99,0 0 0 1px #ffffff14;animation:rise 1s var(--ease) .2s both}
+.stage .photo img{width:100%;height:100%;object-fit:cover;object-position:62% 30%;animation:settle 2.4s var(--ease) both}
+.stage .photo::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,#13233f99)}
+.ph-tag{position:absolute;z-index:2;left:14px;top:14px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--navy);background:#f8f6f1e6;padding:4px 9px;border-radius:99px}
 .glass{background:rgba(255,255,255,.9);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--ink);border:1px solid #ffffffb3;border-radius:16px;box-shadow:0 24px 50px #05102866}
-.stage .card{position:absolute;right:-20px;bottom:-112px;width:min(300px,78%);padding:16px 18px;animation:rise .9s var(--ease) .7s both}
+.stage .card{position:absolute;right:-20px;bottom:-112px;width:min(300px,78%);padding:16px 18px;animation:rise .9s var(--ease) .7s both;z-index:3}
 .card dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px;line-height:1.45}.card dt{font-weight:600;color:var(--indigo)}.card dd{margin:0}
 .card small{display:block;margin-top:12px;color:var(--muted);font-size:13px}
-.chip{position:absolute;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;padding:8px 12px;border-radius:99px;white-space:nowrap}
+.chip{position:absolute;z-index:3;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;padding:8px 12px;border-radius:99px;white-space:nowrap}
 .chip b{width:8px;height:8px;border-radius:50%;flex:none}
 .chip.c1{top:22px;right:-18px;animation:rise .8s var(--ease) 1s both,float 6s ease-in-out 2s infinite}
-.chip.c2{top:46%;left:-34px;animation:rise .8s var(--ease) 1.2s both,float 7s ease-in-out 2.4s infinite}
+.chip.c2{top:52%;left:-34px;animation:rise .8s var(--ease) 1.2s both,float 7s ease-in-out 2.4s infinite}
 .tag{display:inline-block;font-size:12px;border:1px solid var(--line);padding:2px 8px;border-radius:99px;color:var(--muted);background:#fff}
 /* sections */
 section{padding:96px 0;position:relative}.alt{background:#fff}
@@ -56,6 +64,7 @@ section{padding:96px 0;position:relative}.alt{background:#fff}
 .kicker::before{content:"";width:22px;height:2px;background:var(--amber)}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:start}.row.flip>*:first-child{order:2}
 .row p,.lead{color:var(--muted);max-width:60ch}
+.head{max-width:720px}
 /* cascading panels */
 .cascade{position:relative;padding-left:4px}
 .cascade::before{content:"";position:absolute;left:23px;top:24px;bottom:24px;width:2px;background:linear-gradient(var(--indigo),var(--amber));transform-origin:top;transform:scaleY(var(--grow,0));transition:transform 1.2s var(--ease) .2s}
@@ -63,27 +72,87 @@ section{padding:96px 0;position:relative}.alt{background:#fff}
 .panel{position:relative;display:grid;grid-template-columns:40px 1fr;gap:16px;align-items:start;background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px 16px 14px;margin:0 0 16px;box-shadow:0 1px 0 #0000000a;transition:transform .25s var(--ease),box-shadow .25s,border-color .25s}
 .alt .panel{background:var(--paper)}
 .panel:hover{transform:translateY(-3px);box-shadow:0 14px 30px #13233f1a;border-color:#c5cbe3}
-.panel .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#eef1fa;color:var(--indigo)}
-.panel .ic svg{width:22px;height:22px}
+.ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#eef1fa;color:var(--indigo);flex:none;transition:transform .35s var(--ease),background .25s,color .25s}
+.ic svg{width:22px;height:22px}
 .panel h3{font-size:21px;margin:2px 0 4px}.panel p{margin:0;color:var(--muted)}
 .step.s2{margin-left:36px}.step.s3{margin-left:72px}
 /* reveal */
 .rv{opacity:0;transform:translateY(22px);transition:opacity .7s var(--ease),transform .7s var(--ease);transition-delay:calc(var(--i,0)*110ms)}
 .rv.in{opacity:1;transform:none}
 .no-js .rv{opacity:1;transform:none}
-/* practice areas */
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:32px}
-.area{position:relative;border:1px solid var(--line);border-radius:14px;padding:18px;background:#fff;overflow:hidden;transition:transform .25s var(--ease),box-shadow .25s}
-.area:hover{transform:translateY(-4px);box-shadow:0 16px 34px #13233f1a}
-.area svg{width:26px;height:26px;color:var(--indigo);margin-bottom:10px}
-.area b{display:block;margin-bottom:6px;font-weight:600}
-.st{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;display:inline-block}
-.st.pilot{background:#fff4de;color:#8a5a0f;border:1px solid var(--amber)}.st.ill{background:#eef1fa;color:var(--indigo);border:1px solid #c5cbe3}.st.road{background:#f1efe9;color:var(--muted);border:1px solid var(--line)}
-.area.pilot{border-color:var(--amber);background:linear-gradient(180deg,#fffaf0,#fff)}
+/* status badges */
+.st{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;display:inline-block;white-space:nowrap}
+.st.demo{background:#e8f4ee;color:#1d6b45;border:1px solid #9fd0b6}
+.st.pilot{background:#fff4de;color:#8a5a0f;border:1px solid var(--amber)}.st.ill{background:#eef1fa;color:var(--indigo);border:1px solid #c5cbe3}
+.st.road{background:#f1efe9;color:var(--muted);border:1px solid var(--line)}.st.dev{background:#f3ecfb;color:#5b3a8c;border:1px solid #cdb8ea}
+.legend{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:18px;font-size:13px;color:var(--muted);align-items:center}
+/* platform: cascading staircase cards */
+.stair{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:40px;padding-bottom:84px}
+.fc{position:relative;display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;text-decoration:none;box-shadow:0 1px 0 #0000000a;transition:transform .3s var(--ease),box-shadow .3s,border-color .3s}
+.fc:nth-child(4n+2){top:28px}.fc:nth-child(4n+3){top:56px}.fc:nth-child(4n+4){top:84px}
+.fc::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(135deg,var(--indigo),var(--amber));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:0;transition:opacity .3s}
+.fc:hover,.fc:focus-visible{transform:translateY(-6px);box-shadow:0 22px 40px #13233f1f}.fc:hover::before,.fc:focus-visible::before{opacity:1}
+.fc:hover .ic,.fc:focus-visible .ic{transform:rotate(-8deg) scale(1.08);background:var(--indigo);color:#fff}
+.fc h3{font-size:21px}.fc p{margin:0;color:var(--muted);font-size:15px;flex:1}
+.fc .st{align-self:flex-start}.fc .more{font-size:14px;font-weight:600;color:var(--indigo);display:flex;align-items:center;gap:6px}
+.fc .more svg{width:16px;height:16px;transition:transform .25s var(--ease)}.fc:hover .more svg{transform:translateX(4px)}
+/* alternating feature rows */
+.feat{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center;padding:56px 0;border-top:1px solid var(--line)}
+.feat:first-of-type{border-top:0}
+.feat:nth-of-type(even) .media{order:2}
+.feat h3{font-size:clamp(26px,3vw,34px);margin:6px 0 12px}.feat p{color:var(--muted);margin:0 0 14px;max-width:56ch}
+.ph{position:relative;margin:0;border-radius:22px;overflow:hidden;box-shadow:0 30px 60px #13233f24;background:#e9e6de}
+.ph img{width:100%;height:auto;transform:scale(1.06);transition:transform 1.4s var(--ease)}
+.in .ph img,.ph.in img,.no-js .ph img{transform:none}
+.ph.shot{border:1px solid var(--line);background:#fff}
+.ph figcaption{position:absolute;right:12px;top:12px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--navy);background:#f8f6f1eb;padding:4px 9px;border-radius:99px}
+.ticks{list-style:none;padding:0;margin:0 0 16px;display:grid;gap:8px}
+.ticks li{display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px}
+.ticks li::before{content:"";flex:none;width:18px;height:18px;margin-top:3px;border-radius:50%;background:#eef1fa url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233447AA' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12l4 4 8-8'/%3E%3C/svg%3E") center/12px no-repeat}
+.feat .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+/* lifecycle */
+.lc{list-style:none;padding:0;margin:40px 0 0;display:grid;grid-template-columns:repeat(5,1fr);gap:14px;counter-reset:lc}
+.lc li{position:relative;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 16px 14px;counter-increment:lc;transition:border-color .4s,box-shadow .4s,transform .4s var(--ease)}
+.lc li::before{content:counter(lc,decimal-leading-zero);font:600 12px var(--sans);color:var(--indigo);letter-spacing:.06em}
+.lc li b{display:block;font-family:var(--serif);font-weight:400;font-size:20px;line-height:1.2;margin:4px 0 8px}
+.lc li small{display:block;color:var(--muted);font-size:13px;margin-bottom:8px}
+.lc li.on{border-color:var(--amber);box-shadow:0 14px 30px #e9ad4933;transform:translateY(-4px)}
+.lc .who{margin:2px 4px 0 0}
+.mark{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:600;padding:3px 8px;border-radius:99px;margin:2px 4px 0 0}
+.mark.ag{background:#fff4de;color:#8a5a0f;border:1px solid var(--amber)}.mark.hu{background:#eef1fa;color:var(--indigo);border:1px solid #c5cbe3}
+.mark svg{width:13px;height:13px}
+/* agents */
+.agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-top:32px}
+.agent{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;transition:transform .25s var(--ease),box-shadow .25s}
+.agent:hover{transform:translateY(-3px);box-shadow:0 14px 30px #13233f14}
+.agent .ah{display:flex;gap:10px;align-items:center}
+.agent b{font-weight:600}.agent p{margin:0;color:var(--muted);font-size:14px}
+.agent .ic{width:34px;height:34px;border-radius:10px}.agent .ic svg{width:18px;height:18px}
+.agent .af{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+/* AI flow */
+.flow{display:flex;align-items:center;gap:0;margin:26px 0 4px;flex-wrap:wrap}
+.flow span{font-size:13px;font-weight:600;padding:7px 12px;border-radius:99px;background:#eef1fa;color:var(--indigo);border:1px solid #c5cbe3}
+.flow span.p{background:#fff4de;color:#8a5a0f;border-color:var(--amber)}
+.flow i{width:34px;height:2px;background:repeating-linear-gradient(90deg,var(--indigo) 0 6px,transparent 6px 10px);background-size:20px 2px;animation:dash 1.2s linear infinite}
+/* trust */
+.recon{position:absolute;right:-18px;bottom:-30px;width:min(320px,82%);padding:16px 18px;z-index:2}
+.recon h4{margin:0 0 10px;font:600 12px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--indigo)}
+.recon ol{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px}
+.recon li{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;background:#fff;border:1px solid var(--line);border-radius:10px}
+.recon li span{color:var(--muted);font-size:12px}
+.recon small{display:block;margin-top:10px;font-size:12px;color:var(--muted)}
+.callout{border-left:3px solid var(--amber);background:#fff7e6;padding:12px 14px;border-radius:0 10px 10px 0;font-size:14px;color:var(--ink);margin:16px 0 0;max-width:60ch}
+/* personas */
+.personas{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.pc{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;transition:transform .25s var(--ease),box-shadow .25s}
+.pc:hover{transform:translateY(-3px);box-shadow:0 14px 30px #13233f14}
+.pc b{display:block;margin:10px 0 4px}.pc p{margin:0;color:var(--muted);font-size:14px}
+.sol{display:grid;grid-template-columns:.8fr 1.6fr;gap:36px;align-items:start;margin-top:36px}
+.sol .ph{position:sticky;top:96px}
 /* configurator */
 label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}
 select{width:100%;padding:11px 12px;border:1px solid #9aa3b8;border-radius:10px;font:inherit;background:#fff;color:var(--ink)}
-.cfg{display:grid;grid-template-columns:1fr 1.35fr;gap:36px;margin-top:32px}.ctl{display:grid;gap:16px;align-content:start}
+.cfg{display:grid;grid-template-columns:1fr 1.35fr;gap:36px;margin-top:48px}.ctl{display:grid;gap:16px;align-content:start}
 .persona{display:flex;gap:14px;align-items:center;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fff}
 .persona svg{width:64px;height:64px;flex:none;border-radius:50%;background:#eef1fa}
 .persona small{display:block;color:var(--muted)}
@@ -92,22 +161,27 @@ select{width:100%;padding:11px 12px;border:1px solid #9aa3b8;border-radius:10px;
 .out h3{color:var(--amber);font-size:13px;letter-spacing:.06em;text-transform:uppercase;margin:16px 0 4px;font-family:var(--sans);font-weight:600}.out h3:first-child{margin-top:0}.out p{margin:0;color:#dfe5f3}
 .out>*{position:relative;z-index:1}
 .out.swap>*{animation:rise .5s var(--ease) both;animation-delay:calc(var(--i,0)*45ms)}
-/* AI flow */
-.flow{display:flex;align-items:center;gap:0;margin:26px 0 4px;flex-wrap:wrap}
-.flow span{font-size:13px;font-weight:600;padding:7px 12px;border-radius:99px;background:#eef1fa;color:var(--indigo);border:1px solid #c5cbe3}
-.flow span.p{background:#fff4de;color:#8a5a0f;border-color:var(--amber)}
-.flow i{width:34px;height:2px;background:repeating-linear-gradient(90deg,var(--indigo) 0 6px,transparent 6px 10px);background-size:20px 2px;animation:dash 1.2s linear infinite}
+/* practice areas */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:32px}
+.area{position:relative;border:1px solid var(--line);border-radius:14px;padding:18px;background:#fff;overflow:hidden;transition:transform .25s var(--ease),box-shadow .25s}
+.area:hover{transform:translateY(-4px);box-shadow:0 16px 34px #13233f1a}
+.area svg{width:26px;height:26px;color:var(--indigo);margin-bottom:10px}
+.area b{display:block;margin-bottom:6px;font-weight:600}
+.area.pilot{border-color:var(--amber);background:linear-gradient(180deg,#fffaf0,#fff)}
 /* carousel */
 .car{margin-top:32px;border:1px solid var(--line);border-radius:22px;background:#fff;padding:22px;box-shadow:0 20px 50px #13233f12;outline:none}
 .car:focus-visible{outline:3px solid var(--amber);outline-offset:4px}
 .vp{overflow:hidden;border-radius:16px;touch-action:pan-y}
 .track{display:flex;transition:transform .7s var(--ease);will-change:transform}
-.slide{flex:0 0 100%;display:grid;grid-template-columns:1.1fr 1fr;gap:32px;align-items:center;padding:6px}
-.slide img{width:100%;height:auto;border-radius:16px;transform:scale(.96);opacity:.4;transition:transform .8s var(--ease),opacity .8s}
+.slide{flex:0 0 100%;display:grid;grid-template-columns:1.35fr 1fr;gap:32px;align-items:center;padding:6px}
+.slide figure{margin:0;position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);box-shadow:0 18px 40px #13233f1f;transform:scale(.96);opacity:.4;transition:transform .8s var(--ease),opacity .8s}
+.slide figure img{width:100%;height:auto}
+.slide figcaption{position:absolute;right:10px;top:10px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;background:var(--amber);color:var(--navy);padding:3px 8px;border-radius:99px}
 .slide .txt{opacity:0;transform:translateX(18px);transition:opacity .6s var(--ease) .15s,transform .6s var(--ease) .15s}
-.slide.on img{transform:none;opacity:1}.slide.on .txt{opacity:1;transform:none}
+.slide:not(.on) figure{box-shadow:none}.slide.on figure{transform:none;opacity:1}.slide.on .txt{opacity:1;transform:none}
 .slide .n{font:600 13px var(--sans);color:var(--indigo);letter-spacing:.06em;text-transform:uppercase}
 .slide h3{font-size:30px;margin:8px 0 10px}.slide p{color:var(--muted);margin:0 0 14px}
+.slide a.full{display:inline-block;margin-top:12px;font-size:14px;color:var(--indigo);font-weight:600}
 .who{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--navy);background:#fff4de;border:1px solid var(--amber);padding:5px 10px;border-radius:99px}
 .car-ctl{display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap}
 .car button,.dots button{border:1px solid var(--indigo);background:#fff;color:var(--indigo);border-radius:10px;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer;transition:background .2s,color .2s}
@@ -118,7 +192,18 @@ select{width:100%;padding:11px 12px;border:1px solid #9aa3b8;border-radius:10px;
 .dots button[aria-current=true]{background:var(--indigo);color:#fff}
 .bar{height:3px;background:#eef1fa;border-radius:3px;margin-top:14px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--indigo),var(--amber))}
 .bar i.run{animation:fill var(--dur,6s) linear forwards}.car.paused .bar i{animation-play-state:paused}
+/* security band */
+.band{position:relative;overflow:hidden;background:var(--navy);color:#fff;isolation:isolate}
+.band>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.3;z-index:-2}
+.band::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,#13233ff2 30%,#13233fb3 70%,#1a2d5c99)}
+.band .kicker{color:var(--amber)}.band .lead{color:#c9d2e6}
+.sec{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-top:34px}
+.sec>div{background:#ffffff12;border:1px solid #ffffff26;border-radius:16px;padding:18px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.sec b{display:block;margin:10px 0 4px}.sec p{margin:0;color:#c9d2e6;font-size:14px}
+.sec .ic{background:#ffffff1a;color:var(--amber)}
+.band .ph-tag{left:auto;right:16px;top:16px}
 /* pilot + faq */
+.faq{display:grid;grid-template-columns:1fr 1fr;gap:0 48px;margin-top:24px}
 details{border-bottom:1px solid var(--line);padding:16px 0}summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:16px}
 summary::-webkit-details-marker{display:none}summary::after{content:"+";color:var(--indigo);font-size:22px;line-height:1;transition:transform .3s var(--ease)}
 details[open] summary::after{transform:rotate(45deg)}
@@ -126,48 +211,51 @@ details p{color:var(--muted);margin:10px 0 0}details[open] p{animation:rise .4s 
 form{display:grid;gap:10px;max-width:420px;margin-top:18px}input{padding:11px;border:1px solid #9aa3b8;border-radius:10px;font:inherit}
 .note{background:#fff7e6;border:1px solid var(--amber);border-radius:10px;padding:10px 12px;font-size:14px}
 .pilot-art{margin-top:26px;border-radius:18px;border:1px solid var(--line)}
-footer{background:var(--navy);color:#c9d2e6;padding:40px 0;font-size:14px}footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:center}
+/* footer */
+footer{background:var(--navy);color:#c9d2e6;padding:56px 0 32px;font-size:14px}
+footer .cols{display:grid;grid-template-columns:1.4fr repeat(3,1fr);gap:28px}
+footer h2{font:600 13px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:#fff;margin:0 0 12px}
+footer ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}footer a{text-decoration:none;opacity:.85}footer a:hover{opacity:1;text-decoration:underline}
 footer .brand img{width:24px;height:24px}
+footer .legal{border-top:1px solid #ffffff1f;margin-top:36px;padding-top:20px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:13px;color:#9fb0d4}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes settle{from{transform:scale(1.08)}to{transform:none}}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
 @keyframes pulse{0%{box-shadow:0 0 0 0 #e9ad4999}70%{box-shadow:0 0 0 10px #e9ad4900}100%{box-shadow:0 0 0 0 #e9ad4900}}
 @keyframes dash{to{background-position:20px 0}}
 @keyframes fill{to{width:100%}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}h1 .w,.rv,.slide img,.slide .txt{opacity:1!important;transform:none!important}.cascade{--grow:1}}
-@media(max-width:900px){.hero .wrap,.row,.cfg{grid-template-columns:1fr}.row.flip>*:first-child{order:0}.stage{margin:0 12px 110px}.stage .card{right:-8px}.chip.c1{right:-8px}.chip.c2{left:-8px}
-.slide{grid-template-columns:1fr;gap:16px}.slide h3{font-size:26px}}
-@media(max-width:600px){.stage{margin:0 0 8px}.stage .card{position:relative;right:auto;bottom:auto;width:auto;margin:-44px 10px 0}.chip.c2{display:none}.chip.c1{top:-14px;right:8px}.flow{flex-direction:column;align-items:flex-start}.flow i{width:2px;height:14px;margin-left:22px;background:repeating-linear-gradient(var(--indigo) 0 4px,transparent 4px 7px);animation:none}.hero{padding-bottom:64px}}
-@media(max-width:820px){#menu{display:block}nav ul{display:none;position:absolute;top:64px;left:0;right:0;background:var(--navy);flex-direction:column;padding:16px 24px 22px;gap:14px;box-shadow:0 20px 30px #0008}nav ul.open{display:flex;animation:rise .3s var(--ease)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}h1 .w,.rv,.slide figure,.slide .txt{opacity:1!important;transform:none!important}.ph img{transform:none!important}.cascade{--grow:1}}
+@media(max-width:1060px){nav ul{gap:14px}nav ul li.opt{display:none}}
+@media(max-width:900px){.hero .wrap,.row,.cfg,.feat,.sol{grid-template-columns:1fr}.row.flip>*:first-child{order:0}.feat:nth-of-type(even) .media{order:0}.feat{gap:28px;padding:40px 0}
+.stage{margin:0 12px 110px}.stage .card{right:-8px}.chip.c1{right:-8px}.chip.c2{left:-8px}
+.slide{grid-template-columns:1fr;gap:16px}.slide h3{font-size:26px}
+.stair{grid-template-columns:repeat(2,1fr);padding-bottom:28px}.fc:nth-child(n){top:0}.fc:nth-child(even){top:28px}
+.lc{grid-template-columns:repeat(2,1fr)}.sol .ph{position:relative;top:0;max-width:420px}.faq{grid-template-columns:1fr}
+footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
+@media(max-width:600px){.stage .ph-tag{top:30px}.stage{margin:0 0 8px}.stage .card{position:relative;right:auto;bottom:auto;width:auto;margin:-44px 10px 0}.chip.c2{display:none}.chip.c1{top:-14px;right:8px}
+.flow{flex-direction:column;align-items:flex-start}.flow i{width:2px;height:14px;margin-left:22px;background:repeating-linear-gradient(var(--indigo) 0 4px,transparent 4px 7px);animation:none}.hero{padding-bottom:64px}
+.stair,.lc{grid-template-columns:1fr}.fc:nth-child(n){top:0}.recon{position:relative;right:auto;bottom:auto;width:auto;margin:-30px 10px 0}footer .cols{grid-template-columns:1fr}}
+@media(max-width:820px){#menu{display:block}nav ul{display:none;position:absolute;top:64px;left:0;right:0;background:var(--navy);flex-direction:column;align-items:flex-start;padding:16px 24px 22px;gap:14px;box-shadow:0 20px 30px #0008}nav ul.open{display:flex;animation:rise .3s var(--ease)}nav ul li.opt{display:list-item}nav ul li.sep{width:100%;height:1px}
 .step.s2,.step.s3{margin-left:0}section{padding:64px 0}.hero{padding:56px 0 96px}.dots{margin-left:0}}
 </style></head><body class="no-js">
 <a class="skip" href="#top">Skip to content</a>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<symbol id="i-owner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5"/></symbol>
-<symbol id="i-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h12M13 6l6 6-6 6"/></symbol>
-<symbol id="i-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
-<symbol id="i-evidence" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
-<symbol id="i-estate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><circle cx="12" cy="14" r="3"/></symbol>
-<symbol id="i-imm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
-<symbol id="i-lit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M7 21h10M4 7h16M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z"/></symbol>
-<symbol id="i-family" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-6h6v6"/></symbol>
-<symbol id="i-crim" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
-<symbol id="i-pi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M12 11v6M9 14h6"/></symbol>
-<symbol id="i-corp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3"/></symbol>
-<symbol id="i-re" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></symbol>
-</defs></svg>
+<!--icons:start--><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-owner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5"/></symbol><symbol id="i-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h12M13 6l6 6-6 6"/></symbol><symbol id="i-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-evidence" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol><symbol id="i-intake" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 13l2-8h10l2 8v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/></symbol><symbol id="i-conflicts" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L20 20M7.5 10h5"/></symbol><symbol id="i-matters" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 14h6"/></symbol><symbol id="i-documents" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h8l3 3v11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M5 7v12a2 2 0 0 0 2 2h9M11 9h5M11 13h5"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 15h3"/></symbol><symbol id="i-agents" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5"/><circle cx="12" cy="3.5" r="1"/></symbol><symbol id="i-trust" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></symbol><symbol id="i-invoices" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol><symbol id="i-payments" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></symbol><symbol id="i-portal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="9.5" r="2"/><path d="M8.5 14c.7-1.4 2-2 3.5-2s2.8.6 3.5 2"/></symbol><symbol id="i-security" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol><symbol id="i-analytics" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol><symbol id="i-integrations" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></symbol><symbol id="i-audit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-person" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3.5"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/><path d="M15.5 13.5l2 2 3.5-3.5"/></symbol><symbol id="i-estate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><circle cx="12" cy="14" r="3"/></symbol><symbol id="i-imm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol><symbol id="i-lit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M7 21h10M4 7h16M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z"/></symbol><symbol id="i-family" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-6h6v6"/></symbol><symbol id="i-crim" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol><symbol id="i-pi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M12 11v6M9 14h6"/></symbol><symbol id="i-corp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3"/></symbol><symbol id="i-re" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></symbol></defs></svg><!--icons:end-->
 <header id="hdr"><div class="wrap"><nav aria-label="Main">
-<a class="brand" href="#top"><img src="assets/fido-mark.png" alt="">Fido</a>
+<a class="brand" href="#top"><img src="assets/fido-mark.png" alt="" width="30" height="30">Fido</a>
 <button id="menu" aria-expanded="false" aria-controls="links">Menu</button>
-<ul id="links"><li><a href="#product">Product</a></li><li><a href="#areas">Practice Areas</a></li><li><a href="#config">Configuration</a></li><li><a href="#ai">AI &amp; Agents</a></li><li><a href="#walkthrough">Walkthrough</a></li><li><a href="#pilot">Pilot Scope</a></li><li><a href="#faq">FAQ</a></li></ul>
+<ul id="links"><li><a href="#platform">Platform</a></li><li><a href="#solutions">Solutions</a></li><li><a href="#ai">AI workforce</a></li><li><a href="#trust">Trust accounting</a></li><li class="opt"><a href="#walkthrough">Demo</a></li><li><a href="#resources">Resources</a></li>
+<li class="sep" aria-hidden="true"></li><li><a href="/app/sign-in">Demo sign-in</a></li><li><a class="mini" href="#pilot">Request a demo</a></li></ul>
 </nav></div></header>
 <main id="top">
 <div class="hero"><div class="grain" aria-hidden="true"></div><div class="wrap"><div>
 <span class="eyebrow"><i aria-hidden="true"></i>Practice management for small U.S. law firms</span>
 <h1 id="headline">Every matter has a <em>next step.</em></h1>
 <p>Fido is practice management for small firms that shows who owns each matter, what happens next, what is blocking it, and the evidence behind every decision.</p>
-<div class="cta"><a class="btn" href="#pilot">See pilot scope</a><a class="btn ghost" href="#walkthrough">Walk through a matter</a></div></div>
+<div class="cta"><a class="btn" href="#pilot">Request a demo<svg aria-hidden="true"><use href="#i-next"/></svg></a><a class="btn ghost" href="#platform">Explore the platform</a></div>
+<p class="fine">Pilot stage. Demo data is synthetic.</p></div>
 <div class="stage">
-<img class="scene" src="assets/hero-desk.svg" alt="Illustration of a lawyer at a small-firm desk reviewing a matter on a laptop. Fictional." width="520" height="420">
+<div class="photo"><span class="ph-tag">Illustrative photo</span>
+<img src="assets/fido/images/fido-hero-team-1024.webp" srcset="assets/fido/images/fido-hero-team-640.webp 640w, assets/fido/images/fido-hero-team-1024.webp 1024w, assets/fido/images/fido-hero-team-1600.webp 1600w" sizes="(max-width:900px) 92vw, 560px" width="1672" height="941" fetchpriority="high" alt="Six attorneys of different ages and backgrounds standing together outside a stone office building. Illustrative photo."></div>
 <span class="chip glass c1"><b style="background:var(--amber)"></b>Candidate deadline · awaiting lawyer</span>
 <span class="chip glass c2"><b style="background:var(--indigo)"></b>Approval bound to revision 2</span>
 <div class="card glass" role="group" aria-label="Sample matter"><span class="tag">Sample matter · fictional estate plan</span>
@@ -180,6 +268,128 @@ footer .brand img{width:24px;height:24px}
 <div class="panel step s2 rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-next"/></svg></span><div><h3>What happens next?</h3><p>A named next action with a due date.</p></div></div>
 <div class="panel step s3 rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-block"/></svg></span><div><h3>What is blocking it?</h3><p>The reason, and who can clear it.</p></div></div>
 <div class="panel step s2 rv" style="--i:3"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><div><h3>What evidence supports it?</h3><p>Source and revision attached to each decision.</p></div></div></div></div></div></section>
+
+<section id="platform" class="alt"><div class="wrap"><div class="head rv"><div class="kicker">Platform</div><h2>One workspace, from first call to closed file</h2>
+<p class="lead">People, clients, matters, money and a governed AI workforce in one place. Each capability carries its real status.</p>
+<div class="legend"><span class="st demo">In demo build</span>runs in the demo with synthetic data <span class="st pilot">Pilot scope</span>planned for the pilot <span class="st dev">In development</span>built, not certified <span class="st road">Planned</span>separate release gate</div></div>
+<div class="stair">
+<a class="fc rv" style="--i:0" href="#f-intake"><span class="ic"><svg aria-hidden="true"><use href="#i-intake"/></svg></span><h3>Intelligent intake</h3><p>Inquiries arrive with an agent summary and party names for staff to confirm.</p><span class="st pilot">Pilot scope</span><span class="more">Intake and conflicts<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
+<a class="fc rv" style="--i:1" href="#f-matters"><span class="ic"><svg aria-hidden="true"><use href="#i-matters"/></svg></span><h3>Matter management</h3><p>Owner, next step, blockers and evidence on every open matter.</p><span class="st demo">In demo build</span><span class="more">Matters and deadlines<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
+<a class="fc rv" style="--i:2" href="#ai"><span class="ic"><svg aria-hidden="true"><use href="#i-agents"/></svg></span><h3>Agentic intelligence</h3><p>Agents prepare proposals with sources. People approve; commands execute.</p><span class="st pilot">Pilot scope</span><span class="more">AI workforce<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
+<a class="fc rv" style="--i:3" href="#f-workflow"><span class="ic"><svg aria-hidden="true"><use href="#i-documents"/></svg></span><h3>Document management</h3><p>Versioned, encrypted documents. Every download is checked and recorded.</p><span class="st demo">In demo build</span><span class="more">Evidence-bound workflow<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
+<a class="fc rv" style="--i:0" href="#trust"><span class="ic"><svg aria-hidden="true"><use href="#i-trust"/></svg></span><h3>Trust accounting</h3><p>Client trust ledgers and three-way reconciliation, kept apart from operating money.</p><span class="st dev">In development</span><span class="more">Trust accounting<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
+<a class="fc rv" style="--i:1" href="#f-billing"><span class="ic"><svg aria-hidden="true"><use href="#i-invoices"/></svg></span><h3>Billing and payments</h3><p>Flat-fee invoices and payment verification by finance.</p><span class="st pilot">Pilot scope</span><span class="more">Billing<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
+<a class="fc rv" style="--i:2" href="#f-portal"><span class="ic"><svg aria-hidden="true"><use href="#i-portal"/></svg></span><h3>Client experience</h3><p>Clients see their own requests, messages, invoices and shared files.</p><span class="st pilot">Pilot scope</span><span class="more">Client portal<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
+<a class="fc rv" style="--i:3" href="#security"><span class="ic"><svg aria-hidden="true"><use href="#i-security"/></svg></span><h3>Security and governance</h3><p>Firm isolation, ethical walls and an append-only audit trail.</p><span class="st demo">In demo build</span><span class="more">Security<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
+</div>
+
+<div id="features">
+<article class="feat" id="f-intake"><figure class="ph media rv"><img src="assets/scene-intake.svg" width="400" height="260" loading="lazy" alt="Illustration of a new sample inquiry with proposed party names marked as needing a person's check. Fictional."><figcaption>Illustration</figcaption></figure>
+<div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Intake and conflicts</div><span class="st pilot">Pilot scope</span></div><h3>Every inquiry becomes one owned request</h3>
+<p>An agent summarizes the inquiry and pulls out party names. The intake coordinator confirms contact and urgency, and a lawyer records the conflict decision.</p>
+<ul class="ticks"><li>A repeated submission creates one inquiry, not two.</li><li>Possible matches are flagged against current and past parties.</li><li>A new party clears the old decision until a lawyer decides again.</li></ul></div></article>
+
+<article class="feat" id="f-matters"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-candidate-deadline-1024.webp" srcset="assets/fido/screens/screen-candidate-deadline-640.webp 640w, assets/fido/screens/screen-candidate-deadline-1024.webp 1024w, assets/fido/screens/screen-candidate-deadline-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of a sample matter in the Fido demo: owner, next step, a blocker for an unverified candidate deadline, and the source letter it came from."><figcaption>Demo build · synthetic data</figcaption></figure>
+<div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Matters and deadlines</div><span class="st demo">In demo build</span></div><h3>Deadlines stay candidates until a lawyer confirms</h3>
+<p>Each matter shows its owner, next action, blockers and evidence. A date read from a letter shows its source page and timezone, and stays a candidate until the responsible lawyer confirms it.</p>
+<ul class="ticks"><li>One responsible lawyer, a visible team and backup coverage.</li><li>Tasks with a single named next step.</li><li>Workflow stage kept separate from billing state and holds.</li></ul></div></article>
+
+<article class="feat" id="f-workflow"><figure class="ph media rv"><img src="assets/scene-engagement.svg" width="400" height="260" loading="lazy" alt="Illustration of agreement revision 1 marked superseded and revision 2 approved by a second lawyer. Fictional."><figcaption>Illustration</figcaption></figure>
+<div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Evidence-bound workflow</div><span class="st demo">In demo build</span></div><h3>Approvals cannot outlive their evidence</h3>
+<p>An approval names the exact action and document revision it covers. When a signed agreement or signer changes, the old approval is set aside, kept in history, and a different eligible lawyer reviews the new revision.</p>
+<ul class="ticks"><li>Documents are versioned and encrypted at rest.</li><li>Downloads are checked against access and recorded.</li><li>Approval actions open with the intake-to-close slice.</li></ul></div></article>
+
+<article class="feat" id="f-billing"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-finance-verification-1024.webp" srcset="assets/fido/screens/screen-finance-verification-640.webp 640w, assets/fido/screens/screen-finance-verification-1024.webp 1024w, assets/fido/screens/screen-finance-verification-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of the Fido demo finance queue: a reported mock payment waiting for verification, invoices, and read-only trust balances from an external authority."><figcaption>Demo build · synthetic data</figcaption></figure>
+<div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Billing and payments</div><span class="st pilot">Pilot scope</span></div><h3>Paid means verified by finance</h3>
+<p>The pilot covers one flat-fee engagement. Finance matches a payment to account, amount, currency and invoice. A mock result, redirect or screen state never counts as confirmation.</p>
+<ul class="ticks"><li>Payment providers run in labeled mock or live modes.</li><li>Refunds and disputes are tracked separately from workflow stage.</li><li>Hourly and contingency billing have their own release gates.</li></ul></div></article>
+
+<article class="feat" id="f-portal"><figure class="ph media rv"><img src="assets/fido/images/fido-client-consultation-1024.webp" srcset="assets/fido/images/fido-client-consultation-640.webp 640w, assets/fido/images/fido-client-consultation-1024.webp 1024w, assets/fido/images/fido-client-consultation-1448.webp 1448w" sizes="(max-width:900px) 92vw, 540px" width="1448" height="1086" loading="lazy" decoding="async" alt="A lawyer talking with a client across a desk in an office lined with law books. Illustrative photo."><figcaption>Illustrative photo</figcaption></figure>
+<div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Client portal</div><span class="st pilot">Pilot scope</span></div><h3>Clients see only what they are granted</h3>
+<p>Clients will see their own requests, messages, invoices and shared files through an explicit grant that the firm can revoke at any time.</p>
+<ul class="ticks"><li>Client-facing messages are drafted, then checked by staff before sending.</li><li>Two clients never see each other's records.</li><li>Not in the demo build yet.</li></ul></div></article>
+
+<article class="feat" id="f-reporting"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-owner-dashboard-1024.webp" srcset="assets/fido/screens/screen-owner-dashboard-640.webp 640w, assets/fido/screens/screen-owner-dashboard-1024.webp 1024w, assets/fido/screens/screen-owner-dashboard-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of the Fido demo owner dashboard: open matters, a count of restricted matters, stale approvals caught, and blocked matters with owners and next actions."><figcaption>Demo build · synthetic data</figcaption></figure>
+<div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Firm intelligence</div><span class="st demo">In demo build</span></div><h3>See the whole firm without opening walled matters</h3>
+<p>Owners and practice managers see open matters by stage, blocked work, stale approvals and matters missing an owner. Restricted matters appear only as a count.</p>
+<ul class="ticks"><li>Reports respect the same access rules as every screen.</li><li>Practice managers route, staff and escalate.</li><li>Exports and scheduled reports are planned.</li></ul></div></article>
+</div></div></section>
+
+<section id="lifecycle"><div class="wrap"><div class="row" style="align-items:center"><div class="rv"><div class="kicker">Lifecycle</div><h2>Where agents help, and where people decide</h2>
+<p class="lead">One path from inquiry to closure. Agents prepare work with sources; eligible people make each decision, and it is checked again before it takes effect.</p></div><figure class="ph rv" style="--i:1"><img src="assets/fido/images/fido-legal-team-1024.webp" srcset="assets/fido/images/fido-legal-team-640.webp 640w, assets/fido/images/fido-legal-team-1024.webp 1024w, assets/fido/images/fido-legal-team-1600.webp 1600w" sizes="(max-width:900px) 92vw, 540px" width="1672" height="941" loading="lazy" decoding="async" alt="Six legal professionals talking around a conference table with laptops and case files. Illustrative photo."><figcaption>Illustrative photo</figcaption></figure></div>
+<ol class="lc" id="lc" aria-label="Matter lifecycle">
+<li class="rv"><b>Inquiry</b><small>Summary and party names</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span></li>
+<li class="rv" style="--i:1"><b>Intake</b><small>Contact and urgency confirmed</small><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Person decides</span></li>
+<li class="rv" style="--i:2"><b>Conflict screening</b><small>Matches flagged, decision recorded</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Lawyer decides</span></li>
+<li class="rv" style="--i:3"><b>Engagement</b><small>Signed current revision authorized</small><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Lawyer decides</span></li>
+<li class="rv" style="--i:4"><b>Funding</b><small>Where applicable: funds verified</small><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Finance verifies</span></li>
+<li class="rv"><b>Matter opening</b><small>One atomic step, re-checked</small><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Re-checked</span></li>
+<li class="rv" style="--i:1"><b>Legal work</b><small>Tasks, documents, candidate deadlines</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Lawyer confirms</span></li>
+<li class="rv" style="--i:2"><b>Billing</b><small>Invoice and payment</small><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Finance verifies</span></li>
+<li class="rv" style="--i:3"><b>Reconciliation</b><small>Where applicable: trust agrees three ways</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Finance approves</span></li>
+<li class="rv" style="--i:4"><b>Closure</b><small>Closeout assembled, blockers cleared</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Lawyer decides</span></li>
+</ol></div></section>
+
+<section id="ai" class="alt"><div class="wrap"><div class="row flip"><div class="cascade" data-cascade>
+<div class="panel step rv" style="--i:0"><span class="ic"><svg aria-hidden="true"><use href="#i-owner"/></svg></span><div><h3>Intake</h3><p>Summarizes an inquiry, extracts party names, flags possible conflicts for a lawyer.</p></div></div>
+<div class="panel step s2 rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-next"/></svg></span><div><h3>Deadlines</h3><p>Proposes a candidate date with its source and location. A lawyer confirms it.</p></div></div>
+<div class="panel step s3 rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><div><h3>Client follow-up</h3><p>Drafts a message. Staff check content and recipient before it sends.</p></div></div>
+<div class="panel step s2 rv" style="--i:3"><span class="ic"><svg aria-hidden="true"><use href="#i-block"/></svg></span><div><h3>Closeout</h3><p>Gathers payment evidence, delivery and open tasks. Finance verifies, the responsible lawyer decides.</p></div></div></div>
+<div class="rv"><div class="kicker">AI workforce</div><h2>AI prepares. People decide.</h2>
+<div class="flow" aria-label="Agent proposes, a person reviews the source and revision, a command executes"><span class="p">Agent proposes</span><i aria-hidden="true"></i><span>Person reviews source + revision</span><i aria-hidden="true"></i><span>Re-checked, then executed</span></div>
+<p class="lead">Every proposal records its trigger, sources and versions, reviewer, decision and result. Approvals bind to an exact revision and are checked again before anything happens. Owners can pause agents, and the manual workflow stays available.</p><p class="lead">Conflict decisions, engagement, critical deadlines, client messages, financial approvals and closure stay with eligible people.</p></div></div>
+<div class="agents">
+<div class="agent rv"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-intake"/></svg></span><b>Intake agent</b></div><p>Inquiry summary and party extraction for the intake coordinator.</p><div class="af"><span class="st pilot">Pilot · sample proposals in demo</span></div></div>
+<div class="agent rv" style="--i:1"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-calendar"/></svg></span><b>Deadline agent</b></div><p>Candidate dates with source page and timezone. A lawyer confirms.</p><div class="af"><span class="st pilot">Pilot · sample proposals in demo</span></div></div>
+<div class="agent rv" style="--i:2"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-portal"/></svg></span><b>Client communication agent</b></div><p>Drafts follow-ups. Staff check content and recipient before sending.</p><div class="af"><span class="st pilot">Pilot scope</span></div></div>
+<div class="agent rv" style="--i:3"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-matters"/></svg></span><b>Matter agent</b></div><p>Assembles closeout evidence: payment, delivery, open tasks.</p><div class="af"><span class="st pilot">Pilot scope</span></div></div>
+<div class="agent rv"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-conflicts"/></svg></span><b>Conflict agent</b></div><p>Flags possible matches against current and past parties. A lawyer decides.</p><div class="af"><span class="st road">Planned</span></div></div>
+<div class="agent rv" style="--i:1"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><b>Engagement agent</b></div><p>Prepares engagement drafts from versioned templates. A lawyer authorizes.</p><div class="af"><span class="st road">Planned</span></div></div>
+<div class="agent rv" style="--i:2"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-documents"/></svg></span><b>Document agent</b></div><p>Organizes evidence and notices revision changes that affect approvals.</p><div class="af"><span class="st road">Planned</span></div></div>
+<div class="agent rv" style="--i:3"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-invoices"/></svg></span><b>Billing agent</b></div><p>Prepares invoices and matches reported payments for finance review.</p><div class="af"><span class="st road">Planned</span></div></div>
+<div class="agent rv"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-trust"/></svg></span><b>Trust accounting agent</b></div><p>Suggests matches and flags differences. Never releases funds or changes posted entries.</p><div class="af"><span class="st road">Planned</span></div></div>
+<div class="agent rv" style="--i:1"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-audit"/></svg></span><b>Compliance agent</b></div><p>Watches for overdue reviews, stale approvals and missed reconciliations.</p><div class="af"><span class="st road">Planned</span></div></div>
+<div class="agent rv" style="--i:2"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-analytics"/></svg></span><b>Firm intelligence agent</b></div><p>Summarizes firm workload and blockers within each reader's access.</p><div class="af"><span class="st road">Planned</span></div></div>
+</div>
+<p class="callout rv">No agent acts on its own today. Every agent proposes; an eligible person approves; a command executes after a fresh check. Agent proposals in the demo are pre-loaded sample data.</p></div></section>
+
+<section id="trust"><div class="wrap"><div class="row"><div class="rv"><div class="top" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div class="kicker" style="margin:0">Trust accounting</div><span class="st dev">In development</span></div>
+<h2 style="margin-top:12px">Client money, kept separate and provable</h2>
+<p class="lead">A trust ledger built for small firms: every client's funds tracked on their own ledger, every movement approved and recorded, and the books reconciled three ways.</p>
+<ul class="ticks"><li>Client trust ledgers and retainer tracking</li><li>Deposits, disbursements and earned-fee transfers</li><li>Independent approval, bound to the exact amount and payee</li><li>Three-way reconciliation with outstanding items</li><li>Posted entries never change; corrections are reversals</li><li>Audit evidence for every movement</li></ul>
+<p class="callout">Not available for client funds. The pilot keeps trust balances with a firm-approved external system. The native ledger is in development, tested on synthetic data only, and live funds stay disabled until independent certification.</p></div>
+<div class="stage rv" style="--i:1"><figure class="ph"><img src="assets/fido/images/fido-trust-accounting-1024.webp" srcset="assets/fido/images/fido-trust-accounting-640.webp 640w, assets/fido/images/fido-trust-accounting-1024.webp 1024w, assets/fido/images/fido-trust-accounting-1448.webp 1448w" sizes="(max-width:900px) 92vw, 540px" width="1448" height="1086" loading="lazy" decoding="async" alt="Two professionals reviewing a printed record and a laptop at an office desk. Illustrative photo."><figcaption>Illustrative photo</figcaption></figure>
+<div class="recon glass" role="group" aria-label="Three-way reconciliation, illustration"><h4>Three-way reconciliation</h4>
+<ol><li>Adjusted bank statement <span>outstanding items applied</span></li><li>Trust control ledger <span>double-entry</span></li><li>Sum of client ledgers <span>never below zero</span></li></ol>
+<small>All three must agree before a period can close. Illustration.</small></div></div></div></div></section>
+
+<section id="solutions" class="alt"><div class="wrap"><div class="head rv"><div class="kicker">Solutions</div><h2>Built around the people in a small firm</h2>
+<p class="lead">One person can hold several roles. Permissions follow the role and the matter, never a profile setting.</p></div>
+<div class="sol"><figure class="ph rv"><img src="assets/fido/images/fido-managing-partner-640.webp" srcset="assets/fido/images/fido-managing-partner-640.webp 640w, assets/fido/images/fido-managing-partner-1024.webp 1024w, assets/fido/images/fido-managing-partner-1122.webp 1122w" sizes="(max-width:900px) 92vw, 360px" width="1122" height="1402" loading="lazy" decoding="async" alt="Portrait of a smiling lawyer in a navy suit, seated in her office. Illustrative photo."><figcaption>Illustrative photo</figcaption></figure>
+<div class="personas">
+<div class="pc rv"><span class="ic"><svg aria-hidden="true"><use href="#i-analytics"/></svg></span><b>Owners and managing partners</b><p>Set access, approval and AI policy. See authorized firm reports and pause agents.</p></div>
+<div class="pc rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-owner"/></svg></span><b>Practice managers</b><p>Staff matters, set review and backup coverage, route intake and escalate.</p></div>
+<div class="pc rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-lit"/></svg></span><b>Attorneys</b><p>Own matters, confirm deadlines, review against the current revision, close.</p></div>
+<div class="pc rv"><span class="ic"><svg aria-hidden="true"><use href="#i-intake"/></svg></span><b>Intake specialists</b><p>Own the inquiry queue and check agent summaries before routing.</p></div>
+<div class="pc rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-documents"/></svg></span><b>Paralegals</b><p>Work assigned tasks and organize evidence on the matters they support.</p></div>
+<div class="pc rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-payments"/></svg></span><b>Finance professionals</b><p>Verify payments and see billing records, without matter documents or history.</p></div>
+<div class="pc rv"><span class="ic"><svg aria-hidden="true"><use href="#i-portal"/></svg></span><b>Clients</b><p>See their own requests, messages, invoices and files by revocable grant. <span class="st pilot">Pilot scope</span></p></div>
+</div></div>
+
+<div id="config"><div class="rv" style="margin-top:72px"><div class="kicker">Configuration</div><h2>Configure a firm, see the workspace</h2>
+<p class="lead">Pick a role, template and notification setting. Sample data and browser-local; nothing is saved.</p></div>
+<div class="cfg"><div class="ctl rv">
+<div class="persona" aria-hidden="true"><span id="avatar"></span><div><strong id="pname"></strong><small>Fictional persona · sample data</small></div></div>
+<div><label for="role">Firm role</label><select id="role"><option value="owner">Firm owner</option><option value="manager">Practice manager</option><option value="resp">Responsible lawyer</option><option value="rev">Reviewing lawyer</option><option value="asg">Assigned lawyer</option></select></div>
+<div><label for="tpl">Practice template (illustrative)</label><select id="tpl"><option value="estate">Estate planning, flat fee</option><option value="imm">Immigration</option><option value="lit">Civil litigation</option></select></div>
+<div><label for="note">Routine notifications</label><select id="note"><option value="digest">Daily digest</option><option value="instant">As they happen</option><option value="off">Minimal</option></select></div></div>
+<div class="out rv" style="--i:1" aria-live="polite" id="out"></div></div></div></div></section>
+
+<section id="walkthrough"><div class="wrap"><div class="rv"><div class="kicker">Product demonstration</div><h2>One matter, start to finish</h2><p class="lead">Screenshots of the demo build at a fictional firm, with synthetic data. Use the buttons, arrow keys or swipe to move through it.</p></div>
+<div class="car rv" id="car" role="region" aria-roledescription="carousel" aria-label="Product demonstration" tabindex="0">
+<div class="vp"><div class="track" id="track" aria-live="polite"></div></div>
+<div class="bar" aria-hidden="true"><i id="bar"></i></div>
+<div class="car-ctl"><button id="prev" aria-controls="track">Previous</button><button id="next" aria-controls="track">Next</button><button id="play" aria-controls="track">Pause</button><span id="count" aria-hidden="true"></span><div class="dots" id="dots"></div></div></div></div></section>
 
 <section id="areas" class="alt"><div class="wrap"><div class="rv"><div class="kicker">Practice areas</div><h2>Practice areas through versioned templates</h2>
 <p class="lead">Each workflow has its own stages, evidence, templates, roles, approval gates, integrations, exception paths and tests. The pilot covers one flat-fee workflow; the rest are roadmap and labeled by status.</p></div>
@@ -194,41 +404,49 @@ footer .brand img{width:24px;height:24px}
 <div class="area rv" style="--i:7"><svg aria-hidden="true"><use href="#i-re"/></svg><b>Real estate</b><span class="st road">Roadmap</span></div></div>
 <p class="lead rv" style="margin-top:22px">Court-rule calculation, e-filing, hourly and contingency billing, native trust accounting and legal research each have separate release gates.</p></div></section>
 
-<section id="config"><div class="wrap"><div class="rv"><div class="kicker">Configuration</div><h2>Configure a firm, see the workspace</h2>
-<p class="lead">Pick a role, template and notification setting. Sample data and browser-local; nothing is saved.</p></div>
-<div class="cfg"><div class="ctl rv">
-<div class="persona" aria-hidden="true"><span id="avatar"></span><div><strong id="pname"></strong><small>Fictional persona · sample data</small></div></div>
-<div><label for="role">Firm role</label><select id="role"><option value="owner">Firm owner</option><option value="manager">Practice manager</option><option value="resp">Responsible lawyer</option><option value="rev">Reviewing lawyer</option><option value="asg">Assigned lawyer</option></select></div>
-<div><label for="tpl">Practice template (illustrative)</label><select id="tpl"><option value="estate">Estate planning, flat fee</option><option value="imm">Immigration</option><option value="lit">Civil litigation</option></select></div>
-<div><label for="note">Routine notifications</label><select id="note"><option value="digest">Daily digest</option><option value="instant">As they happen</option><option value="off">Minimal</option></select></div></div>
-<div class="out rv" style="--i:1" aria-live="polite" id="out"></div></div></div></section>
-
-<section id="ai" class="alt"><div class="wrap"><div class="row flip"><div class="cascade" data-cascade>
-<div class="panel step rv" style="--i:0"><span class="ic"><svg aria-hidden="true"><use href="#i-owner"/></svg></span><div><h3>Intake</h3><p>Summarizes an inquiry, extracts party names, flags possible conflicts for a lawyer.</p></div></div>
-<div class="panel step s2 rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-next"/></svg></span><div><h3>Deadlines</h3><p>Proposes a candidate date with its source and location. A lawyer confirms it.</p></div></div>
-<div class="panel step s3 rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><div><h3>Client follow-up</h3><p>Drafts a message. Staff check content and recipient before it sends.</p></div></div>
-<div class="panel step s2 rv" style="--i:3"><span class="ic"><svg aria-hidden="true"><use href="#i-block"/></svg></span><div><h3>Closeout</h3><p>Gathers payment evidence, delivery and open tasks. Finance verifies, the responsible lawyer decides.</p></div></div></div>
-<div class="rv"><div class="kicker">AI &amp; Agents</div><h2>AI prepares. People decide.</h2>
-<div class="flow" aria-label="Agent proposes, a person reviews the source and revision, a command executes"><span class="p">Agent proposes</span><i aria-hidden="true"></i><span>Person reviews source + revision</span><i aria-hidden="true"></i><span>Re-checked, then executed</span></div>
-<p class="lead">Every proposal records its trigger, sources and versions, reviewer, decision and result. Approvals bind to an exact revision and are checked again before anything happens. Owners can pause agents, and the manual workflow stays available.</p><p class="lead">Conflict decisions, engagement, critical deadlines, client messages, financial approvals and closure stay with eligible people.</p></div></div></div></section>
-
-<section id="walkthrough"><div class="wrap"><div class="rv"><div class="kicker">Walkthrough</div><h2>One matter, start to finish</h2><p class="lead">A fictional estate-planning matter. Use the buttons, arrow keys or swipe to move through it.</p></div>
-<div class="car rv" id="car" role="region" aria-roledescription="carousel" aria-label="Matter walkthrough" tabindex="0">
-<div class="vp"><div class="track" id="track" aria-live="polite"></div></div>
-<div class="bar" aria-hidden="true"><i id="bar"></i></div>
-<div class="car-ctl"><button id="prev" aria-controls="track">Previous</button><button id="next" aria-controls="track">Next</button><button id="play" aria-controls="track">Pause</button><span id="count" aria-hidden="true"></span><div class="dots" id="dots"></div></div></div></div></section>
+<section id="security" class="band"><img src="assets/fido/images/fido-law-firm-exterior-1600.webp" srcset="assets/fido/images/fido-law-firm-exterior-640.webp 640w, assets/fido/images/fido-law-firm-exterior-1024.webp 1024w, assets/fido/images/fido-law-firm-exterior-1600.webp 1600w" sizes="100vw" width="1672" height="941" loading="lazy" decoding="async" alt="Entrance of a limestone and glass office building with a dark canopy, lit by low sun. Illustrative photo."><span class="ph-tag">Illustrative photo</span>
+<div class="wrap"><div class="head rv"><div class="kicker">Security and governance</div><h2>Confidentiality enforced in the database</h2>
+<p class="lead">Access is checked on the server for every request, search and download, and again inside the database itself.</p></div>
+<div class="sec">
+<div class="rv"><span class="ic"><svg aria-hidden="true"><use href="#i-security"/></svg></span><b>Firm isolation</b><p>Each firm's records are separated by database row-level security, including search and downloads.</p></div>
+<div class="rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-block"/></svg></span><b>Restricted matters</b><p>Only assigned or explicitly granted people can open them. Owners see a count, not the matter.</p></div>
+<div class="rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-documents"/></svg></span><b>Encrypted documents</b><p>Files are encrypted at rest and bound to their firm. Every download is checked and recorded.</p></div>
+<div class="rv"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><b>Evidence-bound approvals</b><p>An approval covers one action and one evidence revision, and is re-checked before it takes effect.</p></div>
+<div class="rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-audit"/></svg></span><b>Append-only audit</b><p>History cannot be edited. Superseded decisions stay visible with the revision they applied to.</p></div>
+<div class="rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-owner"/></svg></span><b>Access that follows people</b><p>Revoking a grant or deactivating a member takes effect on their next request.</p></div>
+</div>
+<p class="lead rv" style="margin-top:26px;font-size:14px">Verified by automated tests on synthetic data. This is not an independent audit or a compliance certification. Production sign-in and staff MFA are not built yet; the demo uses labeled sample personas.</p></div></section>
 
 <section id="pilot" class="alt"><div class="wrap"><div class="row"><div class="rv"><div class="kicker">Pilot</div><h2>Pilot scope</h2><p class="lead">One U.S. firm, one office, one practice workflow, one routine flat-fee engagement. Practice area and jurisdiction are confirmed with the pilot firm. Demo and test data are synthetic.</p><p class="lead">Trust balances stay with a firm-approved external authority until native trust controls are verified. Providers run in labeled mock or live modes.</p></div>
-<div class="rv" style="--i:1"><div class="note">Request access is not connected yet. This form does not send anything.</div><form onsubmit="return false"><label for="em">Work email</label><input id="em" type="email" disabled><button class="btn" disabled>Request access</button></form>
+<div class="rv" style="--i:1"><div class="note">Request access is not connected yet. This form does not send anything.</div><form onsubmit="return false"><label for="em">Work email</label><input id="em" type="email" disabled><button class="btn" disabled>Request a demo</button></form>
 <img class="pilot-art" src="assets/scene-closeout.svg" alt="" loading="lazy" width="400" height="260"></div></div></div></section>
 
-<section id="faq"><div class="wrap"><div class="kicker rv">FAQ</div><h2 class="rv">FAQ</h2>
+<section id="resources"><div class="wrap"><div class="kicker rv">Resources</div><h2 class="rv">Questions firms ask</h2>
+<div class="faq">
+<div>
+<details class="rv"><summary>What does Fido do?</summary><p>Fido is practice management for small U.S. law firms. It shows who owns each matter, what happens next, what is blocking it, and the evidence behind every decision, from inquiry to closure.</p></details>
+<details class="rv"><summary>How is Fido different from traditional practice management software?</summary><p>Its focus is a governed workflow: approvals are tied to the exact evidence revision they covered, so a changed document or signer cannot slip through on an old approval.</p></details>
 <details class="rv"><summary>Is Fido a Clio replacement?</summary><p>Fido uses Clio as a breadth benchmark but does not claim parity. Its focus is a governed workflow with evidence-aware approvals.</p></details>
+<details class="rv"><summary>How do the AI agents work?</summary><p>Agents prepare proposals that cite their sources and versions. A person reviews and decides; a separate command then runs after a fresh check. Owners can pause agents, and the manual workflow always remains.</p></details>
 <details class="rv"><summary>Does AI make legal decisions?</summary><p>No. AI prepares proposals for review. Eligible people make conflict, engagement, deadline, financial and closing decisions.</p></details>
-<details class="rv"><summary>What is real today?</summary><p>This page and its demos use sample data. Integrations, AI and workflows are designed, not production verified.</p></details>
-<details class="rv"><summary>Does Fido handle trust accounting?</summary><p>Not natively in the pilot. A firm-approved external system is the authority until native controls are verified.</p></details></div></section>
+<details class="rv"><summary>Does Fido handle trust accounting?</summary><p>Not for client funds yet. In the pilot, a firm-approved external system is the authority. A native ledger with three-way reconciliation is in development and will not hold live funds until it is independently certified.</p></details>
+<details class="rv"><summary>How is client confidentiality protected?</summary><p>Firms are isolated from each other in the database, restricted matters are visible only to assigned or granted people, and documents are encrypted at rest. See Security and governance above for what has been tested.</p></details>
+</div><div>
+<details class="rv"><summary>Can we migrate from our current system?</summary><p>Migration tooling is planned, not available. Imports are designed to run as dry runs that reconcile record counts before anything is written.</p></details>
+<details class="rv"><summary>Does it connect to our accounting software?</summary><p>Not yet. An accounting export adapter is planned, with separate mock and live modes.</p></details>
+<details class="rv"><summary>How does onboarding work?</summary><p>The pilot is one firm, one office and one practice workflow, set up together with the product team.</p></details>
+<details class="rv"><summary>Can I use it on my phone?</summary><p>The site and demo workspaces are responsive and work in a mobile browser. There is no native mobile app.</p></details>
+<details class="rv"><summary>What does it cost, and is it available?</summary><p>Fido is at pilot stage and not generally available. Pricing is not set; the working model is a per-seat firm subscription, to be confirmed with the pilot firm.</p></details>
+<details class="rv"><summary>What is real today?</summary><p>This page and its demos use sample data. The demo build shows seeded workspaces with database-enforced access; integrations, AI and workflows are designed, not production verified.</p></details>
+</div></div></div></section>
 </main>
-<footer><div class="wrap"><span class="brand" style="font-size:16px"><img src="assets/fido-mark.png" alt="">Fido · Sample content, not legal advice.</span><span>Synthetic data · Browser-local demos · Illustrations are fictional</span></div></footer>
+<footer><div class="wrap"><div class="cols">
+<div><span class="brand" style="font-size:18px"><img src="assets/fido-mark.png" alt="" width="24" height="24">Fido</span><p style="margin:12px 0 0;max-width:34ch">Practice management for small U.S. law firms. Pilot stage. Sample content, not legal advice.</p></div>
+<nav aria-label="Product"><h2>Product</h2><ul><li><a href="#platform">Platform</a></li><li><a href="#ai">AI workforce</a></li><li><a href="#trust">Trust accounting</a></li><li><a href="#security">Security</a></li></ul></nav>
+<nav aria-label="Resources"><h2>Resources</h2><ul><li><a href="#walkthrough">Product demonstration</a></li><li><a href="#resources">Questions</a></li><li><a href="#pilot">Pilot scope</a></li><li><a href="/app/sign-in">Demo sign-in</a></li></ul></nav>
+<div><h2>Company</h2><ul><li>Contact details: not yet published</li><li>Privacy policy: not yet published</li><li>Terms: not yet published</li></ul></div>
+</div>
+<div class="legal"><span>Synthetic data · Browser-local demos · Illustrations are fictional</span><span>Photography is illustrative and does not show Fido customers, staff or partner firms. Screenshots show the demo build with synthetic data.</span></div></div></footer>
 <script>
 document.body.classList.remove('no-js');
 const $=id=>document.getElementById(id);
@@ -241,7 +459,7 @@ $('links').onclick=e=>{if(e.target.tagName=='A')closeMenu()};
 document.addEventListener('keydown',e=>{if(e.key=='Escape'&&$('links').classList.contains('open')){closeMenu();$('menu').focus()}});
 addEventListener('resize',()=>{if(innerWidth>820)closeMenu()});
 addEventListener('scroll',()=>$('hdr').classList.toggle('scrolled',scrollY>8),{passive:true});
-const navLinks=[...$('links').querySelectorAll('a')];
+const navLinks=[...$('links').querySelectorAll('a[href^="#"]')];
 const spy=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)navLinks.forEach(a=>a.setAttribute('aria-current',a.hash=='#'+e.target.id))}),{rootMargin:'-45% 0px -50% 0px'});
 navLinks.forEach(a=>{const s=document.querySelector(a.hash);s&&spy.observe(s)});
 
@@ -253,6 +471,11 @@ h.innerHTML=[...h.childNodes].map(n=>n.nodeType==3?wrap(n):`<em>${wrap(n)}</em>`
 /* scroll reveal with stagger + cascading rail */
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.15,rootMargin:'0px 0px -8% 0px'});
 document.querySelectorAll('.rv,[data-cascade]').forEach(el=>reduce?el.classList.add('in'):io.observe(el));
+
+/* lifecycle: highlight steps in order while visible (static list without JS or with reduced motion) */
+(()=>{const steps=[...$('lc').children];let n=0,t=null;
+const tick=()=>{steps.forEach((s,k)=>s.classList.toggle('on',k==n));n=(n+1)%steps.length};
+if(reduce)return;new IntersectionObserver(([e])=>{clearInterval(t);if(e.isIntersecting){tick();t=setInterval(tick,1600)}}).observe($('lc'))})();
 
 /* fictional persona portraits (generated, brand palette) */
 function portrait(skin,hair,style,shirt){const H={short:`<path d="M-21 -26 Q-23 -54 0 -54 Q23 -54 21 -26 Q16 -42 0 -42 Q-15 -42 -21 -26Z" fill="${hair}"/>`,long:`<path d="M-23 -22 Q-27 -56 0 -55 Q27 -56 23 -22 L25 10 Q12 6 14 -14 Q10 -40 0 -40 Q-10 -40 -14 -14 Q-12 6 -25 10Z" fill="${hair}"/>`,bun:`<circle cx="0" cy="-56" r="10" fill="${hair}"/><path d="M-21 -26 Q-23 -52 0 -51 Q23 -52 21 -26 Q16 -40 0 -40 Q-15 -40 -21 -26Z" fill="${hair}"/>`,curly:`<g fill="${hair}"><circle cx="-16" cy="-38" r="10"/><circle cx="-4" cy="-48" r="11"/><circle cx="10" cy="-46" r="11"/><circle cx="19" cy="-34" r="9"/><circle cx="-20" cy="-26" r="7"/></g>`}[style];
@@ -273,14 +496,16 @@ o.classList.remove('swap');void o.offsetWidth;o.classList.add('swap');
 $('avatar').innerHTML=P[v][1];$('pname').textContent=P[v][0]}
 ['role','tpl','note'].forEach(i=>$(i).onchange=cfg);cfg();
 
-/* walkthrough carousel: buttons, dots, arrow/Home/End keys, swipe, autoplay with pause */
-const S=[['Intake','An inquiry arrives. The agent summarizes it and extracts party names. The intake coordinator confirms contact and urgency.','scene-intake','Intake coordinator confirms'],
-['Conflict review','Possible matches are flagged. A lawyer records the decision against the current party list.','scene-conflicts','Lawyer decides'],
-['Engagement','The client signs revision 1. If evidence changes, approval is cleared and a different eligible lawyer reviews revision 2.','scene-engagement','Different eligible lawyer reviews'],
-['Case work','The matter opens in one step. Tasks go to the team; a candidate deadline waits for lawyer confirmation.','scene-casework','Lawyer confirms deadline'],
-['Closeout','Finance verifies payment, files are delivered, and the responsible lawyer decides to close.','scene-closeout','Responsible lawyer decides']];
+/* product demonstration carousel: real screenshots of the demo build; buttons, dots, arrow/Home/End keys, swipe, autoplay with pause */
+const S=[['Intake','Jordan, the intake coordinator, sees new inquiries and the intake agent\'s summary waiting to be checked.','screen-intake-queue','Intake coordinator confirms','Screenshot of the demo intake queue with an agent summary to check and two inquiries with owners and next actions.'],
+['Conflict review','A possible match is flagged. Opening waits until the responsible lawyer records a decision against the current party list.','screen-conflict-review','Lawyer decides','Screenshot of a sample matter blocked in conflict review until a lawyer records a decision.'],
+['Engagement','Evidence changed after approval: revision 1 approval is set aside but kept in history. A different eligible lawyer reviews revision 2.','screen-engagement-review','Different eligible lawyer reviews','Screenshot of a sample matter showing an invalidated approval for revision 1 and a new proposal for revision 2.'],
+['Case work','A date read from the plan administrator\'s letter stays a candidate, with its source page, until the lawyer confirms it.','screen-candidate-deadline','Lawyer confirms deadline','Screenshot of a sample matter with a verified deadline and an unverified candidate deadline citing its source.'],
+['Payment verification','Finance sees reported payments. A mock payment is never treated as confirmation.','screen-finance-verification','Finance verifies','Screenshot of the demo finance queue with a reported mock payment awaiting verification.'],
+['Firm view','The owner sees every open matter they can access, stale approvals caught, and restricted matters only as a count.','screen-owner-dashboard','Owner oversees','Screenshot of the demo owner dashboard with matter counts and blocked matters.']];
 const car=$('car'),track=$('track'),DUR=6000;let i=0,timer=null,playing=!reduce,hover=false;
-track.innerHTML=S.map((s,k)=>`<div class="slide" role="group" aria-roledescription="slide" aria-label="${k+1} of ${S.length}: ${s[0]}"><img src="assets/${s[2]}.svg" alt="" width="400" height="260" ${k?'loading="lazy"':''}><div class="txt"><span class="n">Step ${k+1} of ${S.length}</span><h3>${s[0]}</h3><p>${s[1]}</p><span class="who">${s[3]}</span></div></div>`).join('');
+const src=(f,w)=>`assets/fido/screens/${f}-${w}.webp`;
+track.innerHTML=S.map((s,k)=>`<div class="slide" role="group" aria-roledescription="slide" aria-label="${k+1} of ${S.length}: ${s[0]}"><figure><img src="${src(s[2],1024)}" srcset="${src(s[2],640)} 640w, ${src(s[2],1024)} 1024w, ${src(s[2],1280)} 1280w" sizes="(max-width:900px) 90vw, 600px" alt="${s[4]}" width="1280" height="800" ${k?'loading="lazy"':''}><figcaption>Demo build · synthetic data</figcaption></figure><div class="txt"><span class="n">Step ${k+1} of ${S.length}</span><h3>${s[0]}</h3><p>${s[1]}</p><span class="who">${s[3]}</span><br><a class="full" href="${src(s[2],1280)}">Open full-size screenshot</a></div></div>`).join('');
 const slides=[...track.children];
 S.forEach((s,k)=>{const b=document.createElement('button');b.textContent=k+1;b.setAttribute('aria-label','Step '+(k+1)+': '+s[0]);b.onclick=()=>{show(k);stop()};$('dots').appendChild(b)});
 function show(n){i=(n+S.length)%S.length;track.style.transform=`translateX(${-i*100}%)`;

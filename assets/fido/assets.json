@@ -1,0 +1,43 @@
+{
+  "version": "2026.12.10-1",
+  "note": "Hand-edited source of truth. scripts/build_assets.py derives manifest.json, WebP variants, icons and the archive from it.",
+  "provenance_default": {
+    "source": "Supplied by the product owner (chat upload, 2026-12-10)",
+    "generator": "Presumed AI-generated per the asset brief; not independently verified",
+    "rights": "UNVERIFIED: confirm commercial usage rights before any public launch",
+    "depicts": "Illustrative models only. Not Fido customers, staff, partner firms or endorsements."
+  },
+  "suffix": "Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+  "images": [
+    { "id": "fido-hero-team", "aspect": "16:9", "status": "supplied",
+      "alt": "Six attorneys of different ages and backgrounds standing together outside a stone office building. Illustrative photo.",
+      "prompt": "Photorealistic editorial photograph of Black, Hispanic, Asian and white attorneys outside a prestigious contemporary legal building, confident natural poses, subjects positioned toward the right, cinematic daylight, wide landscape composition." },
+    { "id": "fido-law-firm-exterior", "aspect": "16:9", "status": "supplied",
+      "alt": "Entrance of a limestone and glass office building with a dark canopy, lit by low sun. Illustrative photo.",
+      "prompt": "Premium contemporary American law firm building, limestone and glass architecture, landscaped entrance, natural morning light, architectural photography." },
+    { "id": "fido-managing-partner", "aspect": "4:5", "status": "supplied",
+      "alt": "Portrait of a smiling lawyer in a navy suit, seated in her office. Illustrative photo.",
+      "prompt": "Distinguished Black female managing partner in a sophisticated law office, professional attire, natural expression, editorial portrait." },
+    { "id": "fido-legal-team", "aspect": "16:9", "status": "supplied",
+      "alt": "Six legal professionals talking around a conference table with laptops and case files. Illustrative photo.",
+      "prompt": "Multicultural attorneys collaborating around a conference table, realistic documents, modern legal office, candid professional photography." },
+    { "id": "fido-client-consultation", "aspect": "4:3", "status": "supplied",
+      "alt": "A lawyer talking with a client across a desk in an office lined with law books. Illustrative photo.",
+      "prompt": "Hispanic attorney conducting a confidential consultation with a client, warm professional environment, natural expressions." },
+    { "id": "fido-trust-accounting", "aspect": "4:3", "status": "supplied",
+      "alt": "Two professionals reviewing a printed record and a laptop at an office desk. Illustrative photo.",
+      "prompt": "Black female finance director and Asian financial analyst reviewing financial records in a legal office, realistic professional environment." },
+    { "id": "fido-law-firm-interior", "aspect": "16:9", "status": "missing",
+      "prompt": "Contemporary law firm reception, refined materials, glass partitions, natural daylight, understated premium architecture." },
+    { "id": "fido-courthouse", "aspect": "16:9", "status": "missing",
+      "prompt": "Monumental American courthouse with classical columns and contemporary surroundings, architectural editorial photography." },
+    { "id": "fido-paralegal-team", "aspect": "4:3", "status": "missing",
+      "prompt": "Diverse legal support professionals coordinating documents and case assignments, modern collaborative workspace." },
+    { "id": "fido-firm-leadership", "aspect": "16:9", "status": "missing",
+      "prompt": "Multicultural law firm partners discussing firm strategy in a premium boardroom, candid executive photography." },
+    { "id": "fido-legal-technology", "aspect": "4:3", "status": "missing",
+      "prompt": "South Asian attorney working with a laptop and legal documents in a contemporary office, natural lighting." },
+    { "id": "fido-document-management", "aspect": "4:3", "status": "missing",
+      "prompt": "Black legal professional reviewing organized case documents at a desk, realistic legal workspace, editorial photography." }
+  ]
+}

@@ -1,0 +1,602 @@
+{
+  "version": "2026.12.10-1",
+  "images": [
+    {
+      "id": "fido-hero-team",
+      "aspect": "16:9",
+      "status": "supplied",
+      "prompt": "Photorealistic editorial photograph of Black, Hispanic, Asian and white attorneys outside a prestigious contemporary legal building, confident natural poses, subjects positioned toward the right, cinematic daylight, wide landscape composition.",
+      "prompt_full": "Photorealistic editorial photograph of Black, Hispanic, Asian and white attorneys outside a prestigious contemporary legal building, confident natural poses, subjects positioned toward the right, cinematic daylight, wide landscape composition. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "alt": "Six attorneys of different ages and backgrounds standing together outside a stone office building. Illustrative photo.",
+      "provenance": {
+        "source": "Supplied by the product owner (chat upload, 2026-12-10)",
+        "generator": "Presumed AI-generated per the asset brief; not independently verified",
+        "rights": "UNVERIFIED: confirm commercial usage rights before any public launch",
+        "depicts": "Illustrative models only. Not Fido customers, staff, partner firms or endorsements."
+      },
+      "master": {
+        "path": "assets/fido/masters/fido-hero-team.png",
+        "width": 1672,
+        "height": 941,
+        "bytes": 2342128,
+        "sha256": "69b609e6fd64f96bdcd4817a2b101f8ae3537dcb0e7b0d50d03900989b58e336"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/images/fido-hero-team-640.webp",
+          "width": 640,
+          "height": 360,
+          "bytes": 36576,
+          "sha256": "1349d04d2e5a8ed69588de0b7d62a4435c5d85ef999f2fcf96a8ea0857741867"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-hero-team-1024.webp",
+          "width": 1024,
+          "height": 576,
+          "bytes": 67322,
+          "sha256": "f9fad5af6e92ab82fb2c430d4e6c26f71e4debdb931032e8f4067feb825ca7d8"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-hero-team-1600.webp",
+          "width": 1600,
+          "height": 900,
+          "bytes": 119106,
+          "sha256": "18f8053e9f70a0752ad8f307a7de6b9357c9c0984591cfaf7326d53601754578"
+        }
+      ]
+    },
+    {
+      "id": "fido-law-firm-exterior",
+      "aspect": "16:9",
+      "status": "supplied",
+      "prompt": "Premium contemporary American law firm building, limestone and glass architecture, landscaped entrance, natural morning light, architectural photography.",
+      "prompt_full": "Premium contemporary American law firm building, limestone and glass architecture, landscaped entrance, natural morning light, architectural photography. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "alt": "Entrance of a limestone and glass office building with a dark canopy, lit by low sun. Illustrative photo.",
+      "provenance": {
+        "source": "Supplied by the product owner (chat upload, 2026-12-10)",
+        "generator": "Presumed AI-generated per the asset brief; not independently verified",
+        "rights": "UNVERIFIED: confirm commercial usage rights before any public launch",
+        "depicts": "Illustrative models only. Not Fido customers, staff, partner firms or endorsements."
+      },
+      "master": {
+        "path": "assets/fido/masters/fido-law-firm-exterior.png",
+        "width": 1672,
+        "height": 941,
+        "bytes": 2879032,
+        "sha256": "2514fa25ba1ef5db8c2a357d82de81e5ac2c6ef3cd9490900770fbc1328bc572"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/images/fido-law-firm-exterior-640.webp",
+          "width": 640,
+          "height": 360,
+          "bytes": 65814,
+          "sha256": "b17d672830ba0e910468199c990ca9a751549b2e4b68f6d2c26187067e62093f"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-law-firm-exterior-1024.webp",
+          "width": 1024,
+          "height": 576,
+          "bytes": 143180,
+          "sha256": "53ee6f76294e12cddcd17d27e6553dc6acbfb5a0cded0130a35060385cd24e35"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-law-firm-exterior-1600.webp",
+          "width": 1600,
+          "height": 900,
+          "bytes": 278522,
+          "sha256": "7ac3753beb5ce502a6300d557654526a63a4c3262ad5832fd065ff84d166282c"
+        }
+      ]
+    },
+    {
+      "id": "fido-managing-partner",
+      "aspect": "4:5",
+      "status": "supplied",
+      "prompt": "Distinguished Black female managing partner in a sophisticated law office, professional attire, natural expression, editorial portrait.",
+      "prompt_full": "Distinguished Black female managing partner in a sophisticated law office, professional attire, natural expression, editorial portrait. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "alt": "Portrait of a smiling lawyer in a navy suit, seated in her office. Illustrative photo.",
+      "provenance": {
+        "source": "Supplied by the product owner (chat upload, 2026-12-10)",
+        "generator": "Presumed AI-generated per the asset brief; not independently verified",
+        "rights": "UNVERIFIED: confirm commercial usage rights before any public launch",
+        "depicts": "Illustrative models only. Not Fido customers, staff, partner firms or endorsements."
+      },
+      "master": {
+        "path": "assets/fido/masters/fido-managing-partner.png",
+        "width": 1122,
+        "height": 1402,
+        "bytes": 2009014,
+        "sha256": "88d6c6eeb1828422b900b22dbad80585feb15b9b94f3f451fcad6f0f3ed7c265"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/images/fido-managing-partner-640.webp",
+          "width": 640,
+          "height": 800,
+          "bytes": 37228,
+          "sha256": "45669ec83ec2771831af2755174fb0c5c4d8538a37a83c1d341cd07f78ffab72"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-managing-partner-1024.webp",
+          "width": 1024,
+          "height": 1280,
+          "bytes": 67888,
+          "sha256": "5ba9e578692f384a709536824e7c4dd2e4ea55c94989f0216798560044a586d8"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-managing-partner-1122.webp",
+          "width": 1122,
+          "height": 1402,
+          "bytes": 76470,
+          "sha256": "7a4b3e504ad541ec9e1878b65c3f9534f83d36928e11f34b6698d75eb27dc0a5"
+        }
+      ]
+    },
+    {
+      "id": "fido-legal-team",
+      "aspect": "16:9",
+      "status": "supplied",
+      "prompt": "Multicultural attorneys collaborating around a conference table, realistic documents, modern legal office, candid professional photography.",
+      "prompt_full": "Multicultural attorneys collaborating around a conference table, realistic documents, modern legal office, candid professional photography. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "alt": "Six legal professionals talking around a conference table with laptops and case files. Illustrative photo.",
+      "provenance": {
+        "source": "Supplied by the product owner (chat upload, 2026-12-10)",
+        "generator": "Presumed AI-generated per the asset brief; not independently verified",
+        "rights": "UNVERIFIED: confirm commercial usage rights before any public launch",
+        "depicts": "Illustrative models only. Not Fido customers, staff, partner firms or endorsements."
+      },
+      "master": {
+        "path": "assets/fido/masters/fido-legal-team.png",
+        "width": 1672,
+        "height": 941,
+        "bytes": 2320281,
+        "sha256": "db4d998c50462aeade397565582fb02a144245fbdcd6054da1837d01354806b2"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/images/fido-legal-team-640.webp",
+          "width": 640,
+          "height": 360,
+          "bytes": 42820,
+          "sha256": "825fc38223c4f1391ee6a85997867b0383fc6703c351f2bea5b89b3a007c9d37"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-legal-team-1024.webp",
+          "width": 1024,
+          "height": 576,
+          "bytes": 77182,
+          "sha256": "206d920dc5bb79380879a6395c81725e2cb4deb95d500e8bb37bb71e0a916341"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-legal-team-1600.webp",
+          "width": 1600,
+          "height": 900,
+          "bytes": 130270,
+          "sha256": "ff41cac429d7c52ad3159af8ddcbb782a7b5fb13f4d87b552f8aa8f5b8682bfc"
+        }
+      ]
+    },
+    {
+      "id": "fido-client-consultation",
+      "aspect": "4:3",
+      "status": "supplied",
+      "prompt": "Hispanic attorney conducting a confidential consultation with a client, warm professional environment, natural expressions.",
+      "prompt_full": "Hispanic attorney conducting a confidential consultation with a client, warm professional environment, natural expressions. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "alt": "A lawyer talking with a client across a desk in an office lined with law books. Illustrative photo.",
+      "provenance": {
+        "source": "Supplied by the product owner (chat upload, 2026-12-10)",
+        "generator": "Presumed AI-generated per the asset brief; not independently verified",
+        "rights": "UNVERIFIED: confirm commercial usage rights before any public launch",
+        "depicts": "Illustrative models only. Not Fido customers, staff, partner firms or endorsements."
+      },
+      "master": {
+        "path": "assets/fido/masters/fido-client-consultation.png",
+        "width": 1448,
+        "height": 1086,
+        "bytes": 2078074,
+        "sha256": "af45945afe1a97011d344147670db8664bf92c163008315488b8ed2e21c9d3a3"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/images/fido-client-consultation-640.webp",
+          "width": 640,
+          "height": 480,
+          "bytes": 32910,
+          "sha256": "fdc1cf6e1ba607b43493e96b54e65acefd439420a7c97dda8e84d7c355de778f"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-client-consultation-1024.webp",
+          "width": 1024,
+          "height": 768,
+          "bytes": 56842,
+          "sha256": "b64fc27b95363ce482e501b960e0a07062e67b02c9b45d390406db02e3862d73"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-client-consultation-1448.webp",
+          "width": 1448,
+          "height": 1086,
+          "bytes": 86052,
+          "sha256": "861b7f4751fa8e413a1ebd92928a263bccc644978752536f333ff3898f30d20f"
+        }
+      ]
+    },
+    {
+      "id": "fido-trust-accounting",
+      "aspect": "4:3",
+      "status": "supplied",
+      "prompt": "Black female finance director and Asian financial analyst reviewing financial records in a legal office, realistic professional environment.",
+      "prompt_full": "Black female finance director and Asian financial analyst reviewing financial records in a legal office, realistic professional environment. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "alt": "Two professionals reviewing a printed record and a laptop at an office desk. Illustrative photo.",
+      "provenance": {
+        "source": "Supplied by the product owner (chat upload, 2026-12-10)",
+        "generator": "Presumed AI-generated per the asset brief; not independently verified",
+        "rights": "UNVERIFIED: confirm commercial usage rights before any public launch",
+        "depicts": "Illustrative models only. Not Fido customers, staff, partner firms or endorsements."
+      },
+      "master": {
+        "path": "assets/fido/masters/fido-trust-accounting.png",
+        "width": 1448,
+        "height": 1086,
+        "bytes": 1981408,
+        "sha256": "83c2a41188edeb960eccf5b14bc74075d13025d3a82ef00ae74f0a35d82132d0"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/images/fido-trust-accounting-640.webp",
+          "width": 640,
+          "height": 480,
+          "bytes": 32146,
+          "sha256": "4d4298f2663caff7d71a64d53a405f023cdde6d3040e3cca9c1073b67797e88d"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-trust-accounting-1024.webp",
+          "width": 1024,
+          "height": 768,
+          "bytes": 56782,
+          "sha256": "00d612401069d5ce815088cfdd953a7c11883096e3d0e7d50970b415654da387"
+        },
+        {
+          "path": "landing/assets/fido/images/fido-trust-accounting-1448.webp",
+          "width": 1448,
+          "height": 1086,
+          "bytes": 86306,
+          "sha256": "9bae91e16a4d802875d4850ebae1a7c95e15d6f10f160f6fa091b81f55568df6"
+        }
+      ]
+    },
+    {
+      "id": "fido-law-firm-interior",
+      "aspect": "16:9",
+      "status": "missing",
+      "prompt": "Contemporary law firm reception, refined materials, glass partitions, natural daylight, understated premium architecture.",
+      "prompt_full": "Contemporary law firm reception, refined materials, glass partitions, natural daylight, understated premium architecture. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "blocker": "Not supplied. Generate with the prompt above or import an owned photograph; do not substitute."
+    },
+    {
+      "id": "fido-courthouse",
+      "aspect": "16:9",
+      "status": "missing",
+      "prompt": "Monumental American courthouse with classical columns and contemporary surroundings, architectural editorial photography.",
+      "prompt_full": "Monumental American courthouse with classical columns and contemporary surroundings, architectural editorial photography. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "blocker": "Not supplied. Generate with the prompt above or import an owned photograph; do not substitute."
+    },
+    {
+      "id": "fido-paralegal-team",
+      "aspect": "4:3",
+      "status": "missing",
+      "prompt": "Diverse legal support professionals coordinating documents and case assignments, modern collaborative workspace.",
+      "prompt_full": "Diverse legal support professionals coordinating documents and case assignments, modern collaborative workspace. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "blocker": "Not supplied. Generate with the prompt above or import an owned photograph; do not substitute."
+    },
+    {
+      "id": "fido-firm-leadership",
+      "aspect": "16:9",
+      "status": "missing",
+      "prompt": "Multicultural law firm partners discussing firm strategy in a premium boardroom, candid executive photography.",
+      "prompt_full": "Multicultural law firm partners discussing firm strategy in a premium boardroom, candid executive photography. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "blocker": "Not supplied. Generate with the prompt above or import an owned photograph; do not substitute."
+    },
+    {
+      "id": "fido-legal-technology",
+      "aspect": "4:3",
+      "status": "missing",
+      "prompt": "South Asian attorney working with a laptop and legal documents in a contemporary office, natural lighting.",
+      "prompt_full": "South Asian attorney working with a laptop and legal documents in a contemporary office, natural lighting. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "blocker": "Not supplied. Generate with the prompt above or import an owned photograph; do not substitute."
+    },
+    {
+      "id": "fido-document-management",
+      "aspect": "4:3",
+      "status": "missing",
+      "prompt": "Black legal professional reviewing organized case documents at a desk, realistic legal workspace, editorial photography.",
+      "prompt_full": "Black legal professional reviewing organized case documents at a desk, realistic legal workspace, editorial photography. Produce one standalone, high-resolution photograph. No text, logos, watermarks, website layouts, graphic overlays, buttons, collages or artificial application interfaces. Natural proportions, realistic anatomy, professional editorial quality.",
+      "blocker": "Not supplied. Generate with the prompt above or import an owned photograph; do not substitute."
+    }
+  ],
+  "screens": [
+    {
+      "id": "screen-candidate-deadline",
+      "kind": "application screenshot",
+      "provenance": "Captured from the running demo build by scripts/screenshots.mjs. Synthetic data.",
+      "master": {
+        "path": "assets/fido/screens/screen-candidate-deadline.png",
+        "width": 1280,
+        "height": 800,
+        "bytes": 203661,
+        "sha256": "7494f83cf5d957a1f341de62ab89de1892d37a11acc62c8da4721c515e7e7f61"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/screens/screen-candidate-deadline-640.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 18560,
+          "sha256": "244534e71455125caaf77fee55345c1415ebe499c32bcfcef66c81b7f66d9113"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-candidate-deadline-1024.webp",
+          "width": 1024,
+          "height": 640,
+          "bytes": 37666,
+          "sha256": "55883ea74794731a153a2c4d871a8720f904b00df4f0cd33549b1b27315fc8f5"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-candidate-deadline-1280.webp",
+          "width": 1280,
+          "height": 800,
+          "bytes": 52906,
+          "sha256": "92498783f67e09ef0e1f1dbf5686b4d57fce4b293110f55e6727a38aecb33979"
+        }
+      ]
+    },
+    {
+      "id": "screen-conflict-review",
+      "kind": "application screenshot",
+      "provenance": "Captured from the running demo build by scripts/screenshots.mjs. Synthetic data.",
+      "master": {
+        "path": "assets/fido/screens/screen-conflict-review.png",
+        "width": 1280,
+        "height": 800,
+        "bytes": 184580,
+        "sha256": "e8e28b84e9ff361f9ade78a0e83f4a2ca71edcb25b6bf98c54933c328c0e6d53"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/screens/screen-conflict-review-640.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 16646,
+          "sha256": "88514d46cc0836bf96d53a67f50b3b7a7f492baf48f9d5924bc1b7ab37a3c998"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-conflict-review-1024.webp",
+          "width": 1024,
+          "height": 640,
+          "bytes": 33546,
+          "sha256": "cb2d9edf31c47c2dc9700bbf66706a0a98c98e05bb5226b22f76ab9a7681289b"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-conflict-review-1280.webp",
+          "width": 1280,
+          "height": 800,
+          "bytes": 46842,
+          "sha256": "cbd9a8094fcebe61b4ad6e65af36d758ea6474d5d8f7f822be6631f3300a3919"
+        }
+      ]
+    },
+    {
+      "id": "screen-engagement-review",
+      "kind": "application screenshot",
+      "provenance": "Captured from the running demo build by scripts/screenshots.mjs. Synthetic data.",
+      "master": {
+        "path": "assets/fido/screens/screen-engagement-review.png",
+        "width": 1280,
+        "height": 800,
+        "bytes": 204804,
+        "sha256": "d6371774eb92660b2e68284663aa8257bfa40f5c456c6424023af68b0a85c040"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/screens/screen-engagement-review-640.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 18110,
+          "sha256": "3fcf4d4a6e9644c1cf292dbdcf4825a0d4c8e678472bc7bb3830baf9049a36ea"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-engagement-review-1024.webp",
+          "width": 1024,
+          "height": 640,
+          "bytes": 38390,
+          "sha256": "d60ff4ab9de9a54e0a0295b253031299cf22528a38085a89a29a011bf738b277"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-engagement-review-1280.webp",
+          "width": 1280,
+          "height": 800,
+          "bytes": 53724,
+          "sha256": "fd28431203849dd36d877c5059db157882db83515c874a8003af7d2481813329"
+        }
+      ]
+    },
+    {
+      "id": "screen-finance-verification",
+      "kind": "application screenshot",
+      "provenance": "Captured from the running demo build by scripts/screenshots.mjs. Synthetic data.",
+      "master": {
+        "path": "assets/fido/screens/screen-finance-verification.png",
+        "width": 1280,
+        "height": 800,
+        "bytes": 154478,
+        "sha256": "050b491e1b9058836beb68e2994824fc47a6a1409dc5a462d0151f451a8bee68"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/screens/screen-finance-verification-640.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 14826,
+          "sha256": "b5b9c8622e185a46370fc0c1bb247001bd4c598ed80022e71ca7353108096c10"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-finance-verification-1024.webp",
+          "width": 1024,
+          "height": 640,
+          "bytes": 29380,
+          "sha256": "e5159f1c736eb36e700ede462c6ea17929630e8ee9c352edfc10eb5c031ad07a"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-finance-verification-1280.webp",
+          "width": 1280,
+          "height": 800,
+          "bytes": 41904,
+          "sha256": "3f2b017136fa3d656ed74d223eb439cab32369ae227c91ad0616d438e556ed15"
+        }
+      ]
+    },
+    {
+      "id": "screen-intake-queue",
+      "kind": "application screenshot",
+      "provenance": "Captured from the running demo build by scripts/screenshots.mjs. Synthetic data.",
+      "master": {
+        "path": "assets/fido/screens/screen-intake-queue.png",
+        "width": 1280,
+        "height": 800,
+        "bytes": 150006,
+        "sha256": "186be993b70369f60ebc99992342ede4dad15e1d98477314f45feb02f065b1e2"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/screens/screen-intake-queue-640.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 13390,
+          "sha256": "7316366c335082d8b6c15e1f84e556f4212d4fdb1c8c907f68235cd010d95ce6"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-intake-queue-1024.webp",
+          "width": 1024,
+          "height": 640,
+          "bytes": 26772,
+          "sha256": "28e5084dd9c4a4a2b78447381490896d055231028b1aa6baf0b07bdb921bf3a9"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-intake-queue-1280.webp",
+          "width": 1280,
+          "height": 800,
+          "bytes": 37918,
+          "sha256": "9a1f6067c32725b695b50a29564bb8ecd0d3742e926f22e4cbbf6084a544b681"
+        }
+      ]
+    },
+    {
+      "id": "screen-owner-dashboard",
+      "kind": "application screenshot",
+      "provenance": "Captured from the running demo build by scripts/screenshots.mjs. Synthetic data.",
+      "master": {
+        "path": "assets/fido/screens/screen-owner-dashboard.png",
+        "width": 1280,
+        "height": 800,
+        "bytes": 202675,
+        "sha256": "bc804a29dd411427fbd302eeb12ca1b3e66becfd6f082ecade916fbba17b4ebb"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/screens/screen-owner-dashboard-640.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 19390,
+          "sha256": "013e4042ab3bdc778ed05595342a03c0bd2f79920c863267611cc0889546c50a"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-owner-dashboard-1024.webp",
+          "width": 1024,
+          "height": 640,
+          "bytes": 39676,
+          "sha256": "44d2b2023b6fc5c18ceb4c2564ce7b6a0c88ea6ccfbc6c5d693943fab3c50b68"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-owner-dashboard-1280.webp",
+          "width": 1280,
+          "height": 800,
+          "bytes": 55420,
+          "sha256": "bdf015bebd0755a14f7560e3762b7f788b39bcc11812630659334e9dae9f8fcb"
+        }
+      ]
+    },
+    {
+      "id": "screen-review-queue",
+      "kind": "application screenshot",
+      "provenance": "Captured from the running demo build by scripts/screenshots.mjs. Synthetic data.",
+      "master": {
+        "path": "assets/fido/screens/screen-review-queue.png",
+        "width": 1280,
+        "height": 800,
+        "bytes": 175488,
+        "sha256": "f454646d9722b2927182a378eaadaa5ccb4783283be9e8cc41351093550645ad"
+      },
+      "web": [
+        {
+          "path": "landing/assets/fido/screens/screen-review-queue-640.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 16038,
+          "sha256": "80d43ada8cdffc67f7093724556da1e6f7203bf13d3af78f5a3438a79b7dbf4e"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-review-queue-1024.webp",
+          "width": 1024,
+          "height": 640,
+          "bytes": 32024,
+          "sha256": "88f1885e814a80e06d79210f0d0d9881a2527b811789356792a1282e3458a073"
+        },
+        {
+          "path": "landing/assets/fido/screens/screen-review-queue-1280.webp",
+          "width": 1280,
+          "height": 800,
+          "bytes": 46414,
+          "sha256": "81b60bd0c6b2b502c72a5f912a6c7b6f290f9590d3fae7cddccf49d1ea3bad26"
+        }
+      ]
+    }
+  ],
+  "brand": [
+    {
+      "path": "assets/fido/brand/fido-mark.png",
+      "width": 96,
+      "height": 96,
+      "bytes": 4455,
+      "sha256": "94d0eadff4a7d86961b7fbb136aa7f2c826a1f9c7f46ceffd20f1d81ee91e45e"
+    }
+  ],
+  "icons": [
+    "landing/assets/fido/icons/agents.svg",
+    "landing/assets/fido/icons/analytics.svg",
+    "landing/assets/fido/icons/audit.svg",
+    "landing/assets/fido/icons/block.svg",
+    "landing/assets/fido/icons/calendar.svg",
+    "landing/assets/fido/icons/conflicts.svg",
+    "landing/assets/fido/icons/corp.svg",
+    "landing/assets/fido/icons/crim.svg",
+    "landing/assets/fido/icons/documents.svg",
+    "landing/assets/fido/icons/estate.svg",
+    "landing/assets/fido/icons/evidence.svg",
+    "landing/assets/fido/icons/family.svg",
+    "landing/assets/fido/icons/imm.svg",
+    "landing/assets/fido/icons/intake.svg",
+    "landing/assets/fido/icons/integrations.svg",
+    "landing/assets/fido/icons/invoices.svg",
+    "landing/assets/fido/icons/lit.svg",
+    "landing/assets/fido/icons/matters.svg",
+    "landing/assets/fido/icons/next.svg",
+    "landing/assets/fido/icons/owner.svg",
+    "landing/assets/fido/icons/payments.svg",
+    "landing/assets/fido/icons/person.svg",
+    "landing/assets/fido/icons/pi.svg",
+    "landing/assets/fido/icons/portal.svg",
+    "landing/assets/fido/icons/re.svg",
+    "landing/assets/fido/icons/security.svg",
+    "landing/assets/fido/icons/trust.svg"
+  ]
+}
