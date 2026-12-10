@@ -7,6 +7,7 @@ import { Forbidden, type Actor } from '../workspaces/read.ts';
 import { hashToken, token } from '../core/secrets.ts';
 import { deliver } from '../platform/email.ts';
 import type { Role } from '../domain/policy.ts';
+import { templates } from '../../fixtures/workspaces.ts';
 
 export class Invalid extends Error { status = 400; }
 export class Conflict extends Error { status = 409; }
@@ -65,6 +66,12 @@ export async function setPracticeArea(q: Q, a: Actor, key: string, enabled: bool
   if (!(AREA_KEYS as readonly string[]).includes(key)) throw new Invalid('Unknown practice area.');
   await q.query(`insert into firm_practice_areas(firm_id, key, enabled, set_by) values (app_firm(), $1, $2, $3)
     on conflict (firm_id, key) do update set enabled = excluded.enabled, set_by = excluded.set_by, set_at = now()`, [key, enabled, a.id]);
+  // The estate practice area brings the versioned pilot workflow template (flat fee).
+  if (enabled && key === 'estate') {
+    const t = templates.find(x => x.key === 'estate_flat_fee')!;
+    await q.query(`insert into practice_templates(firm_id, key, version, name, status, definition) values (app_firm(), $1, $2, $3, 'pilot', $4) on conflict do nothing`,
+      [t.key, t.version, t.name.replace(' (fictional)', ''), JSON.stringify(t.definition)]);
+  }
   await audit(q, a, 'practice_area.set', 'practice_area', key, { enabled });
 }
 

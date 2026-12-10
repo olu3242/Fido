@@ -161,7 +161,7 @@ export function searchView(qs: string, r: { matters: any[]; documents: any[] }) 
   <section class="card"><h2>Documents</h2>${r.documents.length ? html`<ul class="list">${r.documents.map(d => html`<li><a href="/app/matters/${d.matter_id}#documents">${d.number}</a> ${d.title}<small>Revision ${d.current_revision}</small></li>`)}</ul>` : html`<p class="empty">No matching documents.</p>`}</section>`);
 }
 
-export function matterView(w: any) {
+export function matterView(w: any, panel?: Html) {
   const s: MatterSummary = w.summary, m = w.matter;
   const head = html`<header class="ph mh"><div><p class="crumb"><a href="/app/matters">Matters</a> / ${s.number}</p><h1>${s.title}</h1>
     <p>${s.client} · ${stageBadge(s.stage)} <span class="pill">${BILLING[s.billing_state]}</span>${s.restricted ? html` <span class="pill lock">Restricted</span>` : ''}${m ? html` <span class="pill">${m.template_name} · v${m.template_version}</span>` : ''}</p></div></header>`;
@@ -178,6 +178,7 @@ export function matterView(w: any) {
     <div class="ans ${blocks.some(b => b.severity === 'block') ? 'blocked' : ''}"><span>What is blocking it?</span>${blocks.length ? html`<ul>${blocks.map(sev)}</ul>` : html`<b>Nothing</b>`}</div>
     <div class="ans"><span>What evidence supports it?</span>${s.evidence.length ? html`<ul class="ev">${s.evidence.map(e => html`<li>${e}</li>`)}</ul>` : html`<b>None yet</b>`}</div>
   </section>
+  ${panel ?? ''}
   <div class="cols">
   <section class="card" id="actions"><h2>Proposals and approvals</h2>${w.actions.length ? w.actions.map((a: any) => html`<article class="act ${a.status}">
     <header><b>${a.kind.replace(/_/g, ' ')}</b> <span class="pill s-${a.status}">${a.status}</span></header>

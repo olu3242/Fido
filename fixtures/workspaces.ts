@@ -83,6 +83,8 @@ export type MatterFixture = {
   actions?: Action[];
   invoices?: { number: string; amount: number; description: string; status: string; day: number; payment?: { mode: 'mock'; ref: string; status: 'reported' | 'simulated'; verifiedBy?: string; day: number } }[];
   trust?: { authority: string; balance: number; day: number }[];
+  /** Mock signing-provider envelopes (simulated evidence; demo firms only). */
+  envelopes?: { doc: string; rev: number; signers: string[]; day: number; status: 'completed' | 'voided' }[];
 };
 
 // Fixed calendar date used inside synthetic letters so the candidate deadline cites a stable page.
@@ -116,6 +118,7 @@ export const matters: MatterFixture[] = [
       { person: 'sam', kind: 'reviewing', day: -2, by: 'priya' },
       { person: 'ava', kind: 'team', day: -11, by: 'priya' },
     ],
+    conflict: { day: -10, parties: ['Grace Chen', 'David Chen'], status: 'cleared', decidedBy: 'ortega', hits: [] },
     tasks: [
       { title: 'Review signed agreement, revision 2', assignee: 'sam', dueDay: 1, next: true },
       { title: 'Collect signed engagement agreement', assignee: 'ava', dueDay: -5, status: 'done' },
@@ -137,6 +140,10 @@ export const matters: MatterFixture[] = [
         approvals: [{ by: 'lee', decision: 'approve', day: -5, note: 'Reviewed revision 1.', superseded: { day: -3, reason: 'Evidence changed: signed agreement revision 2 replaced revision 1' } }] },
       { key: 'open-r2', kind: 'open_matter', payload: { matter: 'M-1003', fee: 'flat', scope: 'estate plan' }, evidence: [['agreement', 2], ['signers', 2]],
         trig: 'evidence.revised', submittedBy: 'ortega', rationale: 'Resubmitted against signed agreement revision 2 and signer log revision 2.', day: -3, status: 'proposed' },
+    ],
+    envelopes: [
+      { doc: 'agreement', rev: 1, signers: ['Grace Chen'], day: -6, status: 'completed' },
+      { doc: 'agreement', rev: 2, signers: ['Grace Chen', 'David Chen'], day: -3, status: 'completed' },
     ],
   },
   {

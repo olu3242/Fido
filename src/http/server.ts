@@ -14,7 +14,8 @@ import * as WL from '../platform/waitlist.ts';
 import * as F from '../admin/firm.ts';
 import { html, type Html } from './html.ts';
 import { WORKSPACES, type Workspace } from '../domain/policy.ts';
-import { extraRoutes } from './routes.ts';
+import { extraRoutes, workflowContext } from './routes.ts';
+import * as VW from './views_workflow.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.js': 'text/javascript' };
@@ -302,7 +303,8 @@ async function mfaRoutes(c: Ctx) {
 
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
   const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }]
-    : a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin', label: 'Administration', key: 'admin' }] : [];
+    : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }] : []),
+       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin', label: 'Administration', key: 'admin' }] : [])];
   const badge = a.method === 'demo' ? 'Demo persona · synthetic data' : a.method === 'mock_idp' ? 'Test identity (mock) · staging' : a.actor.environment === 'production' ? 'Signed in' : 'Signed in · staging';
   return send(c.res, status, V.layout({ title, actor: a.actor, active, body, q, nav, badge, noSearch: a.platform }));
 }
@@ -362,7 +364,8 @@ async function getRoutes(c: Ctx, auth: Auth) {
   if (m) {
     const ws = UUID.test(m[1]) ? await R.inSession(c.db, session, q => R.matterWorkspace(q, m[1])) : null;
     if (!ws) return view('Not found', V.notFoundView(), undefined, 404);
-    return view(ws.summary.number, V.matterView(ws), 'matters');
+    const panel = ws.summary.access === 'full' ? await R.inSession(c.db, session, async q => VW.workflowPanel(await workflowContext(q, actor, m[1], ws), auth.csrf, msg, err)) : undefined;
+    return view(ws.summary.number, V.matterView(ws, panel), 'matters');
   }
   if (path === '/app/search') {
     const qs = (url.searchParams.get('q') ?? '').trim().slice(0, 100);

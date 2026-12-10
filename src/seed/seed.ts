@@ -1,6 +1,7 @@
 // Loads the synthetic workspaces (fixtures/workspaces.ts). Deterministic IDs; idempotent per
 // FIXTURE_VERSION. Runs on the privileged connection (it is setup, not a user action) but
 // still writes every document through encrypted storage and records an audit trail.
+import { partyHash } from '../workflow/commands.ts';
 import type { Db, Q } from '../db/client.ts';
 import type { BlobStore } from '../storage/blob.ts';
 import { actionHash, evidenceHash, seedId, type EvidenceRef } from '../core/ids.ts';
@@ -103,8 +104,9 @@ async function seedMatter(q: Q, blobs: BlobStore, m: F.MatterFixture, t: { at: (
   if (m.conflict) {
     const c = m.conflict;
     const hits = c.hits.map(h => ({ ...h, matter_id: seedId('matter:' + F.matters.find(x => x.number === h.matter)!.key) }));
-    await q.query(`insert into conflict_checks(id,firm_id,matter_id,party_list,hits,status,decided_by,created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [k('conflict'), firm, mid, c.parties, JSON.stringify(hits), c.status, c.decidedBy ? pid(c.decidedBy) : null, t.at(c.day, 14)]);
+    await q.query(`insert into conflict_checks(id,firm_id,matter_id,party_list,hits,status,decided_by,decided_at,decision_note,party_hash,created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [k('conflict'), firm, mid, c.parties, JSON.stringify(hits), c.status, c.decidedBy ? pid(c.decidedBy) : null, c.decidedBy ? t.at(c.day, 16) : null,
+       c.decidedBy ? 'No hits on the current party list (sample).' : null, partyHash(m.parties, m.adverse ?? []), t.at(c.day, 14)]);
     await audit(q, firm, null, 'conflict.search_completed', 'conflict_check', k('conflict'), mid, { parties: c.parties.length, hits: c.hits.length }, t.at(c.day, 14), 'conflict-search (mock)');
   }
   for (const [i, d] of (m.deadlines ?? []).entries()) {
@@ -148,6 +150,12 @@ async function seedMatter(q: Q, blobs: BlobStore, m: F.MatterFixture, t: { at: (
       await audit(q, firm, p.verifiedBy ? pid(p.verifiedBy) : null, p.status === 'reported' ? 'payment.reported' : 'payment.simulated_verification', 'payment', k('payment:' + p.ref), mid,
         { mode: p.mode, note: 'mock provider; not confirmation' }, t.at(p.day), p.verifiedBy ? undefined : 'payments-provider (mock)');
     }
+  }
+  for (const [i, e] of (m.envelopes ?? []).entries()) {
+    await q.query(`insert into signing_envelopes(id,firm_id,matter_id,document_id,revision,provider,mode,provider_ref,signers,status,evidence,sent_by,created_at,completed_at)
+                   values ($1,$2,$3,$4,$5,'signing','mock',$6,$7,$8,$9,$10,$11,$11)`,
+      [k('envelope:' + i), firm, mid, docIds[e.doc], e.rev, `mock-env-seed-${m.key}-${i}`, e.signers, e.status,
+       JSON.stringify({ signers: e.signers, simulated: true, note: 'mock signing provider: not provider confirmation' }), pid('ava'), t.at(e.day, 14)]);
   }
   for (const [i, tr] of (m.trust ?? []).entries()) {
     await q.query('insert into trust_snapshots(id,firm_id,matter_id,authority,balance_cents,as_of,mode) values ($1,$2,$3,$4,$5,$6,$7)',

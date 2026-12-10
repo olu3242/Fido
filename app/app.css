@@ -116,3 +116,4 @@ label.check{display:flex;gap:8px;align-items:center;font-weight:400}
 .pub .hero{max-width:560px}
 @media (max-width:900px){.cols{grid-template-columns:1fr}.tbl{display:block;overflow-x:auto}}
 .pub .hero a:not(.btn){color:#fff}.pub .hero code{color:var(--navy)}.pub .hero label{color:#fff}
+textarea{font:inherit;padding:8px 10px;border:1px solid #c9cfdd;border-radius:10px;width:100%}.wf h3{margin-top:18px}.wf details{margin:12px 0}.wf summary{cursor:pointer;font-weight:600}
