@@ -39,6 +39,10 @@ export async function seed(db: Db, blobs: BlobStore, opts: { now?: Date } = {}):
         }
       }
     }
+    // Platform administrator (synthetic): manages the early-access pipeline; no firm membership,
+    // so no matter access anywhere.
+    await q.query('insert into persons(id,display_name,email) values ($1,$2,$3)', [pid('morgan'), 'Morgan Ellery', 'morgan@fido-platform.example']);
+    await q.query(`insert into platform_staff(person_id, role) values ($1, 'platform_admin')`, [pid('morgan')]);
     for (const g of F.groups) {
       await q.query('insert into practice_groups(id,firm_id,name) values ($1,$2,$3)', [seedId('group:' + g.key), fid(g.firm), g.name]);
       for (const m of g.members) await q.query('insert into practice_group_members(firm_id,group_id,person_id) values ($1,$2,$3)', [fid(g.firm), seedId('group:' + g.key), pid(m)]);

@@ -1,0 +1,206 @@
+// B01 firm administration: onboarding, offices, practice areas, policies, staff invitations,
+// role grants, deactivation, matter staffing and restricted-matter grants. Every command runs
+// inside the caller's RLS transaction; role checks here only ever narrow what RLS allows.
+// Hierarchy (owner, office, practice group) never confers matter access: the wall stays in SQL.
+import type { Db, Q } from '../db/client.ts';
+import { Forbidden, type Actor } from '../workspaces/read.ts';
+import { hashToken, token } from '../core/secrets.ts';
+import { deliver } from '../platform/email.ts';
+import type { Role } from '../domain/policy.ts';
+
+export class Invalid extends Error { status = 400; }
+export class Conflict extends Error { status = 409; }
+const ALL_ROLES: Role[] = ['owner', 'manager', 'lawyer', 'intake', 'paralegal', 'finance'];
+/** Managers staff the practice; owners also govern money and ownership. */
+const MANAGER_MAY_INVITE: Role[] = ['lawyer', 'intake', 'paralegal'];
+export const AREA_KEYS = ['estate', 'imm', 'lit', 'family', 'crim', 'pi', 'corp', 're'] as const;
+export const REVIEW_ACTIONS = ['conflict_clearance', 'engagement_approval', 'open_matter', 'deadline_confirmation', 'trust_disbursement'] as const;
+
+const isOwner = (a: Actor) => a.roles.includes('owner');
+const isStaffer = (a: Actor) => isOwner(a) || a.roles.includes('manager');
+export function requireOwner(a: Actor) { if (!isOwner(a)) throw new Forbidden('Only a firm owner can do this.'); }
+export function requireStaffer(a: Actor) { if (!isStaffer(a)) throw new Forbidden('Only an owner or practice manager can do this.'); }
+
+export async function audit(q: Q, a: { id: string }, action: string, subjectType: string, subjectId: string, data: object = {}, matterId: string | null = null) {
+  await q.query(`insert into audit_events(firm_id, actor_person, action, subject_type, subject_id, matter_id, data) values (app_firm(), $1, $2, $3, $4, $5, $6)`,
+    [a.id, action, subjectType, subjectId, matterId, JSON.stringify(data)]);
+}
+
+export async function overview(q: Q, a: Actor) {
+  requireStaffer(a);
+  const [firm] = await q.query(`select id, name, environment, status, jurisdiction, timezone, onboarded_at from firms where id = app_firm()`);
+  const members = await q.query(`select p.id, p.display_name, p.email, m.status, o.name office,
+      array(select r.role from role_grants r where r.person_id = p.id and r.firm_id = m.firm_id and r.revoked_at is null order by r.role) roles
+    from memberships m join persons p on p.id = m.person_id left join offices o on o.id = m.office_id order by m.status, p.display_name`);
+  const invitations = await q.query(`select id, email, roles, expires_at, accepted_at, revoked_at, created_at from invitations order by created_at desc limit 50`);
+  const offices = await q.query(`select id, name, jurisdiction, timezone, is_primary from offices where closed_at is null order by is_primary desc, name`);
+  const areas = await q.query(`select key, enabled from firm_practice_areas`);
+  const [policy] = await q.query(`select version, value, set_at from firm_policies where key = 'approvals' order by version desc limit 1`);
+  return { firm, members, invitations, offices, areas: Object.fromEntries(areas.map(r => [r.key, r.enabled])) as Record<string, boolean>, policy };
+}
+
+export async function updateFirm(q: Q, a: Actor, v: { name: string; timezone: string; jurisdiction: string }) {
+  requireOwner(a);
+  const name = v.name.trim();
+  if (name.length < 2 || name.length > 160) throw new Invalid('Firm name must be 2–160 characters.');
+  if (!/^US-[A-Z]{2}$/.test(v.jurisdiction)) throw new Invalid('Jurisdiction must look like US-IL.');
+  if (!validTimezone(v.timezone)) throw new Invalid('Unknown timezone.');
+  await q.query(`update firms set name = $1, timezone = $2, jurisdiction = $3 where id = app_firm()`, [name, v.timezone, v.jurisdiction]);
+  await audit(q, a, 'firm.updated', 'firm', a.firmId, { name, timezone: v.timezone, jurisdiction: v.jurisdiction });
+}
+export const validTimezone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return /\//.test(tz); } catch { return false; } };
+
+export async function addOffice(q: Q, a: Actor, v: { name: string; jurisdiction: string; timezone: string }) {
+  requireOwner(a);
+  if (!/^US-[A-Z]{2}$/.test(v.jurisdiction) || !validTimezone(v.timezone) || v.name.trim().length < 2) throw new Invalid('Office needs a name, a US-XX jurisdiction and a timezone.');
+  const [{ n }] = await q.query<{ n: number }>(`select count(*)::int n from offices where closed_at is null`);
+  const [o] = await q.query(`insert into offices(id, firm_id, name, jurisdiction, timezone, is_primary) values (gen_random_uuid(), app_firm(), $1, $2, $3, $4) returning id`,
+    [v.name.trim().slice(0, 120), v.jurisdiction, v.timezone, n === 0]);
+  await audit(q, a, 'office.added', 'office', o.id, v);
+  return o.id as string;
+}
+
+export async function setPracticeArea(q: Q, a: Actor, key: string, enabled: boolean) {
+  requireOwner(a);
+  if (!(AREA_KEYS as readonly string[]).includes(key)) throw new Invalid('Unknown practice area.');
+  await q.query(`insert into firm_practice_areas(firm_id, key, enabled, set_by) values (app_firm(), $1, $2, $3)
+    on conflict (firm_id, key) do update set enabled = excluded.enabled, set_by = excluded.set_by, set_at = now()`, [key, enabled, a.id]);
+  await audit(q, a, 'practice_area.set', 'practice_area', key, { enabled });
+}
+
+/** Versioned approval policy (G29). Independence is always by person ID. */
+export async function setApprovalPolicy(q: Q, a: Actor, independent: string[]) {
+  requireOwner(a);
+  const list = [...new Set(independent)].filter(x => (REVIEW_ACTIONS as readonly string[]).includes(x)).sort();
+  const [{ v }] = await q.query<{ v: number }>(`select coalesce(max(version), 0) + 1 v from firm_policies where key = 'approvals'`);
+  await q.query(`insert into firm_policies(firm_id, key, version, value, set_by) values (app_firm(), 'approvals', $1, $2, $3)`,
+    [v, JSON.stringify({ independent_review: list }), a.id]);
+  await audit(q, a, 'policy.approvals.set', 'policy', `approvals@${v}`, { independent_review: list });
+  return v;
+}
+
+export async function completeOnboarding(q: Q, a: Actor) {
+  requireOwner(a);
+  const o = await overview(q, a);
+  const missing: string[] = [];
+  if (o.firm.status !== 'onboarding') throw new Conflict('This firm is not in onboarding.');
+  if (!o.firm.jurisdiction) missing.push('jurisdiction');
+  if (!o.offices.length) missing.push('an office');
+  if (!Object.values(o.areas).some(Boolean)) missing.push('a practice area');
+  if (!o.policy) missing.push('an approval policy');
+  if (missing.length) throw new Invalid('Onboarding needs ' + missing.join(', ') + '.');
+  await q.query(`update firms set status = 'active', onboarded_at = now() where id = app_firm()`);
+  await audit(q, a, 'firm.onboarded', 'firm', a.firmId);
+}
+
+export async function inviteStaff(db: Db, s: { firmId: string; personId: string }, a: Actor, v: { email: string; roles: string[]; officeId?: string | null }, baseUrl: string) {
+  requireStaffer(a);
+  const email = v.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Invalid('Enter a valid email address.');
+  const roles = [...new Set(v.roles)] as Role[];
+  if (!roles.length || roles.some(r => !ALL_ROLES.includes(r))) throw new Invalid('Choose at least one valid role.');
+  if (!isOwner(a) && roles.some(r => !MANAGER_MAY_INVITE.includes(r))) throw new Forbidden('Practice managers may invite lawyers, intake and paralegals only.');
+  const t = token();
+  const id = await db.tx({ firmId: s.firmId, personId: s.personId }, async q => {
+    const [dupe] = await q.query(`select 1 from memberships m join persons p on p.id = m.person_id where lower(p.email) = $1 and m.status = 'active'`, [email]);
+    if (dupe) throw new Conflict('That person is already an active member.');
+    try {
+      const [r] = await q.query(`insert into invitations(id, firm_id, email, roles, office_id, invited_by, token_hash, expires_at)
+        values (gen_random_uuid(), app_firm(), $1, $2::text[], $3, $4, $5, now() + interval '7 days') returning id`,
+        [email, roles, v.officeId || null, a.id, hashToken(t)]);
+      await audit(q, a, 'invitation.created', 'invitation', r.id, { email, roles });
+      return r.id as string;
+    } catch (e) {
+      if (/one_open_invitation/.test((e as Error).message)) throw new Conflict('An open invitation already exists for that email.');
+      throw e;
+    }
+  });
+  await deliver(db, { kind: 'staff_invitation', to: email, idempotencyKey: 'invite:' + hashToken(t), subject: `You are invited to ${a.firmName} on Fido`,
+    text: `${a.name} invited you to ${a.firmName} on Fido as ${roles.join(', ')}.\nAccept within 7 days: ${baseUrl}/app/invite?token=${t}\nYou will sign in with your identity provider and set up multi-factor authentication.` });
+  return id;
+}
+export async function revokeInvitation(q: Q, a: Actor, id: string) {
+  requireStaffer(a);
+  const r = await q.query(`update invitations set revoked_at = now(), revoked_by = $2 where id = $1 and accepted_at is null and revoked_at is null returning id`, [id, a.id]);
+  if (!r.length) throw new Conflict('Invitation is not open.');
+  await audit(q, a, 'invitation.revoked', 'invitation', id);
+}
+
+async function activeMember(q: Q, personId: string) {
+  const [m] = await q.query(`select status from memberships where person_id = $1`, [personId]);
+  if (!m) throw new Invalid('Not a member of this firm.');
+  return m.status as string;
+}
+async function ownerCount(q: Q) {
+  const [{ n }] = await q.query<{ n: number }>(`select count(distinct r.person_id)::int n from role_grants r join memberships m on m.person_id = r.person_id and m.firm_id = r.firm_id and m.status = 'active' where r.role = 'owner' and r.revoked_at is null`);
+  return n;
+}
+export async function grantRole(q: Q, a: Actor, personId: string, role: string) {
+  requireOwner(a);
+  if (!ALL_ROLES.includes(role as Role)) throw new Invalid('Unknown role.');
+  if ((await activeMember(q, personId)) !== 'active') throw new Conflict('Membership is not active.');
+  const r = await q.query(`insert into role_grants(id, firm_id, person_id, role, granted_by) values (gen_random_uuid(), app_firm(), $1, $2, $3) on conflict do nothing returning id`, [personId, role, a.id]);
+  if (r.length) await audit(q, a, 'role.granted', 'person', personId, { role });
+}
+export async function revokeRole(q: Q, a: Actor, personId: string, role: string) {
+  requireOwner(a);
+  if (role === 'owner' && (await ownerCount(q)) <= 1) {
+    const [still] = await q.query(`select 1 from role_grants where person_id = $1 and role = 'owner' and revoked_at is null`, [personId]);
+    if (still) throw new Conflict('A firm must keep at least one owner.');
+  }
+  const r = await q.query(`update role_grants set revoked_at = now() where person_id = $1 and role = $2 and revoked_at is null returning id`, [personId, role]);
+  if (r.length) await audit(q, a, 'role.revoked', 'person', personId, { role });
+}
+/** Deactivation ends access at once: sessions are revoked by trigger, memberships re-checked per request. */
+export async function deactivate(q: Q, a: Actor, personId: string, reason: string) {
+  requireOwner(a);
+  if (personId === a.id) throw new Conflict('You cannot deactivate yourself.');
+  if (!reason.trim()) throw new Invalid('Give a reason.');
+  const r = await q.query(`update memberships set status = 'deactivated', changed_at = now() where person_id = $1 and status = 'active' returning person_id`, [personId]);
+  if (!r.length) throw new Conflict('Membership is not active.');
+  if ((await ownerCount(q)) < 1) throw new Conflict('A firm must keep at least one active owner.');
+  await audit(q, a, 'membership.deactivated', 'person', personId, { reason: reason.trim().slice(0, 300) });
+}
+
+// ---------- matter staffing (managers staff; the wall still decides who can see) ----------
+const KINDS = ['responsible', 'reviewing', 'assigned', 'backup', 'intake', 'team'] as const;
+export async function assignMatter(q: Q, a: Actor, matterId: string, personId: string, kind: string) {
+  requireStaffer(a);
+  if (!(KINDS as readonly string[]).includes(kind)) throw new Invalid('Unknown assignment kind.');
+  const [m] = await q.query(`select id from matters where id = $1 and can_see_matter(id)`, [matterId]);
+  if (!m) throw new Forbidden('Matter not available.');
+  if ((await activeMember(q, personId)) !== 'active') throw new Conflict('Membership is not active.');
+  const roles = (await q.query<{ role: string }>(`select role from role_grants where person_id = $1 and revoked_at is null`, [personId])).map(r => r.role);
+  if (['responsible', 'reviewing', 'assigned', 'backup'].includes(kind) && !roles.includes('lawyer')) throw new Conflict('Only a lawyer can hold that assignment.');
+  if (kind === 'intake' && !roles.includes('intake')) throw new Conflict('Only intake staff can hold the intake assignment.');
+  const [dupe] = await q.query(`select 1 from matter_assignments where matter_id = $1 and person_id = $2 and kind = $3 and ended_at is null`, [matterId, personId, kind]);
+  if (dupe) return;
+  if (kind === 'responsible') await q.query(`update matter_assignments set ended_at = now(), ended_reason = 'reassigned' where matter_id = $1 and kind = 'responsible' and ended_at is null`, [matterId]);
+  await q.query(`insert into matter_assignments(id, firm_id, matter_id, person_id, kind, assigned_by) values (gen_random_uuid(), app_firm(), $1, $2, $3, $4)`, [matterId, personId, kind, a.id]);
+  await audit(q, a, 'matter.assigned', 'matter', matterId, { person: personId, kind }, matterId);
+}
+export async function endAssignment(q: Q, a: Actor, matterId: string, personId: string, kind: string, reason: string) {
+  requireStaffer(a);
+  if (kind === 'responsible') throw new Conflict('Assign a new responsible lawyer instead; a matter always has one.');
+  const r = await q.query(`update matter_assignments set ended_at = now(), ended_reason = $4 where matter_id = $1 and person_id = $2 and kind = $3 and ended_at is null returning id`,
+    [matterId, personId, kind, reason.slice(0, 200) || 'ended']);
+  if (r.length) await audit(q, a, 'matter.unassigned', 'matter', matterId, { person: personId, kind }, matterId);
+}
+/** Restricted-matter grants come from the responsible lawyer, never from firm hierarchy. */
+async function requireResponsible(q: Q, a: Actor, matterId: string) {
+  const [r] = await q.query(`select 1 from matter_assignments where matter_id = $1 and person_id = $2 and kind = 'responsible' and ended_at is null`, [matterId, a.id]);
+  if (!r || !a.roles.includes('lawyer')) throw new Forbidden('Only the responsible lawyer can grant or revoke access to this matter.');
+}
+export async function grantAccess(q: Q, a: Actor, matterId: string, personId: string, reason: string) {
+  await requireResponsible(q, a, matterId);
+  if (!reason.trim()) throw new Invalid('Give a reason for the grant.');
+  if ((await activeMember(q, personId)) !== 'active') throw new Conflict('Membership is not active.');
+  const [g] = await q.query(`insert into matter_grants(id, firm_id, matter_id, person_id, granted_by, reason) values (gen_random_uuid(), app_firm(), $1, $2, $3, $4) returning id`,
+    [matterId, personId, a.id, reason.trim().slice(0, 300)]);
+  await audit(q, a, 'matter.access_granted', 'matter_grant', g.id, { person: personId }, matterId);
+}
+export async function revokeAccess(q: Q, a: Actor, matterId: string, personId: string) {
+  await requireResponsible(q, a, matterId);
+  const r = await q.query(`update matter_grants set revoked_at = now(), revoked_by = $3 where matter_id = $1 and person_id = $2 and revoked_at is null returning id`, [matterId, personId, a.id]);
+  if (r.length) await audit(q, a, 'matter.access_revoked', 'matter', matterId, { person: personId }, matterId);
+}

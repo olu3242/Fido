@@ -158,10 +158,12 @@ test('mock payments are never shown as confirmation', async () => {
   const sim = s[1].blockers.find(b => b.code === 'payment_simulated')!;
   assert.match(sim.text, /mock mode; not provider confirmation/);
   assert.equal(sim.severity, 'warn', 'demo firm: labeled warning');
-  await w.db.admin.query(`update firms set environment = 'production' where id = $1`, [firm('juniper')]);
+  await assert.rejects(w.db.admin.query(`update firms set environment = 'production' where id = $1`, [firm('juniper')]),
+    /production firms are disabled until release certification/, 'live client onboarding stays gated');
+  await w.db.admin.query(`update firms set environment = 'staging' where id = $1`, [firm('juniper')]);
   try {
     const p = await as(w, 'dana', q => R.matterSummaries(q, { ids: [matter('m1006')] }));
-    assert.equal(p[0].blockers.find(b => b.code === 'payment_simulated')!.severity, 'block', 'production: hard blocker');
+    assert.equal(p[0].blockers.find(b => b.code === 'payment_simulated')!.severity, 'block', 'any non-demo firm: hard blocker');
   } finally { await w.db.admin.query(`update firms set environment = 'demo' where id = $1`, [firm('juniper')]); }
 });
 

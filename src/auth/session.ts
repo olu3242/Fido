@@ -1,63 +1,114 @@
-// Demo authentication: sign in as a seeded synthetic persona. Clearly labeled, and refused
-// when FIDO_ENV=production (live identity + staff MFA are a separate release gate).
-// Sessions are HMAC-signed cookies; the server re-checks membership on every request.
-import { createHmac, timingSafeEqual } from 'node:crypto';
+// Server-side sessions. The cookie carries `<session id>.<random token>`; the database keeps only
+// the token's hash. Every request re-checks the row (expiry, revocation) and then membership.
+// Methods: `demo` (seeded personas in demo firms only, refused in production), `mock_idp`
+// (labeled test identity provider, refused in production) and `oidc` (live provider).
+// Staff sessions from an identity provider need a verified MFA factor before any workspace opens.
 import type { Db } from '../db/client.ts';
+import { hashToken, safeEqual, token, seal, unseal } from '../core/secrets.ts';
+import { matchStep, newTotpSecret } from './totp.ts';
 
-export type SessionData = { p: string; f: string; exp: number };
-const COOKIE = 'fido_session';
+export const COOKIE = 'fido_session';
 const TTL_MS = 8 * 60 * 60 * 1000;
+export type Method = 'demo' | 'mock_idp' | 'oidc';
+export type SessionRow = { id: string; person_id: string; firm_id: string | null; method: Method; mfa_verified_at: string | null; expires_at: string };
 
 export function authMode(): 'demo' {
   if (process.env.FIDO_ENV === 'production') {
-    throw new Error('Demo sign-in is disabled in production; a live identity provider with staff MFA is not implemented yet.');
+    throw new Error('Demo sign-in is disabled in production; use the live identity provider with staff MFA.');
   }
   return 'demo';
 }
 
-export function sessionSecret(): string {
-  const s = process.env.FIDO_SESSION_SECRET;
-  if (s && s.length >= 32) return s;
-  if (process.env.FIDO_ENV === 'production') throw new Error('FIDO_SESSION_SECRET (>= 32 chars) is required');
-  return 'fido-demo-session-secret-synthetic-data-only';
+export async function createSession(db: Db, o: { personId: string; firmId: string | null; method: Method; mfa?: boolean }): Promise<string> {
+  const id = token(18), tok = token(32);
+  await db.admin.query(
+    `insert into auth_sessions(id, token_hash, person_id, firm_id, method, mfa_verified_at, expires_at)
+     values ($1, $2, $3, $4, $5, $6, now() + ($7 || ' milliseconds')::interval)`,
+    [id, hashToken(tok), o.personId, o.firmId, o.method, o.mfa ? new Date() : null, String(TTL_MS)]);
+  return `${id}.${tok}`;
 }
 
-const b64 = (s: string) => Buffer.from(s).toString('base64url');
-const sign = (body: string, secret: string) => createHmac('sha256', secret).update(body).digest('base64url');
-
-export function encodeSession(d: SessionData, secret = sessionSecret()): string {
-  const body = b64(JSON.stringify(d));
-  return `${body}.${sign(body, secret)}`;
+export async function loadSession(db: Db, cookieValue: string | undefined): Promise<SessionRow | null> {
+  const [id, tok] = (cookieValue ?? '').split('.');
+  if (!id || !tok || id.length > 40 || tok.length > 60) return null;
+  const [s] = await db.admin.query<SessionRow & { token_hash: string }>(
+    `update auth_sessions set last_seen_at = now() where id = $1 and revoked_at is null and expires_at > now()
+     returning id, token_hash, person_id, firm_id, method, mfa_verified_at, expires_at`, [id]);
+  if (!s || !safeEqual(s.token_hash, hashToken(tok))) return null;
+  return s;
 }
+export const revokeSession = (db: Db, id: string, reason: string) =>
+  db.admin.query(`update auth_sessions set revoked_at = now(), revoked_reason = $2 where id = $1 and revoked_at is null`, [id, reason]);
+export const needsMfa = (s: SessionRow) => s.method !== 'demo' && !s.mfa_verified_at;
 
-export function decodeSession(raw: string | undefined, secret = sessionSecret(), now = Date.now()): SessionData | null {
-  if (!raw) return null;
-  const [body, mac] = raw.split('.');
-  if (!body || !mac) return null;
-  const want = Buffer.from(sign(body, secret)), got = Buffer.from(mac);
-  if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
-  try {
-    const d = JSON.parse(Buffer.from(body, 'base64url').toString()) as SessionData;
-    return typeof d.p === 'string' && typeof d.f === 'string' && d.exp > now ? d : null;
-  } catch { return null; }
-}
-
-export function sessionCookie(d: Omit<SessionData, 'exp'>, secure: boolean): string {
-  const v = encodeSession({ ...d, exp: Date.now() + TTL_MS });
-  return `${COOKIE}=${v}; Path=/app; HttpOnly; SameSite=Lax; Max-Age=${TTL_MS / 1000}${secure ? '; Secure' : ''}`;
+export function sessionCookie(value: string, secure: boolean): string {
+  return `${COOKIE}=${value}; Path=/app; HttpOnly; SameSite=Lax; Max-Age=${TTL_MS / 1000}${secure ? '; Secure' : ''}`;
 }
 export const clearCookie = () => `${COOKIE}=; Path=/app; HttpOnly; SameSite=Lax; Max-Age=0`;
-export function readCookie(header: string | undefined): string | undefined {
-  return header?.split(';').map(s => s.trim()).find(s => s.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
+export function readCookie(header: string | undefined, name = COOKIE): string | undefined {
+  return header?.split(';').map(s => s.trim()).find(s => s.startsWith(name + '='))?.slice(name.length + 1);
 }
 
-/** Demo persona directory (privileged read; demo only). */
+/** Demo persona directory (privileged read; demo firms only, refused in production). */
 export async function demoDirectory(db: Db) {
   authMode();
-  return db.admin.query<{ person_id: string; name: string; firm_id: string; firm: string; title: string | null; roles: string[] }>(`
+  const staff = await db.admin.query<{ person_id: string; name: string; firm_id: string | null; firm: string; title: string | null; roles: string[] }>(`
     select p.id person_id, p.display_name name, f.id firm_id, f.name firm, pr.title,
            array(select r.role from role_grants r where r.person_id = p.id and r.firm_id = f.id and r.revoked_at is null order by r.role) roles
       from persons p join memberships m on m.person_id = p.id and m.status = 'active' join firms f on f.id = m.firm_id
       left join profiles pr on pr.person_id = p.id and pr.firm_id = f.id
      where f.environment = 'demo' order by f.name, p.display_name`);
+  const platform = await db.admin.query<{ person_id: string; name: string }>(`
+    select p.id person_id, p.display_name name from platform_staff s join persons p on p.id = s.person_id
+     where s.revoked_at is null and p.email like '%.example' order by p.display_name`);
+  return [...staff, ...platform.map(p => ({ ...p, firm_id: null, firm: 'Fido platform · Sample', title: 'Platform administrator', roles: ['platform_admin'] }))];
+}
+
+// ---------- MFA (TOTP + single-use recovery codes) ----------
+export async function mfaState(db: Db, personId: string): Promise<'none' | 'pending' | 'active'> {
+  const [f] = await db.admin.query(`select confirmed_at from mfa_factors where person_id = $1 and disabled_at is null`, [personId]);
+  return !f ? 'none' : f.confirmed_at ? 'active' : 'pending';
+}
+export async function beginEnrollment(db: Db, personId: string): Promise<string> {
+  if ((await mfaState(db, personId)) === 'active') throw new Error('An MFA factor is already active.');
+  const secret = newTotpSecret();
+  await db.admin.query(`delete from mfa_factors where person_id = $1 and confirmed_at is null`, [personId]);
+  await db.admin.query(`insert into mfa_factors(id, person_id, kind, secret_enc) values (gen_random_uuid(), $1, 'totp', $2)`,
+    [personId, seal(secret, 'mfa:' + personId)]);
+  return secret;
+}
+export async function pendingSecret(db: Db, personId: string): Promise<string | null> {
+  const [f] = await db.admin.query(`select secret_enc from mfa_factors where person_id = $1 and disabled_at is null and confirmed_at is null`, [personId]);
+  return f ? unseal(f.secret_enc, 'mfa:' + personId) : null;
+}
+/** Consume a TOTP step once (replay protection). Returns true if accepted. */
+async function useCode(db: Db, personId: string, code: string, confirmed: boolean): Promise<boolean> {
+  const [f] = await db.admin.query(`select id, secret_enc, last_step from mfa_factors where person_id = $1 and disabled_at is null and (confirmed_at is not null) = $2`, [personId, confirmed]);
+  if (!f) return false;
+  const step = matchStep(unseal(f.secret_enc, 'mfa:' + personId), code.trim());
+  if (step === null) return false;
+  const r = await db.admin.query(`update mfa_factors set last_step = $2, confirmed_at = coalesce(confirmed_at, now())
+    where id = $1 and (last_step is null or last_step < $2) returning id`, [f.id, step]);
+  return r.length === 1;
+}
+export async function confirmEnrollment(db: Db, personId: string, code: string): Promise<string[] | null> {
+  if (!(await useCode(db, personId, code, false))) return null;
+  const codes = Array.from({ length: 10 }, () => token(6).replace(/[-_]/g, 'x').slice(0, 8).toLowerCase());
+  await db.admin.query(`delete from mfa_recovery_codes where person_id = $1`, [personId]);
+  for (const c of codes) await db.admin.query(`insert into mfa_recovery_codes(person_id, code_hash) values ($1, $2)`, [personId, hashToken('rc:' + c)]);
+  return codes;
+}
+export async function verifyMfa(db: Db, personId: string, code: string): Promise<boolean> {
+  const c = code.trim().toLowerCase();
+  if (/^\d{6}$/.test(c)) return useCode(db, personId, c, true);
+  const r = await db.admin.query(`update mfa_recovery_codes set used_at = now() where person_id = $1 and code_hash = $2 and used_at is null returning 1`,
+    [personId, hashToken('rc:' + c)]);
+  return r.length === 1;
+}
+export const markMfaVerified = (db: Db, sessionId: string) =>
+  db.admin.query(`update auth_sessions set mfa_verified_at = now() where id = $1`, [sessionId]);
+/** Bounded attempts per key (true while allowed). */
+export async function allow(db: Db, bucket: string, windowS: number, max: number): Promise<boolean> {
+  const [r] = await db.admin.query<{ ok: boolean }>(`select rate_hit($1, $2, $3) ok`, [bucket, windowS, max]);
+  return r.ok;
 }

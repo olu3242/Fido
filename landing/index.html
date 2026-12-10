@@ -210,6 +210,22 @@ details[open] summary::after{transform:rotate(45deg)}
 details p{color:var(--muted);margin:10px 0 0}details[open] p{animation:rise .4s var(--ease)}
 form{display:grid;gap:10px;max-width:420px;margin-top:18px}input{padding:11px;border:1px solid #9aa3b8;border-radius:10px;font:inherit}
 .note{background:#fff7e6;border:1px solid var(--amber);border-radius:10px;padding:10px 12px;font-size:14px}
+.mig{list-style:none;margin:36px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:14px;counter-reset:m}
+.mig li{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px;display:grid;gap:8px;align-content:start;position:relative}
+.mig li::before{counter-increment:m;content:counter(m);position:absolute;right:14px;top:12px;font:400 22px var(--serif);color:var(--indigo)}
+.mig .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#eef1fa;color:var(--indigo)}.mig .ic svg{width:22px;height:22px}
+.mig span{color:var(--muted);font-size:14.5px}
+.mig-src{display:grid;grid-template-columns:2fr 1fr;gap:24px;margin-top:28px;align-items:center}
+.mig-src>div{min-width:0}.srcs{list-style:none;margin:10px 0;padding:0;display:grid;gap:8px}.srcs li{flex-wrap:wrap;display:flex;justify-content:space-between;gap:12px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.mig-cta{background:linear-gradient(160deg,var(--navy),#1c2f63);color:#fff;border-radius:18px;padding:24px}.mig-cta p{margin:0 0 14px}
+.fine{font-size:13px;color:var(--muted)}
+.wl{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;display:grid;gap:12px;box-shadow:0 18px 40px #13233f14}
+.wl label{display:grid;gap:5px;font-weight:500;font-size:14.5px}.wl input,.wl select{font:inherit;padding:10px 12px;border:1px solid #c9cfdd;border-radius:10px;background:#fff;color:var(--navy);width:100%}
+.wl .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.wl fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0}.wl legend{font-weight:500;font-size:14.5px;padding:0 4px}
+.wl .opts{display:grid;grid-template-columns:1fr 1fr;gap:6px}.wl .ck{display:flex;gap:8px;align-items:flex-start;font-weight:400}.wl .ck input{width:auto;margin-top:4px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+@media (max-width:1060px){.mig{grid-template-columns:1fr 1fr}.mig-src{grid-template-columns:1fr}}
+@media (max-width:600px){.mig{grid-template-columns:1fr}.wl .two,.wl .opts{grid-template-columns:1fr}}
 .pilot-art{margin-top:26px;border-radius:18px;border:1px solid var(--line)}
 /* footer */
 footer{background:var(--navy);color:#c9d2e6;padding:56px 0 32px;font-size:14px}
@@ -244,14 +260,14 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <a class="brand" href="#top"><img src="assets/fido-mark.png" alt="" width="30" height="30">Fido</a>
 <button id="menu" aria-expanded="false" aria-controls="links">Menu</button>
 <ul id="links"><li><a href="#platform">Platform</a></li><li><a href="#solutions">Solutions</a></li><li><a href="#ai">AI workforce</a></li><li><a href="#trust">Trust accounting</a></li><li class="opt"><a href="#walkthrough">Demo</a></li><li><a href="#resources">Resources</a></li>
-<li class="sep" aria-hidden="true"></li><li><a href="/app/sign-in">Demo sign-in</a></li><li><a class="mini" href="#pilot">Request a demo</a></li></ul>
+<li class="sep" aria-hidden="true"></li><li><a href="/app/sign-in">Demo sign-in</a></li><li><a class="mini" href="#pilot">Join the waitlist</a></li></ul>
 </nav></div></header>
 <main id="top">
 <div class="hero"><div class="grain" aria-hidden="true"></div><div class="wrap"><div>
 <span class="eyebrow"><i aria-hidden="true"></i>Practice management for small U.S. law firms</span>
 <h1 id="headline">Every matter has a <em>next step.</em></h1>
 <p>Fido is practice management for small firms that shows who owns each matter, what happens next, what is blocking it, and the evidence behind every decision.</p>
-<div class="cta"><a class="btn" href="#pilot">Request a demo<svg aria-hidden="true"><use href="#i-next"/></svg></a><a class="btn ghost" href="#platform">Explore the platform</a></div>
+<div class="cta"><a class="btn" href="#pilot">Join the waitlist<svg aria-hidden="true"><use href="#i-next"/></svg></a><a class="btn ghost" href="#platform">Explore the platform</a></div>
 <p class="fine">Pilot stage. Demo data is synthetic.</p></div>
 <div class="stage">
 <div class="photo"><span class="ph-tag">Illustrative photo</span>
@@ -404,6 +420,23 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <div class="area rv" style="--i:7"><svg aria-hidden="true"><use href="#i-re"/></svg><b>Real estate</b><span class="st road">Roadmap</span></div></div>
 <p class="lead rv" style="margin-top:22px">Court-rule calculation, e-filing, hourly and contingency billing, native trust accounting and legal research each have separate release gates.</p></div></section>
 
+<section id="migrate" class="alt"><div class="wrap"><div class="rv"><div class="kicker">Migration</div><h2>Switch to Fido without starting over.</h2>
+<p class="lead">Bring your clients, matters, documents and financial history into one connected legal practice workspace through a guided, secure migration experience.</p></div>
+<ol class="mig">
+<li class="rv" style="--i:0"><span class="ic"><svg aria-hidden="true"><use href="#i-integrations"/></svg></span><b>Connect or upload</b><span>Upload a structured export from your current system.</span></li>
+<li class="rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><b>Map and validate</b><span>Fields map to Fido records. Duplicates, gaps and broken links are reported, never silently dropped.</span></li>
+<li class="rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-analytics"/></svg></span><b>Dry run</b><span>A full rehearsal that writes nothing, with counts reconciled against the source.</span></li>
+<li class="rv" style="--i:3"><span class="ic"><svg aria-hidden="true"><use href="#i-person"/></svg></span><b>Approve and import</b><span>A firm administrator approves scope. Imports run as resumable background jobs.</span></li>
+<li class="rv" style="--i:4"><span class="ic"><svg aria-hidden="true"><use href="#i-trust"/></svg></span><b>Reconcile and cut over</b><span>Financial balances are reconciled separately from record counts. Trust balances stay with your current system until reconciled and approved.</span></li>
+</ol>
+<div class="mig-src rv"><div><h3>Sources</h3><ul class="srcs">
+<li><span>Clio (CSV export)</span><span class="st dev">In development</span></li>
+<li><span>Universal CSV</span><span class="st dev">In development</span></li>
+<li><span>MyCase, PracticePanther, Smokeball, Filevine, LEAP, CosmoLex</span><span class="st road">Planned · pending format verification</span></li></ul>
+<p class="fine">Product names are trademarks of their owners. Fido is not affiliated with or endorsed by them. Passwords, MFA secrets and sessions are never migrated.</p></div>
+<div class="mig-cta"><p>Planning a move? Tell us what you use today.</p><a class="btn" href="#pilot">Join the waitlist<svg aria-hidden="true"><use href="#i-next"/></svg></a></div></div>
+</div></section>
+
 <section id="security" class="band"><img src="assets/fido/images/fido-law-firm-exterior-1600.webp" srcset="assets/fido/images/fido-law-firm-exterior-640.webp 640w, assets/fido/images/fido-law-firm-exterior-1024.webp 1024w, assets/fido/images/fido-law-firm-exterior-1600.webp 1600w" sizes="100vw" width="1672" height="941" loading="lazy" decoding="async" alt="Entrance of a limestone and glass office building with a dark canopy, lit by low sun. Illustrative photo."><span class="ph-tag">Illustrative photo</span>
 <div class="wrap"><div class="head rv"><div class="kicker">Security and governance</div><h2>Confidentiality enforced in the database</h2>
 <p class="lead">Access is checked on the server for every request, search and download, and again inside the database itself.</p></div>
@@ -417,9 +450,27 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 </div>
 <p class="lead rv" style="margin-top:26px;font-size:14px">Verified by automated tests on synthetic data. This is not an independent audit or a compliance certification. Production sign-in and staff MFA are not built yet; the demo uses labeled sample personas.</p></div></section>
 
-<section id="pilot" class="alt"><div class="wrap"><div class="row"><div class="rv"><div class="kicker">Pilot</div><h2>Pilot scope</h2><p class="lead">One U.S. firm, one office, one practice workflow, one routine flat-fee engagement. Practice area and jurisdiction are confirmed with the pilot firm. Demo and test data are synthetic.</p><p class="lead">Trust balances stay with a firm-approved external authority until native trust controls are verified. Providers run in labeled mock or live modes.</p></div>
-<div class="rv" style="--i:1"><div class="note">Request access is not connected yet. This form does not send anything.</div><form onsubmit="return false"><label for="em">Work email</label><input id="em" type="email" disabled><button class="btn" disabled>Request a demo</button></form>
-<img class="pilot-art" src="assets/scene-closeout.svg" alt="" loading="lazy" width="400" height="260"></div></div></div></section>
+<section id="pilot"><div class="wrap"><div class="row"><div class="rv"><div class="kicker">Early access</div><h2>Join the waitlist</h2><p class="lead">Be among the first law firms to use Fido. The pilot is one U.S. firm, one office, one practice workflow and one routine flat-fee engagement, set up with the product team.</p>
+<p class="lead">We confirm your email before anything else. Do not include client or matter information.</p><img class="pilot-art" src="assets/scene-closeout.svg" alt="" loading="lazy" width="400" height="260"></div>
+<form class="wl rv" style="--i:1" method="post" action="/early-access" novalidate>
+<input type="hidden" name="ft" value="__FORM_TOKEN__"><div class="hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+<label>Full name<input name="full_name" required maxlength="120" autocomplete="name"></label>
+<label>Business email<input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+<label>Law firm name<input name="firm_name" required maxlength="160" autocomplete="organization"></label>
+<div class="two"><label>Firm size<select name="firm_size" required><option value="">Choose</option><option value="solo">Solo practitioner</option><option value="2-5">2–5 people</option><option value="6-20">6–20 people</option><option value="21-50">21–50 people</option><option value="51+">51+ people</option></select></label>
+<label>Your role<select name="role" required><option value="">Choose</option><option value="owner">Owner / managing partner</option><option value="partner">Partner</option><option value="attorney">Attorney</option><option value="operations">Operations / practice manager</option><option value="it">IT / technology</option><option value="other">Other</option></select></label></div>
+<label>Current practice management software<select name="platform" required><option value="">Choose</option><option value="clio">Clio</option><option value="mycase">MyCase</option><option value="practicepanther">PracticePanther</option><option value="smokeball">Smokeball</option><option value="filevine">Filevine</option><option value="leap">LEAP</option><option value="cosmolex">CosmoLex</option><option value="other">Other / spreadsheets</option><option value="none">None yet</option></select></label>
+<fieldset><legend>What are you interested in?</legend><div class="opts">
+<label class="ck"><input type="checkbox" name="interests" value="early_access">Early access</label><label class="ck"><input type="checkbox" name="interests" value="demo">Personalized demonstration</label>
+<label class="ck"><input type="checkbox" name="interests" value="migration">Migration assistance</label><label class="ck"><input type="checkbox" name="interests" value="ai">AI automation</label>
+<label class="ck"><input type="checkbox" name="interests" value="trust">Trust accounting</label><label class="ck"><input type="checkbox" name="interests" value="design_partner">Design partner program</label></div></fieldset>
+<div class="two"><label>State (optional)<input name="jurisdiction" placeholder="US-IL" maxlength="5" pattern="US-[A-Za-z]{2}"></label>
+<label>Main practice area (optional)<select name="practice_area"><option value="">Choose</option><option value="estate">Estate planning</option><option value="imm">Immigration</option><option value="lit">Civil litigation</option><option value="family">Family law</option><option value="crim">Criminal defense</option><option value="pi">Personal injury</option><option value="corp">Corporate</option><option value="re">Real estate</option></select></label></div>
+<label class="ck"><input type="checkbox" name="consent" value="yes" required>I agree to be contacted about my Fido early-access request.</label>
+<label class="ck"><input type="checkbox" name="marketing" value="yes">Also send me occasional product updates (optional).</label>
+<button class="btn">Join the waitlist<svg aria-hidden="true"><use href="#i-next"/></svg></button>
+<p class="fine">You can withdraw at any time with the link in our email. The privacy policy is not yet published; we use these details only to respond to this request. Email runs in a simulated mode in this pilot build.</p>
+</form></div></div></section>
 
 <section id="resources"><div class="wrap"><div class="kicker rv">Resources</div><h2 class="rv">Questions firms ask</h2>
 <div class="faq">
@@ -432,7 +483,8 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <details class="rv"><summary>Does Fido handle trust accounting?</summary><p>Not for client funds yet. In the pilot, a firm-approved external system is the authority. A native ledger with three-way reconciliation is in development and will not hold live funds until it is independently certified.</p></details>
 <details class="rv"><summary>How is client confidentiality protected?</summary><p>Firms are isolated from each other in the database, restricted matters are visible only to assigned or granted people, and documents are encrypted at rest. See Security and governance above for what has been tested.</p></details>
 </div><div>
-<details class="rv"><summary>Can we migrate from our current system?</summary><p>Migration tooling is planned, not available. Imports are designed to run as dry runs that reconcile record counts before anything is written.</p></details>
+<details class="rv"><summary>Can we migrate from our current system?</summary><p>Migration tooling is in development, starting with Clio CSV exports and a universal CSV format. Every import runs first as a dry run that writes nothing and reconciles counts. Other systems are planned once their export formats are verified.</p></details>
+<details class="rv"><summary>What happens to our trust balances during migration?</summary><p>Your current system stays authoritative. Trust balances are reconciled separately from record counts and need explicit approval. No migration step switches trust authority on its own.</p></details>
 <details class="rv"><summary>Does it connect to our accounting software?</summary><p>Not yet. An accounting export adapter is planned, with separate mock and live modes.</p></details>
 <details class="rv"><summary>How does onboarding work?</summary><p>The pilot is one firm, one office and one practice workflow, set up together with the product team.</p></details>
 <details class="rv"><summary>Can I use it on my phone?</summary><p>The site and demo workspaces are responsive and work in a mobile browser. There is no native mobile app.</p></details>
@@ -443,7 +495,7 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <footer><div class="wrap"><div class="cols">
 <div><span class="brand" style="font-size:18px"><img src="assets/fido-mark.png" alt="" width="24" height="24">Fido</span><p style="margin:12px 0 0;max-width:34ch">Practice management for small U.S. law firms. Pilot stage. Sample content, not legal advice.</p></div>
 <nav aria-label="Product"><h2>Product</h2><ul><li><a href="#platform">Platform</a></li><li><a href="#ai">AI workforce</a></li><li><a href="#trust">Trust accounting</a></li><li><a href="#security">Security</a></li></ul></nav>
-<nav aria-label="Resources"><h2>Resources</h2><ul><li><a href="#walkthrough">Product demonstration</a></li><li><a href="#resources">Questions</a></li><li><a href="#pilot">Pilot scope</a></li><li><a href="/app/sign-in">Demo sign-in</a></li></ul></nav>
+<nav aria-label="Resources"><h2>Resources</h2><ul><li><a href="#walkthrough">Product demonstration</a></li><li><a href="#resources">Questions</a></li><li><a href="#migrate">Migration</a></li><li><a href="#pilot">Join the waitlist</a></li><li><a href="/app/sign-in">Demo sign-in</a></li></ul></nav>
 <div><h2>Company</h2><ul><li>Contact details: not yet published</li><li>Privacy policy: not yet published</li><li>Terms: not yet published</li></ul></div>
 </div>
 <div class="legal"><span>Synthetic data · Browser-local demos · Illustrations are fictional</span><span>Photography is illustrative and does not show Fido customers, staff or partner firms. Screenshots show the demo build with synthetic data.</span></div></div></footer>

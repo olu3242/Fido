@@ -97,3 +97,22 @@ body.bare .main{max-width:980px;margin:0 auto}
 .tbl.mt td{border:0;padding:2px 0}.tbl.mt td:nth-child(2),.tbl.mt td:nth-child(4),.tbl.mt td:nth-child(5){grid-column:1/-1}
 .tbl.mt td:nth-child(4)::before{content:"Owner · ";color:var(--muted);font-size:12.5px}.tbl.mt td:nth-child(5)::before{content:"Next · ";color:var(--muted);font-size:12.5px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* B01 admin + public pages */
+.stack{display:grid;gap:10px;max-width:520px}.stack label{display:grid;gap:4px;font-weight:500}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+input,select{font:inherit;padding:8px 10px;border:1px solid #c9cfdd;border-radius:10px;background:#fff;color:var(--ink)}
+label.check{display:flex;gap:8px;align-items:center;font-weight:400}
+.btn{background:var(--amber);color:var(--navy);border:0;border-radius:10px;padding:9px 14px;font:600 14px var(--sans);cursor:pointer;text-decoration:none;display:inline-block}
+.btn:hover{filter:brightness(1.05)}
+.inl{display:inline-flex;gap:4px;align-items:center;margin:2px 4px 2px 0}.inl button{font:inherit;font-size:12px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:3px 8px;cursor:pointer}
+.chip.lite{background:var(--indigo-soft);color:var(--navy);border-color:#c5cbe3}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th,.tbl td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.plain{margin:0;padding-left:18px}.plain li{margin:4px 0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}.kv dt{color:var(--muted)}.kv dd{margin:0}
+.okmsg{background:#e8f4ee;border:1px solid #b9dcc8;color:#1d6b45;border-radius:10px;padding:10px 12px}
+.card.warn{border-color:var(--amber);background:var(--amber-soft)}
+.secret{font-size:18px;letter-spacing:.06em;background:var(--indigo-soft);padding:6px 10px;border-radius:8px;display:inline-block}
+.codes{columns:2;font-size:16px}.errs li{color:var(--bad)}
+.pub .hero{max-width:560px}
+@media (max-width:900px){.cols{grid-template-columns:1fr}.tbl{display:block;overflow-x:auto}}
+.pub .hero a:not(.btn){color:#fff}.pub .hero code{color:var(--navy)}.pub .hero label{color:#fff}

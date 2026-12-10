@@ -21,7 +21,8 @@ const mark = '/assets/fido-mark.png';
 export const stageBadge = (s: string) => html`<span class="badge st-${s}">${STAGE[s] ?? s}</span>`;
 const sev = (b: Blocker) => html`<li class="blk ${b.severity}"><span>${b.text}</span><small>Who can clear it: ${b.clearedBy}</small></li>`;
 
-export function layout(o: { title: string; actor?: Actor; active?: string; body: Html; q?: string }): string {
+export type NavExtra = { href: string; label: string; key: string };
+export function layout(o: { title: string; actor?: Actor; active?: string; body: Html; q?: string; nav?: NavExtra[]; badge?: string; noSearch?: boolean }): string {
   const a = o.actor;
   return '<!doctype html>' + html`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${o.title} · Fido</title><link rel="icon" href="${mark}"><meta name="theme-color" content="#13233F">
@@ -33,32 +34,37 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
   <a class="brand" href="/app"><img src="${mark}" alt="">Fido</a>
   <div class="who"><strong>${a.name}</strong><small>${a.title ?? ''} · ${a.firmName}</small>
     <div class="chips">${a.roles.map(r => html`<span class="chip">${ROLE[r]}</span>`)}</div>
-    <span class="demo">Demo persona · synthetic data</span></div>
+    <span class="demo">${o.badge ?? 'Demo persona · synthetic data'}</span></div>
   <nav><ul>
     ${a.workspaces.map((w: Workspace) => html`<li><a href="/app/w/${w}" ${o.active === w ? raw('aria-current="page"') : ''}>${WORKSPACES[w].label}</a></li>`)}
-    <li><a href="/app/matters" ${o.active === 'matters' ? raw('aria-current="page"') : ''}>Matters</a></li>
+    ${a.firmId ? html`<li><a href="/app/matters" ${o.active === 'matters' ? raw('aria-current="page"') : ''}>Matters</a></li>` : ''}
+    ${(o.nav ?? []).map(n => html`<li><a href="${n.href}" ${o.active === n.key ? raw('aria-current="page"') : ''}>${n.label}</a></li>`)}
   </ul></nav>
   <form method="post" action="/app/sign-out" class="out"><button>Sign out</button></form>
   ${a.agentsPaused ? html`<p class="paused">Agents paused by owner</p>` : ''}
 </aside>` : ''}
 <main id="main" class="main">
-  ${a ? html`<form class="search" role="search" action="/app/search"><label for="q" class="sr">Search matters and documents</label>
+  ${a && !o.noSearch ? html`<form class="search" role="search" action="/app/search"><label for="q" class="sr">Search matters and documents</label>
     <input id="q" name="q" type="search" placeholder="Search matters, clients, documents" value="${o.q ?? ''}"></form>` : ''}
   ${o.body}
   <footer class="foot">Synthetic data only · Providers run in mock mode · Not legal advice</footer>
 </main></body></html>`.__html;
 }
 
-export function signInPage(dir: { person_id: string; name: string; firm_id: string; firm: string; title: string | null; roles: string[] }[], error?: string): string {
+export function signInPage(dir: { person_id: string; name: string; firm_id: string | null; firm: string; title: string | null; roles: string[] }[], error?: string, idp: { oidc: boolean; mock: boolean } = { oidc: false, mock: false }): string {
   const firms = [...new Set(dir.map(d => d.firm))];
   return layout({ title: 'Sign in', body: html`<section class="signin">
-    <div class="hero"><img src="${mark}" alt="" width="44" height="44"><h1>Seeded workspaces</h1>
-    <p>Sign in as a fictional persona to see the workspace their roles allow. Every firm, person and matter is synthetic.</p>
-    <p class="note">Demo sign-in. A live identity provider with staff MFA is not implemented; this page is disabled in production.</p>
+    <div class="hero"><img src="${mark}" alt="" width="44" height="44"><h1>Sign in to Fido</h1>
+    ${idp.oidc ? html`<p><a class="btn" href="/app/auth/oidc/start">Sign in with your identity provider</a> <small>Staff MFA required</small></p>` : html`<p>No live identity provider is configured in this environment.</p>`}
+    ${idp.mock ? html`<form method="post" action="/app/sign-in" class="row"><input type="hidden" name="provider" value="mock"><label class="sr" for="mockemail">Email</label>
+      <input id="mockemail" name="email" type="email" placeholder="you@firm.example" required><button class="btn">Test identity sign-in</button></form>
+      <p class="note">Test identity provider (mock): staging only, not production authentication, followed by real TOTP MFA. Refused in production.</p>` : ''}
+    ${dir.length ? html`<h2 style="color:#fff">Seeded workspaces</h2><p>Sign in as a fictional persona to see the workspace their roles allow. Every firm, person and matter is synthetic.</p>
+    <p class="note">Demo sign-in for demo firms only, without MFA. Disabled in production.</p>` : ''}
     ${error ? html`<p class="err" role="alert">${error}</p>` : ''}</div>
     ${firms.map(f => html`<h2>${f}</h2><ul class="personas">${dir.filter(d => d.firm === f).map(d => html`<li>
-      <form method="post" action="/app/sign-in"><input type="hidden" name="person" value="${d.person_id}"><input type="hidden" name="firm" value="${d.firm_id}">
-      <button><strong>${d.name}</strong><small>${d.title ?? ''}</small><span class="chips">${d.roles.map(r => html`<span class="chip">${ROLE[r]}</span>`)}</span></button></form></li>`)}</ul>`)}
+      <form method="post" action="/app/sign-in"><input type="hidden" name="person" value="${d.person_id}"><input type="hidden" name="firm" value="${d.firm_id ?? ''}">
+      <button><strong>${d.name}</strong><small>${d.title ?? ''}</small><span class="chips">${d.roles.map(r => html`<span class="chip">${ROLE[r] ?? 'Platform admin'}</span>`)}</span></button></form></li>`)}</ul>`)}
   </section>` });
 }
 

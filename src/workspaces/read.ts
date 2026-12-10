@@ -94,7 +94,7 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
       const b: Blocker[] = [];
       for (const p of payments.get(r.id) ?? []) {
         if (p.status === 'reported') b.push({ code: 'payment_unverified', severity: 'block', text: `Payment for ${p.number} reported, not verified by finance`, clearedBy: 'Finance' });
-        if (p.status === 'simulated') b.push({ code: 'payment_simulated', severity: r.environment === 'production' ? 'block' : 'warn', text: `Payment for ${p.number} verified only in mock mode; not provider confirmation`, clearedBy: 'Finance (live provider)' });
+        if (p.status === 'simulated') b.push({ code: 'payment_simulated', severity: r.environment === 'demo' ? 'warn' : 'block', text: `Payment for ${p.number} verified only in mock mode; not provider confirmation`, clearedBy: 'Finance (live provider)' });
       }
       return { id: r.id, number: r.number, title: r.title, client: r.client, stage: r.stage, billing_state: r.billing_state, restricted: r.restricted, access: 'billing' as const, owner: null, next: null, blockers: b, evidence: [] };
     }
@@ -132,7 +132,7 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
     }
     for (const p of payments.get(r.id) ?? []) {
       if (p.status === 'reported') b.push({ code: 'payment_unverified', severity: 'block', text: `Payment for ${p.number} reported, not verified by finance`, clearedBy: 'Finance' });
-      if (p.status === 'simulated') b.push({ code: 'payment_simulated', severity: r.environment === 'production' ? 'block' : 'warn', text: `Payment for ${p.number} verified only in mock mode; not provider confirmation`, clearedBy: 'Finance (live provider)' });
+      if (p.status === 'simulated') b.push({ code: 'payment_simulated', severity: r.environment === 'demo' ? 'warn' : 'block', text: `Payment for ${p.number} verified only in mock mode; not provider confirmation`, clearedBy: 'Finance (live provider)' });
     }
     if (r.stage === 'closing') {
       const t = trust.get(r.id)?.[0];

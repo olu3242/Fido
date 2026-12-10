@@ -202,3 +202,24 @@ test('no unsupported marketing claims; unreleased capabilities carry a status', 
   assert.equal(unlabeled, 0, 'every capability and agent card shows its status');
   await page.close();
 });
+
+test('waitlist form registers through a real browser, keyboard-reachable, on a phone', async () => {
+  const { page, errors } = await open({ width: 390, height: 844 }, { hasTouch: true, isMobile: true });
+  await page.locator('#pilot').scrollIntoViewIfNeeded();
+  await page.fill('input[name=full_name]', 'Robin Browser');
+  await page.fill('input[name=email]', 'robin@browser-test.example');
+  await page.fill('input[name=firm_name]', 'Browser Test Law · Sample');
+  await page.selectOption('select[name=firm_size]', 'solo');
+  await page.selectOption('select[name=role]', 'owner');
+  await page.selectOption('select[name=platform]', 'mycase');
+  await page.check('input[name=interests][value=migration]');
+  await page.check('input[name=consent]');
+  await page.waitForTimeout(2100); // the anti-automation form token needs 2 s
+  await page.focus('#pilot form button');
+  await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
+  assert.match(await page.textContent('main'), /If this address can join/);
+  const [r] = await w.db.admin.query(`select status, current_platform, interests from waitlist_registrations where email = 'robin@browser-test.example'`);
+  assert.deepEqual([r.status, r.current_platform, r.interests], ['registered', 'mycase', ['migration']]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

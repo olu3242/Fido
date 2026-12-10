@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { createApp } from '../src/http/server.ts';
-import { authMode, encodeSession } from '../src/auth/session.ts';
+import { authMode } from '../src/auth/session.ts';
 import { doc, firm, matter, person, world, type World } from './helpers.ts';
 
 let w: World, server: Server, base: string;
@@ -93,11 +93,15 @@ test('search stays inside the firm and the wall', async () => {
 test('tampered, expired or revoked sessions are signed out', async () => {
   const c = await signIn('priya');
   const [name, value] = c.split('=');
-  const [body] = value.split('.');
-  assert.equal((await get('/app/w/manager', `${name}=${body}.forged`)).status, 303);
-  const expired = encodeSession({ p: person('priya'), f: firm('juniper'), exp: Date.now() - 1000 });
-  assert.equal((await get('/app/w/manager', `${name}=${expired}`)).status, 303);
+  const [sid] = value.split('.');
+  assert.equal((await get('/app/w/manager', `${name}=${sid}.forged-token-value`)).status, 303, 'forged token');
   assert.equal((await get('/app/w/manager', c)).status, 200);
+  const c2 = await signIn('priya');
+  await w.db.admin.query(`update auth_sessions set expires_at = now() - interval '1 second' where id = $1`, [c2.split('=')[1].split('.')[0]]);
+  assert.equal((await get('/app/w/manager', c2)).status, 303, 'expired server-side');
+  const c3 = await signIn('priya');
+  await fetch(base + '/app/sign-out', { method: 'POST', redirect: 'manual', headers: { cookie: c3 } });
+  assert.equal((await get('/app/w/manager', c3)).status, 303, 'signed-out session is revoked, not just cleared');
   await w.db.admin.query(`update memberships set status = 'deactivated' where person_id = $1`, [person('priya')]);
   try { assert.equal((await get('/app/w/manager', c)).status, 303, 'membership re-checked on every request'); }
   finally { await w.db.admin.query(`update memberships set status = 'active' where person_id = $1`, [person('priya')]); }
