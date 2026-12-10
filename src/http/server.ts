@@ -16,6 +16,7 @@ import { html, type Html } from './html.ts';
 import { WORKSPACES, type Workspace } from '../domain/policy.ts';
 import { extraRoutes, workflowContext } from './routes.ts';
 import { readMultipart } from './multipart.ts';
+import * as B from '../billing/billing.ts';
 import * as VW from './views_workflow.ts';
 import * as VO from './views_ops.ts';
 import { opsContext } from './routes.ts';
@@ -126,6 +127,19 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
   const path = url.pathname;
   const page = (title: string, body: Html, status = 200) => send(res, status, V.layout({ title, body }));
   if (path === '/' || path === '/index.html') { await landing(c); return true; }
+  if (path === '/webhooks/payments/mock' && req.method === 'POST') {
+    // Provider → Fido. No cookies or CSRF: authenticity is the HMAC signature over the raw body.
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 65_536) { send(res, 413, 'Too large', 'text/plain'); return true; } }
+    try {
+      const r = await B.handleWebhook(c.db, raw, req.headers['fido-signature'] as string | undefined);
+      send(res, 200, JSON.stringify({ received: true, duplicate: r.duplicate }), 'application/json');
+    } catch (e) {
+      if ((e as any).status === 400) { send(res, 400, JSON.stringify({ error: (e as Error).message }), 'application/json'); return true; }
+      throw e;  // 500: the provider retries; the inbox row makes the retry safe
+    }
+    return true;
+  }
   if (path === '/early-access' && req.method === 'POST') {
     if (!sameOrigin(req)) { send(res, 403, 'Cross-origin request refused', 'text/plain'); return true; }
     if (!(await S.allow(c.db, 'wl:ip:' + clientKey(req), 3600, 20))) { page('Too many requests', VA.resultPage('Too many requests', 'Please try again later.'), 429); return true; }
@@ -311,6 +325,7 @@ async function mfaRoutes(c: Ctx) {
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
   const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }]
     : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }] : []),
+       ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'finance') ? [{ href: '/app/trust', label: 'Trust accounting', key: 'trust' }] : []),
        { href: '/app/documents', label: 'Documents', key: 'documents' },
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/workload', label: 'Workload', key: 'workload' }, { href: '/app/migrate', label: 'Migration', key: 'migrate' }, { href: '/app/admin', label: 'Administration', key: 'admin' }] : [])];

@@ -12,6 +12,10 @@ import * as O from '../workflow/ops.ts';
 import type { OpsCtx } from './views_ops.ts';
 import { eligibleReviewers } from '../domain/policy.ts';
 import type { Html } from './html.ts';
+import * as B from '../billing/billing.ts';
+import { billingView, mockCheckout } from './views_billing.ts';
+import { mockPayments, paymentProvider, signWebhook } from '../billing/provider.ts';
+import { deliver } from '../platform/email.ts';
 
 type Back = (to: string, e?: unknown, ok?: string) => void;
 type View = (title: string, body: Html, active?: string, status?: number) => void;
@@ -63,6 +67,17 @@ export const extraRoutes = {
         const st = await R.inSession(c.db, auth.session, q => T.trustState(q, auth.actor));
         view('Trust accounting', trustView(st, auth.actor, auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'trust');
       } catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>Trust accounting is limited to the firm's trust approvers.</p></header>`, undefined, 403); }
+      return true;
+    }
+    if (path === '/app/billing' || path === '/app/billing/mock-checkout') {
+      if (!auth.actor.roles.some((r: string) => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r))) { view('Not available', html`<header class="ph"><h1>Not available</h1><p>Billing is for lawyers, paralegals, finance and owners.</p></header>`, undefined, 403); return true; }
+      if (path === '/app/billing') {
+        const st = await R.inSession(c.db, auth.session, q => B.billingState(q, auth.actor));
+        view('Billing', billingView(st, auth.actor, auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'billing');
+      } else {
+        const i = await R.inSession(c.db, auth.session, q => B.intentByRef(q, c.url.searchParams.get('ref') ?? ''));
+        view('Simulated checkout', mockCheckout(i, auth.csrf), 'billing');
+      }
       return true;
     }
     if (path === '/app/migrate') {
@@ -138,6 +153,52 @@ export const extraRoutes = {
         case '/app/migrate/reconcile': return go('Reconciliation recorded.', 'migrate.reconcile', q => M.reconcile(q, actor, pj));
         case '/app/migrate/rollback': return go('Rolled back.', 'migrate.rollback', q => M.rollback(q, actor, pj));
         case '/app/migrate/cutover': return go('Cut over. Rollback is closed.', 'migrate.cutover', q => M.cutover(q, actor, pj));
+      }
+      return false;
+    }
+    if (path.startsWith('/app/billing/')) {
+      const to = '/app/billing';
+      const go = (ok: string, cmd: string, fn: (q: Q) => Promise<unknown>) => run(to, ok, cmd, fn);
+      switch (path) {
+        case '/app/billing/rate': return go('Rate added.', 'billing.rate', q => B.setRate(q, actor, { personId: f.get('person') || null, matterId: f.get('matter') || null, rateCents: dollars(f.get('rate')), effectiveFrom: f.get('from') ?? '' }));
+        case '/app/billing/time': return go('Time recorded.', 'billing.time', q => B.recordTime(q, actor, f.get('matter') ?? '', { workDate: f.get('date') ?? '', minutes: Number(f.get('minutes')), description: f.get('description') ?? '', billable: f.get('nonbillable') !== '1' }));
+        case '/app/billing/expense': return go('Expense added.', 'billing.expense', q => B.addExpense(q, actor, f.get('matter') ?? '', { incurredOn: f.get('date') ?? '', amountCents: dollars(f.get('amount')), description: f.get('description') ?? '' }));
+        case '/app/billing/draft': return go('Draft created. It needs approval of this exact version.', 'billing.draft', q => B.draftInvoice(q, actor, f.get('matter') ?? '', { type: f.get('type') === 'flat' ? 'flat' : 'hourly', flatCents: f.get('flat') ? dollars(f.get('flat')) : undefined, description: f.get('description') || undefined }));
+        case '/app/billing/invoice/revise': return go('New version saved. Any approval was cleared.', 'billing.revise', q => B.reviseInvoice(q, actor, f.get('invoice') ?? '', dollars(f.get('flat'))));
+        case '/app/billing/invoice/approve': return go('Invoice approved.', 'billing.approve', q => B.approveInvoice(q, actor, f.get('invoice') ?? '', f.get('hash') ?? ''));
+        case '/app/billing/invoice/send': {
+          try {
+            const m = await W.inCommand(c.db, session, q => W.once(q, idem ? `billing.send:${idem}` : null, 'billing.send', actor.id, () => B.sendInvoice(q, actor, f.get('invoice') ?? '', f.get('due') ?? '')));
+            const r = m ? await deliver(c.db, m) : 'none';
+            back(to, undefined, r === 'sent' || r === 'duplicate' ? 'Invoice sent (mock email).' : r === 'none' ? 'Invoice marked sent. The client has no email on file.' : 'Invoice marked sent; email delivery failed and is recorded.');
+          } catch (e) { back(to, e); }
+          return true;
+        }
+        case '/app/billing/intent': {
+          try {
+            const i = await W.inCommand(c.db, session, q => B.createIntent(q, actor, f.get('invoice') ?? '', dollars(f.get('amount')), `ui:${idem ?? ''}`));
+            c.res.writeHead(303, { location: i.checkoutUrl }); c.res.end();
+          } catch (e) { back(to, e); }
+          return true;
+        }
+        case '/app/billing/mock-checkout/complete': {
+          // Simulates the provider: in mock mode only, it signs and delivers the webhook the provider would send.
+          try {
+            if (paymentProvider().mode !== 'mock') throw Object.assign(new Error('Mock checkout is available in mock mode only.'), { status: 409 });
+            const i = await R.inSession(c.db, session, q => B.intentByRef(q, f.get('ref') ?? ''));
+            if (!i) throw Object.assign(new Error('Unknown payment intent.'), { status: 404 });
+            const body = JSON.stringify({ id: 'evt_mock_' + crypto.randomUUID(), type: f.get('outcome') === 'failed' ? 'payment.failed' : 'payment.succeeded',
+              data: { intent_ref: i.provider_ref, payment_ref: 'mock_py_' + crypto.randomUUID().slice(0, 18), amount_cents: Number(i.amount_cents), currency: i.currency } });
+            await B.handleWebhook(c.db, body, signWebhook(body), mockPayments);
+            back(to, undefined, f.get('outcome') === 'failed' ? 'Simulated decline recorded.' : 'Mock provider reported a payment. Finance must verify it; it will be recorded as simulated.');
+          } catch (e) { back(to, e); }
+          return true;
+        }
+        case '/app/billing/payment/verify': return go('Payment checked against the invoice. Mock payments are recorded as simulated.', 'billing.verify', q => B.verifyPayment(q, actor, f.get('payment') ?? ''));
+        case '/app/billing/credit': return go('Credit requested. Someone else approves it.', 'billing.credit', q => B.requestCredit(q, actor, f.get('invoice') ?? '', dollars(f.get('amount')), f.get('reason') ?? ''));
+        case '/app/billing/credit/approve': return go('Credit approved.', 'billing.credit.approve', q => B.approveCredit(q, actor, f.get('credit') ?? ''));
+        case '/app/billing/refund': return go('Refund requested. Someone else approves it.', 'billing.refund', q => B.requestRefund(q, actor, f.get('payment') ?? '', dollars(f.get('amount')), f.get('reason') ?? ''));
+        case '/app/billing/refund/approve': return go('Refund submitted to the provider (mock). It completes when the provider confirms.', 'billing.refund.approve', q => B.approveRefund(q, actor, f.get('refund') ?? ''));
       }
       return false;
     }

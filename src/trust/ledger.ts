@@ -205,6 +205,8 @@ export async function post(q: Q, actor: Actor, txId: string) {
   });
   await q.query(`update trust_transactions set status = 'posted', entry_id = $2 where id = $1`, [txId, entryId]);
   await audit(q, { person: actor.id }, 'trust.posted', entryId, t.matter_id, { kind: t.kind, amount_cents: amount, transaction_id: txId, approved_by: approvedBy });
+  // The trust ledger stays authoritative for the funds; operating billing records a derived payment once.
+  if (t.kind === 'earned_fee_transfer' && t.invoice_id) await (await import('../billing/billing.ts')).recordTrustPayment(q, entryId);
   return { entryId, duplicate: false };
 }
 

@@ -4,7 +4,7 @@
 // No marketing email is ever sent by this module.
 import type { Db } from '../db/client.ts';
 
-export type Message = { kind: 'waitlist_verify' | 'staff_invitation'; to: string; subject: string; text: string; idempotencyKey: string };
+export type Message = { kind: 'waitlist_verify' | 'staff_invitation' | 'client_invoice' | 'portal_invitation'; to: string; subject: string; text: string; idempotencyKey: string };
 export interface EmailProvider { mode: 'mock' | 'live'; send(db: Db, m: Message): Promise<void> }
 
 const mock: EmailProvider = {

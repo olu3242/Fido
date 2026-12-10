@@ -429,8 +429,14 @@ export async function closeoutBlockers(q: Q, matterId: string): Promise<string[]
   const pays = await q.query(`select p.status from payments p join invoices i on i.id = p.invoice_id where i.matter_id = $1`, [matterId]);
   if (pays.some(p => p.status === 'reported')) out.push('a payment awaits finance verification');
   if (m.environment !== 'demo' && pays.some(p => p.status === 'simulated')) out.push('a payment is verified only in mock mode');
-  const [inv] = await q.query(`select count(*)::int n from invoices where matter_id = $1 and status in ('draft','sent')`, [matterId]);
+  const [inv] = await q.query(`select count(*)::int n from invoices where matter_id = $1 and status in ('draft','approved','sent','partially_paid')`, [matterId]);
   if (inv.n) out.push(`${inv.n} invoice${inv.n === 1 ? '' : 's'} unpaid`);
+  const [dsp] = await q.query(`select count(*)::int n from invoices where matter_id = $1 and status = 'disputed'`, [matterId]);
+  if (dsp.n) out.push('a payment dispute is open');
+  const [ub] = await q.query(`select (select count(*) from time_entries where matter_id = $1 and status = 'unbilled' and billable) + (select count(*) from expenses where matter_id = $1 and status = 'unbilled') n`, [matterId]);
+  if (Number(ub.n)) out.push(`${ub.n} unbilled time or expense entr${Number(ub.n) === 1 ? 'y' : 'ies'}`);
+  const [rf] = await q.query(`select count(*)::int n from refund_requests r join payments p on p.id = r.payment_id join invoices i on i.id = p.invoice_id where i.matter_id = $1 and r.status in ('requested','approved','submitted')`, [matterId]);
+  if (rf.n) out.push('a refund is in progress');
   const [snap] = await q.query(`select balance_cents, authority from trust_snapshots where matter_id = $1 order by as_of desc limit 1`, [matterId]);
   if (snap && Number(snap.balance_cents) !== 0) out.push(`external trust balance (${snap.authority}) is not zero`);
   const [led] = await q.query(`select coalesce(sum(-l.amount_cents), 0)::bigint bal from trust_journal_lines l join trust_ledger_accounts la on la.id = l.account_id where la.kind = 'client' and la.matter_id = $1`, [matterId]);
