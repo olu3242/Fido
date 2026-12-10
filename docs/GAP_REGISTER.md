@@ -58,7 +58,7 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 | G03 | Staff invitations and roles | verified | `identity` invitations/deactivation; seat limits enforced in the database (`commercial`). |
 | G04 | Client intake automation | verified (synthetic) | Staff inquiry + dedup (`workflow`), intake agent (`agents`), public intake: off by default, private link, generic answers, dedup, staff acceptance creates one inquiry (`gaps`); concurrent submissions dedup (`security`). |
 | G05 | Conflict detection and clearance | verified (synthetic) | `workflow` conflict tests; conflict agent summarizes (`agents`). |
-| G06 | Engagement and e-signature | partial · blocked | Revisions + mock envelopes; opening refuses mock evidence outside demo firms; DocuSign adapter sandbox-ready (`providers`). Blocked: DocuSign account and JWT grant; not approved. |
+| G06 | Engagement and e-signature | partial · blocked | Revisions and mock envelopes; opening refuses mock evidence outside demo firms. DocuSign adapter with the JWT grant (RS256 assertion, token cache, consent_required handling, preflight), tested against a verified signature (`providers`). Blocked: DocuSign developer account, integration key, RSA key pair and user consent; not approved. |
 | G07 | Matter lifecycle | verified (synthetic) | GOLDEN-02/03/09/15 (`workflow`), full lifecycle (`e2e`). |
 | G08 | Documents and versioning | verified (synthetic) | Multipart upload, content-type check, encryption, versions, wall-aware search, holds (`ops`). |
 | G09 | Deadlines and calendar | verified (ICS) · provider blocked | Source-linked candidate → lawyer verification → reminders once → ICS feed (`ops`). Live calendar sync not built (no provider). |
@@ -77,7 +77,7 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 | G22 | Accounting and calendar integrations | partial · blocked | ICS export only. Accounting/email/calendar/signing connectors blocked: providers and export formats unverified. |
 | G23 | Migration and Clio importer | partial · blocked | Universal CSV: dry run, approval, dedup, quarantine, incremental sync, reversible updates (`migrate`, `migrate_ops`). Blocked: Clio and other source formats unverified; GOLDEN-14 needs an authorized export. |
 | G24 | Legal research | out of scope | PRD §4 |
-| G25 | Production resilience and certification | partial · blocked | Preflight, probes, backup/restore drill (`ops_readiness`); container image, worker service, readiness, graceful drain, Railway configs, rollback runbook (B14, verified locally on PG16 + Docker); load test met targets (`scripts/load.ts`). Blocked: staging deploy not approved; apt layer unbuilt here. NO-GO. |
+| G25 | Production resilience and certification | partial · blocked | Vercel function and build (ADR-020); guard against unapproved production and against previews reaching production data; serverless tests (`serverless`, `bypass`); CI with tests, `npm audit`, gitleaks, Trivy and CodeQL. Hosted: build verified and the guard refused an unapproved production target (`dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu`). Blocked: preview target (ADR-021 `main`), database provisioning and preview secrets. NO-GO for production. |
 | G26 | Multi-office | verified (synthetic) | Offices with one primary; opt-in office-scoped access that never widens the restricted wall (`gaps`). |
 | G27 | Practice areas | verified | GOLDEN-01 gate |
 | G28 | Custom matter workflow templates | verified (synthetic) | Versioned per-practice-area workflows: strict validation, separate publisher, immutable versions, stage application, billing/approval rules, permitted agents, admin UI (`templates`); pilot runs on a published workflow (`pilot`). |
@@ -85,16 +85,16 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 | G30 | Subscriptions and entitlements | verified (synthetic) | Plans, seats, trials, entitlements gate portal/agents/migration (`commercial`). Prices unset; no SaaS payment provider. |
 | G31 | Platform administration | verified | Tenant metadata only, lifecycle, ops page; no content access (`commercial`, `ops_readiness`). |
 | G32 | Retention and legal holds | verified | Hold blocks purge; retention date enforced (`ops`); waitlist anonymization (`identity`). |
-| G33 | Backup and disaster recovery | partial · blocked | Backup → restore → verify on PG16 (`ops_readiness`); scripts in the image; daily backup cron service config (B14). Blocked: off-site bucket and measured RTO/RPO need approved hosting. |
+| G33 | Backup and disaster recovery | partial · blocked | Backup → restore → verify on PG16 with documents inside the database (`ops_readiness`, `serverless`). Blocked: provider PITR and off-site copy need the approved database; RTO/RPO not measured. |
 | G34 | AI usage and cost | verified (mock pricing) | Per-run cost, budgets stop spending (`agents`); usage events (`commercial`). |
 | G35 | Integration health | partial · blocked | Provider modes on `/readyz`; live probes that report ok/failing without secrets; mock reported as not probed (`providers`). Blocked: no credentials to run a live probe. |
 | G36 | Jurisdiction policies | partial · blocked | Policy keys; Texas rules need legal review. |
 | G37 | Consent | verified | Waitlist consent events; portal consent and withdrawal (`portal`). |
 | G38 | Data portability and offboarding | verified (synthetic) | Firm export with digests; offboarding requires export (`commercial`). |
-| G39 | Observability | partial | Metrics, readiness, security events (`ops_readiness`); alerts open once, route to a signed webhook, resolve; request IDs on responses (`gaps`). Missing: distributed tracing. |
+| G39 | Observability | verified · collector blocked | Metrics shared in PostgreSQL, readiness, security events (`ops_readiness`, `serverless`); alerts (`gaps`). W3C trace context: incoming `traceparent` honoured, returned on responses, carried in error logs and `worker_runs`, and sent on every provider request (`providers` trace test). Blocked: no trace collector or exporter chosen (provider decision). |
 | G40 | Public lead capture | verified (synthetic) · release blocked | Waitlist, verification, consent, dedup, rate limits (`identity`, `landing`); demo scheduling, migration interest, qualification, conversion (`waitlist_ops`). Blocked for public release: privacy policy, contact/terms, photo rights, sending domain (WAITLIST_RELEASE.md). |
 
-**Requirement-level completion (G01–G40, excluding out-of-scope G24; 39 rows), recomputed after B11–B18:** verified 29 (74%), partial 10 (26%, of which 9 blocked on an external decision: G01, G06, G13, G22, G23, G25, G33, G35, G36; G39 lacks tracing), missing 0. Verified means synthetic data and mock providers; production readiness is 0% until the certification gates pass.
+**Requirement-level completion (G01–G40, excluding out-of-scope G24; 39 rows), recomputed 2026-12-10 after V01–V05:** verified 30 (77%), partial 9 (23%, all blocked on an external decision: G01, G06, G13, G22, G23, G25, G33, G35, G36), missing 0. G39 moved to verified (trace propagation); its collector is a provider decision. Verified means synthetic data and mock providers; it is not production readiness. Engine, migration and waitlist views: ENGINE_REGISTER.md, MIGRATION_REQUIREMENTS.md, WAITLIST_REQUIREMENTS.md, ACCEPTANCE_SCENARIOS.md.
 
 ## Security findings (B15/B18)
 | ID | Severity | Finding | Status |
@@ -105,6 +105,10 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 | S4 | Low | Sign-out accepted cross-origin POST | fixed: same-origin required |
 | S5 | High | A person who accepted an agent's trust proposal could also approve it (one person, two keys) | fixed in code and DB trigger (migration 018; `agents`, `pilot`) |
 | S6 | Medium | Agents could not read portal messages (RLS), so the communication agent silently did nothing | fixed: system read in policy, writes unchanged (migration 019) |
+| S7 | High (needs SQL injection first) | On the owner login connection, `RESET ROLE` would escape `fido_app` | fixed: separate app login (DATABASE_APP_URL), required in production (`bypass`, PG) |
+| S8 | Residual, accepted | Arbitrary SQL as `fido_app` could call `set_config` to switch tenant context | mitigated: parameterized queries only, enforced by a static interpolation allowlist (`bypass`). Follow-up: a signed or verified context design |
+| S9 | High (image) | Trivy: fixed Debian CVEs and npm CLI dependencies (tar, cross-spawn, …) in the container image | fixed: `apt-get upgrade`, npm removed from the runtime image; CI rerun pending |
+| S10 | Low (CI) | gitleaks flagged a literal test secret | fixed: generated per run |
 
 Open critical/high: none known. This is an internal sweep, not an independent penetration test.
 

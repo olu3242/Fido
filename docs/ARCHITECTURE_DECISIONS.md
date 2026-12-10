@@ -90,8 +90,9 @@
 ## ADR-014 Backups are verified by invariants, not by row counts alone (accepted, B10)
 - Restore checks checksums first, then `verify.ts`: balanced trust entries, no negative client ledger, control = clients, migrations applied, every document digest. Storage keys are never in backups.
 
-## ADR-015 Hosting must run a persistent worker and persistent encrypted storage (proposed, awaiting owner)
+## ADR-015 Hosting must run a persistent worker and persistent encrypted storage (superseded by ADR-020, 2026-12-10)
 - The agent worker is a long-running process with heartbeats; documents live in an encrypted local store. Serverless-only platforms (for example Vercel functions) do not fit without a queue-triggered worker and an object-storage adapter. A container host with volumes (for example Railway) fits as built. No host is selected; no deploy was made.
+- Superseded: the owner approved Vercel. Railway configs were removed; the container image stays for local and CI use only.
 
 ## ADR-016 The worker is a separate process; the web service is the only migrator (accepted, B14)
 - `src/worker.ts` runs the outbox/agent loop; it waits for every migration file to be applied (`FIDO_WORKER_SCHEMA_WAIT_MS`) and never migrates. Both processes drain on SIGTERM; the worker awaits its in-flight tick. Rollback is image rollback; migrations are additive so the previous image runs on the newer schema.
@@ -104,3 +105,41 @@
 
 ## ADR-019 System-context reads are explicit in RLS (accepted, B18)
 - Agents run as `app_system()`. Policies that agents must read (portal messages) add a system read clause; write checks are unchanged. Each such widening is listed in a migration and covered by a test.
+
+## ADR-020 Vercel functions with PostgreSQL as queue, storage and shared state (accepted, 2026-12-10)
+- **Platform:** Vercel is the approved host. One Node 22 function (`src/vercel.ts`) serves every dynamic route; landing and app static files come from the CDN (Build Output API v3, `scripts/vercel_build.mjs`). The build fails if internal assets, tests or secret-shaped files are present.
+- **No local state:**
+  - Documents are encrypted (AES-256-GCM, firm/key AAD) and stored in PostgreSQL `document_blobs`, which the app role cannot read.
+  - Rate limits, sessions, metrics (`http_metrics`), worker runs and audit live in PostgreSQL.
+  - The in-process state that remains is caches only: the pool, metric deltas flushed at most every 5 s, and the DocuSign token.
+- **Durable work without a long-running process:**
+  - Jobs stay in the PostgreSQL outbox with leases, bounded retries, dead letters and idempotency keys.
+  - They are drained by (a) authenticated Vercel Cron (`/cron/tick`, `Authorization: Bearer $CRON_SECRET`, time-budgeted, recorded in `worker_runs`) and (b) a single-flight after-write drain kept alive with `waitUntil`.
+  - Leases make concurrent drains safe (SV-03).
+- **Migrations:** each file runs in its own transaction under `pg_advisory_xact_lock`. Concurrent cold starts apply each file once. `FIDO_MIGRATE=build` makes the function only check for missing migrations.
+- **Connections:** pool max 3 per instance on Vercel; a pooled (transaction-mode) connection string is required. A separate login role (DATABASE_APP_URL) means `RESET ROLE` cannot escalate (S7).
+- **Environment isolation (`deploymentGuard`):**
+  - A production target refuses to serve unless FIDO_PRODUCTION_APPROVED=yes.
+  - Non-production targets require FIDO_DATA_CLASS=synthetic, must not set FIDO_ENV=production, and must not point at FIDO_PRODUCTION_DB_HOST.
+  - Verified on Vercel: an unapproved production build answered 503.
+- **Limits checked against Vercel:**
+  - Request body is 4.5 MB, so uploads are capped at 4 MB.
+  - Function duration is set by FIDO_MAX_DURATION_S (default 60 s).
+  - Hobby allows cron at most once a day (daily 07:17 UTC); more frequent cron needs Pro.
+  - Hobby is for non-commercial use, so a pilot with paying firms needs Pro.
+- **Database and storage provider:** Supabase was evaluated:
+  - It offers PostgreSQL 15+ with RLS, a transaction-mode pooler (Supavisor), private Storage buckets, point-in-time recovery on paid plans, and branches for isolated staging.
+  - Fido needs only plain PostgreSQL. It does not use Supabase Auth, PostgREST or Storage; documents stay in PostgreSQL behind RLS and app-layer encryption. This keeps the provider replaceable (for example Neon).
+  - **Not provisioned:** this waits on owner approval.
+- **Consequences:**
+  - Document size is limited by the request body and database size. Large-file object storage needs a separate decision.
+  - Interval scheduling on Hobby is daily plus after-write; interactive latency for queued agent work comes from the after-write drain.
+  - The persistent worker (`src/worker.ts`) remains for container hosts and tests.
+
+## ADR-021 Git deployments and the production branch (proposed, awaiting owner)
+- Vercel treats a Git deployment from the repository's default branch as production. The only branch, `claude/optimistic-meitner-9s7eae`, is the default, so every Git build becomes a production target. The guard refuses it (verified), but no protected preview exists yet.
+- **Proposal:**
+  1. Create `main` from the certified commit and set it as the project's production branch.
+  2. Keep `git.deploymentEnabled` as `main: true, "*": false`, so only explicit preview deployments of work branches are built.
+  3. Do not change the GitHub default branch or merge without owner approval.
+

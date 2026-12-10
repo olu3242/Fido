@@ -35,8 +35,12 @@ jobs:
         run: psql "postgres://postgres:ci-only-password@localhost:5432/postgres" -c "create role fido_owner login password 'ci-only-password' createdb createrole"
       - name: Browser for landing and accessibility tests
         run: npm i --no-save playwright && npx playwright install --with-deps chromium
-      - run: npm test
-      - run: npm run test:pg
+      - name: Tests (all files; PG paths active)
+        run: node --test --test-timeout=180000 tests/*.test.*
+        timeout-minutes: 12
+      - name: Tests (PostgreSQL 16 list)
+        run: npm run test:pg -- --test-timeout=180000
+        timeout-minutes: 12
       - name: Vercel build output and smoke test
         run: node scripts/vercel_build.mjs && node scripts/vercel_smoke.mjs
 

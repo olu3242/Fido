@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { openPg, migrate } from '../src/db/client.ts';
 import { pgEncryptedStore, openBlobStore, storageKind } from '../src/storage/blob.ts';
 import { seed } from '../src/seed/seed.ts';
@@ -12,7 +13,8 @@ import * as OPS from '../src/ops/health.ts';
 import { doc, firm, freshDb, freshUrl, person } from './helpers.ts';
 
 const PG = !!process.env.FIDO_TEST_PG_ADMIN_URL;
-const SECRET = 'cron-secret-for-tests-0123456789abcdef';
+// Generated per run: no literal secret-shaped value in the repository.
+const SECRET = randomBytes(24).toString('hex');
 
 async function serve(db: any, blobs: any, o = {}) {
   const s = createServer(handler(db, blobs, o));

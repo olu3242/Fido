@@ -42,27 +42,46 @@ Proposed RPO 24 h with nightly backups (lower with WAL archiving on managed Post
 4. Recover: reverse trust entries (never edit), roll back an un-cut-over migration, restore from backup into a new database and compare.
 5. Notify per the firm's obligations and applicable rules (legal review needed; no notice templates exist).
 
-## Deploy and rollback (B14: Railway-compatible; staging NOT deployed, awaiting approval)
-One image (`Dockerfile`, node 22 slim, non-root `node` user, tini as PID 1), three Railway services from the same repository:
+## Deploy and rollback on Vercel (ADR-020)
+Project `fido` (team Eduradius LLC). Vercel Authentication protects every deployment URL except custom domains. Build: `npm ci` then `node scripts/vercel_build.mjs` (Build Output API). There is one function, `src/vercel.ts`, plus static assets on the CDN.
 
-| Service | Config | Start | Notes |
-|---|---|---|---|
-| web | `deploy/railway/web.json` | `node src/main.ts` | Only migrator and seeder. Set `FIDO_WORKER=off`, `FIDO_WORKER_EXPECTED=1`. Healthcheck `/readyz`. One replica (migrations are not lock-guarded across replicas). |
-| worker | `deploy/railway/worker.json` | `node src/worker.ts` | Waits up to `FIDO_WORKER_SCHEMA_WAIT_MS` (300 s) for every migration in its image, then runs jobs, agents, escalations and alert rules. |
-| backup | `deploy/railway/backup.json` | `scripts/backup.sh $FIDO_BACKUP_DIR && node scripts/verify.ts` | Cron 07:17 UTC. Needs a volume or off-site target for `FIDO_BACKUP_DIR` (**not selected**). |
+**Environments.** Set every variable per environment in the dashboard; never commit one.
 
-Managed PostgreSQL 16 (Railway plugin) supplies `DATABASE_URL`. Documents live on an attached volume mounted at `/data/storage` (`FIDO_STORAGE_DIR`), encrypted by the app with `FIDO_STORAGE_KEY`. TLS ends at Railway's edge; `FIDO_PUBLIC_URL` must be `https://`, `FIDO_TRUST_PROXY=1`. Secrets go in Railway variables only; preflight lists missing names and refuses to start.
+| Variable | Preview (synthetic staging) | Production (after certification only) |
+|---|---|---|
+| `FIDO_DATA_CLASS` | `synthetic` (set) | owner decision |
+| `FIDO_ENV` | `staging` (set) | `production` |
+| `DATABASE_URL` / `DATABASE_APP_URL` | staging database, pooled (transaction mode); owner login and app login | production database, a different host |
+| `FIDO_PRODUCTION_DB_HOST` | production database host (blocks previews from reaching it) | — |
+| `FIDO_STORAGE_KEY` | 32-byte base64, preview-only | different key |
+| `CRON_SECRET` | random, ≥ 32 characters | different value |
+| `FIDO_PRODUCTION_APPROVED` | never set | `yes` only by the owner after certification |
 
-**Shutdown:** SIGTERM → stop accepting connections → in-flight requests and the current worker tick finish → pool closed → exit 0. Hard cap `FIDO_DRAIN_MS` (25 s, below Railway's 30 s draining window).
+**Deploy a preview:** with `main` as the production branch (ADR-021), push the work branch and create a deployment for it, or run `vercel deploy` without `--prod`. Previews never run on the production database: the guard checks the host.
 
-**Deploy order:** backup → deploy web (applies migrations; `/readyz` green) → deploy worker (heartbeat appears in `/readyz`).
+**Checks after deploy** (an authorized session or a protection bypass token is required):
+- `GET /healthz` → 200.
+- `GET /readyz` → 200, with `storage: postgres-encrypted`, `runtime: vercel` and `app_role` ok.
+- Cron dry run: `curl -H "Authorization: Bearer $CRON_SECRET" $URL/cron/tick` → `{ok:true}`, and a row in `worker_runs`.
+- `node scripts/vercel_smoke.mjs` runs the same checks against a local build.
+
+**Migrations:** applied on the first cold start under an advisory lock. Alternatively set `FIDO_MIGRATE_ON_BUILD=1` with `DATABASE_URL` to apply them during the build, and `FIDO_MIGRATE=build` so functions only verify.
+
+**Backups:** use the provider's PITR/daily backup, plus `scripts/backup.sh` from a trusted machine or CI (documents are inside the database dump when `FIDO_STORAGE=pg`). Verify with `node scripts/verify.ts`.
 
 **Rollback:**
-1. No migration in the release: redeploy the previous image for web and worker (Railway "Redeploy" on the earlier deployment).
-2. Migration ran: migrations are additive, but older code against a newer schema is **not tested**. Restore the pre-deploy backup into a new database, point `DATABASE_URL` at it, redeploy the previous images, run `scripts/verify.ts`.
-3. Never edit `schema_migrations` by hand; never reverse a trust entry outside the app.
+1. No migration in the release: use "Instant Rollback" to the previous production deployment, or promote an earlier deployment.
+2. Migration ran: migrations are additive, but older code against a newer schema is **not tested**. Restore the pre-deploy backup into a new database, point the variables at it, roll back, then run `scripts/verify.ts`.
+3. Never edit `schema_migrations` by hand, and never reverse a trust entry outside the app.
 
-**Verified here (B14):** web + worker as two processes on PostgreSQL 16; the worker waited for the schema, `/readyz` reported its heartbeat, both drained on SIGTERM with exit 0. The image built and ran as two containers against PostgreSQL 16 with the same results; `assets/`, `docs/`, `tests/`, `.git`, `.env`, `var/` are not in the image; production preflight refused to start without secrets. **Not verified:** the image's apt layer (`postgresql-client`, `tini`) — the build sandbox's network policy blocks the Debian mirror, so that layer was built without it; any Railway deployment.
+**Verified on Vercel (2026-12-10):**
+- Deployment `dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu` (commit df03010) built in 6 s: 74 static files, 23 production dependencies, 51 MB function.
+- Static assets returned 200 with security headers.
+- The function refused to serve (503, logged `deployment guard failed`), because Vercel targeted production: the branch is the repo's default.
+
+**Not yet verified hosted:** a preview with a database, the cron run, persistence across cold starts, load, and rollback. See ACCEPTANCE_SCENARIOS.md.
+
+**Container path (local and CI only):** `Dockerfile` runs web (`src/main.ts`) and worker (`src/worker.ts`) against PostgreSQL 16 with SIGTERM drain. This was verified in B14; Trivy and the internal-asset checks run in CI.
 
 ## Retention
 Documents carry retention dates and legal holds (B04): purge is refused under hold or before the date. Waitlist leads anonymize after the retention window. Closed matters move to retention through closeout (GOLDEN-15).

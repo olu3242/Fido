@@ -23,7 +23,7 @@ AI-native legal practice management for small U.S. law firms. *Every matter has 
   - `ops/health.ts` readiness, metrics, security events, production preflight, integrity verification
   - `http/` server-rendered workspaces
   - `providers/` live adapters (Resend, Stripe SaaS, DocuSign, Auth0 preset) behind `FIDO_LIVE_PROVIDERS`; signed webhooks, retries, probes (`docs/PROVIDERS.md`)
-  - `worker.ts` separate agent/outbox worker process (`deploy/railway/`)
+  - `worker.ts` separate agent/outbox worker process (container hosts and tests); on Vercel, `src/vercel.ts` with cron and after-write drains (ADR-020)
   - `trust/ledger.ts` native trust ledger service and workspace (synthetic funds only; see ADR-003, ADR-009)
 - `app/app.css` workspace styles
 - `tests/` acceptance tests (node:test; landing uses Playwright)
@@ -65,7 +65,7 @@ B01–B18 are committed on synthetic data with mock providers (B16 Clio blocked 
 
 **Simulated or not built:**
 - All data is synthetic. Payments, signing, email and the AI model run in mock mode and never count as confirmation; live adapters refuse to run.
-- Provider adapters exist but no identity, email, signing, payment or AI provider is approved or credentialed; LawPay, calendar and accounting have no adapter. Hosting configs exist for Railway; nothing is deployed.
+- Provider adapters exist but no identity, email, signing, payment or AI provider is approved or credentialed; LawPay, calendar and accounting have no adapter. Vercel is the approved host (ADR-020). The only hosted build so far refuses to serve, because it targets production without approval. A protected synthetic preview waits on the `main` production-branch decision and a database (ADR-021).
 - Migration sources other than the universal CSV template are not available until their export formats are verified (Clio profile uses assumed columns).
 - The trust ledger cannot hold live funds (`funds_mode` constraint).
 - Photographs are illustrative, presumed AI-generated, and their usage rights are unverified. 6 of 12 are not supplied.

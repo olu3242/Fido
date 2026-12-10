@@ -1,14 +1,14 @@
 # Release certification
 
-As of 2026-12-10, `claude/optimistic-meitner-9s7eae` @ B18 commit `3eb4d69` (docs commit follows).
+As of 2026-12-10, `claude/optimistic-meitner-9s7eae`: V01–V05 at `df03010`; V06–V09 documentation and CI fixes in the following commit. Hosting platform: Vercel (ADR-020).
 
-Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed here) · **staging-verified** (none: nothing deployed) · **production-certified** (none).
+Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed here) · **hosted-verified** (build and guard on Vercel only; see below) · **production-certified** (none).
 
 | Scope | Decision |
 |---|---|
 | Engineering and synthetic testing | **GO** |
-| Controlled staging (synthetic data, mock providers) on Railway | **Conditional GO: awaiting your approval to deploy.** Image, worker, readiness, drain and rollback verified locally (B14); not deployed. |
-| Independent waitlist launch | **Conditional GO** after: privacy policy, contact details and terms published; photograph rights verified; Resend sending domain approved; staging deployed and checked (WAITLIST_RELEASE.md). |
+| Protected synthetic staging on Vercel | **GO for engineering; hosted run blocked.** The build ran on Vercel, and the guard refused an unapproved production target (503, logged). A protected preview waits on three things: `main` as the production branch (ADR-021), an approved staging database, and preview secrets (CRON_SECRET, FIDO_STORAGE_KEY). |
+| Independent waitlist launch | **Conditional GO** after: privacy policy, contact details and terms published; photograph rights verified; Resend sending domain approved; protected preview deployed and checked; production database approved (WAITLIST_RELEASE.md, WAITLIST_REQUIREMENTS.md). |
 | Live legal operations | **NO-GO** |
 | Client migration | **NO-GO** (no authorized Clio export; GOLDEN-14 blocked) |
 | Production payments | **NO-GO** (LawPay contract unverified; Stripe SaaS not approved) |
@@ -17,15 +17,18 @@ Evidence levels: **implemented** (code exists) · **simulated** (mock provider o
 ## Evidence executed this session
 | Suite | PGlite | PostgreSQL 16 |
 |---|---|---|
-| `npm test` (all files) | 163 pass, 0 fail, 1 skipped (PG-only backup test) | — |
-| `npm run test:pg` | — | 148 pass, 0 fail |
+| `npm test` (all files, clean rerun after V05) | 176 pass, 0 fail, 4 skipped (PG-only) of 180 | — |
+| `npm run test:pg` (clean rerun after V05) | — | 164 pass, 0 fail of 164 |
+| Vercel build `dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu` @ df03010 | build 6 s; 74 static, 23 deps; static 200 with security headers; function 503 by guard (target production, not approved) | |
+| Local Vercel simulation (`scripts/vercel_smoke.mjs`) | healthz, readyz, landing, sign-in 200; cron 401 → drain ok; traceparent echoed | |
+| CI run 48669583334 @ df03010 | dependencies pass, CodeQL pass; gitleaks and Trivy failed and are fixed in the next commit; tests job: see final report | |
 | Load (`scripts/load.ts`, 25 users, 45 s) | — | 16,226 req, p95 140 ms, p99 175 ms, 360 rps, 0 errors |
 | Containers | Docker image (apt layer skipped: mirror blocked here) ran web + worker on PG16: readyz ok, drain exit 0 | |
 | Mutation checks (B11–B18) | every planted defect caught (B15 3/3, B17 5/5, B18 4/4, earlier batches as committed) | — |
 
-Security findings S1–S6 (two High) fixed and covered by tests; see GAP_REGISTER.md and SECURITY_PERFORMANCE.md.
+Security findings S1–S10 (S7 High, S9 High image findings) fixed and covered by tests; see GAP_REGISTER.md and SECURITY_PERFORMANCE.md.
 
-Not executed: any live provider call, any hosted deploy, independent penetration test, CI dependency/container scanning, a real Clio export, measured RTO/RPO on hosting, full WCAG audit.
+Not executed: any live provider call, a hosted preview with a database (persistence, cron, load, rollback on Vercel), independent penetration test, a real Clio export, measured RTO/RPO on hosting, full WCAG audit.
 
 ## Gates
 | Gate | Status | Reason |

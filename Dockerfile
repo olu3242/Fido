@@ -2,12 +2,15 @@
 # sources directly (type stripping), so there is no build step. Internal assets (masters, the visual
 # archive, docs, tests) are excluded by .dockerignore and never enter the image.
 FROM node:22-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client ca-certificates tini \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends postgresql-client ca-certificates tini \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv/fido
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# The npm CLI (and its bundled tar, pacote, sigstore, cross-spawn) is only needed to install; remove it so the
+# runtime image carries no package manager and none of its dependency CVEs.
+RUN npm ci --omit=dev && npm cache clean --force \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 COPY src ./src
 COPY db ./db
 COPY app ./app

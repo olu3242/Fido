@@ -21,7 +21,7 @@ Command: `node scripts/load.ts <base> <users> <seconds>`. The script exits non-z
 
 **Limits of this result:**
 - The seeded data set is small, about 10 matters per firm.
-- Latency at production data volume, and on Railway hardware, is **not measured**.
+- Latency at production data volume, and on Vercel functions with a managed database, is **not measured**.
 - Re-run against staging after approval, using a volume fixture.
 
 ## Security test coverage

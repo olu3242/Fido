@@ -27,18 +27,32 @@
 | B11 | Versioned workflow templates (G28) | W05 | done (verified, synthetic) | ee5983d · `templates.test.ts` 7/7 |
 | B12 | Public intake, escalations, report builder, clauses, office scope, policy editor, alerts | B11 | done (verified, synthetic) | 8af2f58 · `gaps.test.ts` 7/7 |
 | B13 | Provider adapters behind approval gates | B12 | sandbox-ready; credentials blocked | bda8dda · `providers.test.ts` 8/8 |
-| B14 | Container, worker, drain, Railway configs, rollback | B13 | verified locally; deploy awaits approval | d1be869 |
+| B14 | Container, worker, drain, rollback (Railway configs removed in V01) | B13 | verified locally; container kept for CI | d1be869 |
 | B15 | Security sweeps, load test | all | done (S1–S4 fixed) | c18d779 · `security.test.ts` 5/5 |
 | B16 | Clio migration | W11 | **blocked**: no authorized export | — |
 | B17 | Waitlist operations | W03B | done (verified, mock email); release blocked | d9b9bcc · `waitlist_ops.test.ts` 5/5 |
 | B18 | Pilot inquiry → retention, 13 agents | all | done (synthetic; S5–S6 fixed) | 3eb4d69 · `pilot.test.ts` |
+| V01–V05 | Vercel architecture, PostgreSQL storage/queue/metrics, cron + after-write drains, env isolation, CI scanning, DocuSign JWT, trace context, bypass tests | B18 | done (verified locally + PG16) | df03010 · `serverless` 8, `bypass` 5 |
+| V06 | Protected Vercel preview | V05 | build + guard verified on Vercel; preview target blocked (ADR-021) | `dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu` |
+| V07 | Hosted certification | V06 | blocked: database approval, preview secrets | ACCEPTANCE_SCENARIOS.md |
+| V08 | Independent waitlist launch | V07 | blocked: privacy/terms/contact (draft written), photo rights, Resend | WAITLIST_REQUIREMENTS.md |
+| V09 | Controlled pilot | V08 | NO-GO | — |
 | W12 | Release certification | all | NO-GO for live; see RELEASE_CERTIFICATION.md | — |
 
 ## Remaining work, in dependency order
-1. Owner approvals: staging deploy on Railway; `main` from `4c3c814` and a draft PR.
-2. Credentials per provider (Auth0, Resend domain, DocuSign JWT, Stripe, Anthropic); run live probes; certify one provider at a time.
-3. LawPay contract documentation and sandbox; then the adapter.
-4. Authorized Clio export → GOLDEN-14 (B16).
-5. Privacy policy, contact/terms, photo rights → waitlist release.
-6. Definitions for E01–E21, WL01–20, MIG01–25 to map traceability.
-7. Bank statement formats; distributed tracing; independent pentest; CI scanning; Texas legal/accounting review.
+1. Owner approvals:
+   - create `main` from the certified commit and set it as Vercel's production branch (ADR-021), then a draft PR;
+   - the staging database and storage provider (Supabase evaluated, ADR-020);
+   - preview secrets set in the Vercel dashboard;
+   - a Vercel Pro plan if a commercial pilot or frequent cron is wanted.
+2. A hosted preview certification run (ACCEPTANCE_SCENARIOS.md).
+3. Credentials per provider (Auth0, Resend domain, DocuSign JWT, Stripe, Anthropic). Run the live probes and certify one provider at a time.
+4. LawPay contract documentation and sandbox, then the adapter.
+5. An authorized Clio export → GOLDEN-14 (B16).
+6. Owner approval of privacy, terms and contact (draft in `docs/legal/`) and of photo rights → waitlist release.
+7. Remaining items:
+   - bank statement formats;
+   - a trace collector;
+   - an independent penetration test;
+   - Texas legal and accounting review;
+   - document transfer (MIG11) and chunked import jobs (MIG15).

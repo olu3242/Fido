@@ -91,3 +91,17 @@ Tests: `TP` = `templates.test.ts`, `GP` = `gaps.test.ts`, `PV` = `providers.test
 | B18 pilot: inquiry → retention on a published workflow, all 13 agents on real events, crash recovery | `018_trust_acceptance.sql`, `019_portal_agent_read.sql` | PL (1), AG | verified (synthetic, mock providers) |
 
 **Numbered definitions absent.** The directive cites E01–E21 (engines), WL01–WL20 and MIG01–MIG25. Only the range labels appear in this repository; no numbered requirement text exists. Rows above trace to capabilities, not to those numbers. Mapping needs the owner's definitions; none were invented.
+
+## V01–V09 additions (2026-12-10, Vercel)
+| Requirement | Code | Tests / evidence | Status |
+|---|---|---|---|
+| Vercel function and static output | `src/vercel.ts`, `scripts/vercel_build.mjs`, `vercel.json` | `scripts/vercel_smoke.mjs`; Vercel build `dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu` | verified (build on Vercel) |
+| No local files or long-running processes | `src/storage/blob.ts` (`pgEncryptedStore`), `src/agents/runtime.ts` (`drain`), 020 | SV `serverless` | verified (local + PG16) |
+| Authenticated cron with leases and idempotency | `src/http/server.ts` `/cron/tick` | SV cron test | verified locally; hosted blocked (CRON_SECRET) |
+| Environment isolation | `src/ops/health.ts` `deploymentGuard` | SV guard test; hosted 503 | verified (hosted) |
+| Concurrent migrations | `src/db/client.ts` `migrateNow` (advisory lock) | SV concurrent migrate | verified |
+| Split app login role | `src/db/client.ts` `openPg(url, appUrl)` | BY-05 | verified (PG16) |
+| DB/service bypass attempts | — | `bypass` 5 | verified |
+| DocuSign JWT, trace context | `src/providers/adapters.ts`, `src/core/trace.ts` | `providers` | verified (mock transport) |
+| CI scanning | `.github/workflows/ci.yml` | CI run 48669583334 (gitleaks/Trivy findings fixed in V06 commit) | partial: rerun pending |
+| E01–E21, MIG01–25, WL01–20 definitions | — | ENGINE_REGISTER.md, MIGRATION_REQUIREMENTS.md, WAITLIST_REQUIREMENTS.md | written |
