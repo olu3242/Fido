@@ -20,8 +20,8 @@ As of 2026-12-10. Code: `landing/index.html`, `src/platform/waitlist.ts`, `src/p
 | WL14 | Qualification | Explainable, advisory (W "qualification …") | verified | — |
 | WL15 | Demo scheduling | Qualified leads, one open slot (W "demo scheduling …") | verified (mock email) | No calendar provider |
 | WL16 | Migration assessment | Categorical estimates only (W "migration interest …") | verified | — |
-| WL17 | Pilot invitations | GOLDEN-01 (I) | verified (synthetic) | — |
-| WL18 | Onboarding conversion | GOLDEN-01: lead → invitation → owner MFA → firm; conversion counted (W) | verified (synthetic) | — |
+| WL17 | Pilot invitations | GOLDEN-01 (I); in mock email mode (non-production only) the lead page shows the simulated owner invitation, scoped to platform-originated mail, so a protected preview can continue the flow | verified (synthetic) | — |
+| WL18 | Onboarding conversion | GOLDEN-01: lead → invitation → owner MFA → setup checklist (4 required steps, shared with the server gate) → firm active; conversion counted (W) | verified (synthetic) | — |
 | WL19 | Opt-out and retention | Opt-out withdraws consent; stale leads anonymized; purge removes demos and migration profiles (I, W) | verified | Retention period needs owner confirmation in the privacy policy |
 | WL20 | Analytics | `analytics()` funnel by status, platform, size; conversion counts (W) | verified (synthetic) | No third-party analytics (none is planned before privacy approval) |
 

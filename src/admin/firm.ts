@@ -123,15 +123,23 @@ export async function setMatterOffice(q: Q, a: Actor, matterId: string, officeId
   await audit(q, a, 'matter.office_set', 'matter', matterId, { office_id: officeId }, matterId);
 }
 
+/** Firm setup checklist. Required steps gate activation; the same list drives the UI and completeOnboarding. */
+export type SetupStep = { key: string; label: string; need: string; done: boolean; required: boolean; anchor: string };
+export function onboardingSteps(o: { firm: any; offices: any[]; areas: Record<string, boolean>; policy: any; members: any[]; invitations: any[] }): SetupStep[] {
+  return [
+    { key: 'jurisdiction', label: 'Set the firm jurisdiction', need: 'jurisdiction', done: !!o.firm.jurisdiction, required: true, anchor: 'profile' },
+    { key: 'office', label: 'Add an office', need: 'an office', done: o.offices.length > 0, required: true, anchor: 'offices' },
+    { key: 'area', label: 'Enable a practice area', need: 'a practice area', done: Object.values(o.areas).some(Boolean), required: true, anchor: 'areas' },
+    { key: 'policy', label: 'Save the approval policy', need: 'an approval policy', done: !!o.policy, required: true, anchor: 'policy' },
+    { key: 'team', label: 'Invite your team', need: 'a team invitation', done: o.members.length > 1 || o.invitations.some((i: any) => !i.accepted_at && !i.revoked_at), required: false, anchor: 'invitations' },
+  ];
+}
+
 export async function completeOnboarding(q: Q, a: Actor) {
   requireOwner(a);
   const o = await overview(q, a);
-  const missing: string[] = [];
   if (o.firm.status !== 'onboarding') throw new Conflict('This firm is not in onboarding.');
-  if (!o.firm.jurisdiction) missing.push('jurisdiction');
-  if (!o.offices.length) missing.push('an office');
-  if (!Object.values(o.areas).some(Boolean)) missing.push('a practice area');
-  if (!o.policy) missing.push('an approval policy');
+  const missing = onboardingSteps(o).filter(x => x.required && !x.done).map(x => x.need);
   if (missing.length) throw new Invalid('Onboarding needs ' + missing.join(', ') + '.');
   await q.query(`update firms set status = 'active', onboarded_at = now() where id = app_firm()`);
   await audit(q, a, 'firm.onboarded', 'firm', a.firmId);

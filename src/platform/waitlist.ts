@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Db, Q } from '../db/client.ts';
 import { hashToken, token } from '../core/secrets.ts';
-import { deliver } from './email.ts';
+import { deliver, emailProvider } from './email.ts';
 
 export const PRIVACY_VERSION = 'draft-2026-12-10 (not yet published)';
 export const SIZES = { solo: 'Solo practitioner', '2-5': '2–5 people', '6-20': '6–20 people', '21-50': '21–50 people', '51+': '51+ people' } as const;
@@ -136,6 +136,26 @@ export async function analytics(q: Q) {
     interests: await q.query<{ k: string; n: number }>(`select unnest(interests) k, count(*)::int n ${live} group by 1 order by 2 desc`),
     reached: Object.fromEntries(funnel.map(f => [f.k, f.n])) as Record<string, number> };
 }
+/**
+ * Mock email only, outside production: the simulated messages the platform sent about one lead
+ * (verification and demo emails to the lead, and the pilot owner invitation the platform issued
+ * for the lead's staging firm). Firm-originated mail (staff, client, portal) is never included,
+ * so a platform administrator sees no tenant correspondence. Returns [] in live mode.
+ */
+export async function simulatedMessages(db: Db, lead: { email: string; firm_id: string | null }) {
+  if (emailProvider().mode !== 'mock' || process.env.FIDO_ENV === 'production') return [];
+  const rows = await db.admin.query<{ kind: string; to: string; subject: string; text: string; at: string }>(
+    `select pm.kind, s.data->>'to' "to", s.data->>'subject' subject, s.data->>'text' text, pm.created_at at
+       from platform_messages pm join mock_provider_state s on s.provider = 'email' and s.idempotency_key = pm.idempotency_key
+      where pm.mode = 'mock' and (
+        (pm.kind in ('waitlist_verify','demo_scheduled') and lower(pm.recipient) = lower($1))
+        or (pm.kind = 'staff_invitation' and pm.idempotency_key in (
+          select 'invite:' || i.token_hash from invitations i join platform_staff ps on ps.person_id = i.invited_by
+           where i.firm_id = $2 and 'owner' = any(i.roles))))
+      order by pm.created_at desc limit 20`, [lead.email, lead.firm_id]);
+  return rows;
+}
+
 /** WL17: pilot invitation → staging firm in onboarding + single-use owner invitation by email. */
 export async function invitePilot(db: Db, adminSession: { personId: string }, id: string, firmName: string, ownerEmail: string, baseUrl: string) {
   const t = token();

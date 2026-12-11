@@ -2,6 +2,7 @@
 import { html, raw, type Html } from './html.ts';
 import { WORKSPACES, type Workspace } from '../domain/policy.ts';
 import type { Actor, Blocker, MatterSummary } from '../workspaces/read.ts';
+import { head, kpi, kpiRow, meters, tag } from './ui.ts';
 
 const STAGE: Record<string, string> = {
   inquiry: 'Inquiry', triage: 'Triage', conflict_review: 'Conflict review', engagement: 'Engagement', opening: 'Opening',
@@ -81,14 +82,13 @@ function matterRow(m: MatterSummary, extra?: Html) {
     <td>${m.title}<small>${m.client}</small></td><td>${stageBadge(m.stage)}</td>
     <td>${m.owner ? html`${m.owner.name}${m.owner.kind === 'intake' ? html`<small>Intake owner</small>` : ''}` : html`<span class="muted">${m.access === 'billing' ? '—' : 'None'}</span>`}</td>
     <td>${m.next ? html`${m.next.title}<small class="${m.next.overdue ? 'late' : ''}">${m.next.assignee ?? ''}${m.next.due_on ? ' · due ' + m.next.due_on : ''}</small>` : html`<span class="muted">—</span>`}</td>
-    <td>${blocks ? html`<span class="pill warnp">${blocks} blocker${blocks > 1 ? 's' : ''}</span>` : html`<span class="pill okp">Clear</span>`}</td>${extra ?? ''}</tr>`;
+    <td>${blocks ? tag(`${blocks} blocker${blocks > 1 ? 's' : ''}`, 'warn') : tag('Clear', 'ok')}</td>${extra ?? ''}</tr>`;
 }
 export function matterTable(ms: MatterSummary[], empty = 'No matters here.') {
   if (!ms.length) return html`<p class="empty">${empty}</p>`;
   return html`<div class="tw"><table class="tbl mt"><thead><tr><th>Matter</th><th>Title</th><th>Stage</th><th>Owner</th><th>Next action</th><th>Status</th></tr></thead>
     <tbody>${ms.map(m => matterRow(m))}</tbody></table></div>`;
 }
-const stat = (n: number | string, label: string, tone = '') => html`<div class="stat ${tone}"><b>${n}</b><span>${label}</span></div>`;
 const page = (title: string, sub: string, body: Html) => html`<header class="ph"><h1>${title}</h1><p>${sub}</p></header>${body}`;
 function tasksList(tasks: any[], empty = 'No open tasks.') {
   if (!tasks.length) return html`<p class="empty">${empty}</p>`;
@@ -101,61 +101,85 @@ function reviewList(rs: any[]) {
 }
 
 // ---------- dashboards ----------
+// Every role dashboard shares the platform admin display system (ui.ts): a KPI row, card headers with a
+// count aside, pills with symbol + text, meters with figures, and tables that become labelled cards on phones.
+const n = (xs: unknown[]) => html`<span class="hint">${xs.length}</span>`;
+const late = (ts: any[]) => ts.filter(t => t.overdue).length;
+const tone = (v: number, bad: 'bad' | 'warn' = 'bad') => (v ? bad : 'ok') as 'bad' | 'warn' | 'ok';
 export function ownerView(d: any) {
+  const stages = Object.entries(d.stages as Record<string, number>), open = stages.reduce((a, [, v]) => a + v, 0);
   return page('Owner dashboard', 'Firm policy, AI controls and authorized reporting.', html`
-  <div class="stats">${stat(d.matters.length, 'Open matters you can see')}${stat(d.restrictedHidden, 'Restricted matters (no access)', 'lock')}
-    ${stat(d.staleCaught, 'Stale approvals caught', 'warn')}${stat(d.agentProposals, 'Agent proposals awaiting review')}${stat(d.br1.length, 'Matters missing owner or next action', d.br1.length ? 'bad' : 'good')}</div>
+  ${kpiRow([kpi('Open matters', d.matters.length, 'you can see'), kpi('Restricted matters (no access)', d.restrictedHidden, 'counted, not shown', 'info'),
+    kpi('Stale approvals', d.staleCaught, 'caught after evidence changed', d.staleCaught ? 'warn' : undefined), kpi('Agent proposals', d.agentProposals, 'awaiting review', d.agentProposals ? 'info' : undefined),
+    kpi('Missing owner or next action', d.br1.length, d.br1.length ? 'needs attention' : 'none', tone(d.br1.length))])}
   <p class="hint">Restricted matters are counted, not shown. Owners open them only with an explicit grant.</p>
-  <section class="card"><h2>By stage</h2><div class="stages">${Object.entries(d.stages).map(([s, n]) => html`<span>${stageBadge(s)} <b>${n}</b></span>`)}</div></section>
-  <section class="card"><h2>Blocked matters</h2>${matterTable(d.blocked, 'No blocked matters.')}</section>
-  <section class="card"><h2>AI controls</h2><p>Agents are <b>${d.agentsPaused ? 'paused' : 'enabled'}</b> for this firm. Pause and resume arrive with the agent queue (build step 4); the manual workflow always stays available.</p></section>`);
+  <div class="pa-grid">
+    <section class="card">${head('By stage', html`<span class="hint">${open} open</span>`)}${meters(stages.map(([s, v]) => ({ label: STAGE[s] ?? s, n: v })), open, 'Open matters by stage', 'No open matters.')}</section>
+    <section class="card">${head('AI controls', tag(d.agentsPaused ? 'Paused' : 'Enabled', d.agentsPaused ? 'warn' : 'ok'))}<p>Agents propose; people decide. Pausing stops new proposals for the whole firm, and the manual workflow always stays available.</p>
+      <p><a href="/app/agents">Open the agent queue</a></p></section>
+  </div>
+  <section class="card">${head('Blocked matters', n(d.blocked))}${matterTable(d.blocked, 'No blocked matters.')}</section>`);
 }
 export function managerView(d: any) {
+  const max = Math.max(1, ...d.staffing.map((s: any) => s.responsible + s.reviewing + s.assigned));
   return page('Practice manager dashboard', 'Staffing, routing, coverage and escalation.', html`
-  <div class="stats">${stat(d.routing.length, 'Awaiting routing')}${stat(d.overdue.length, 'Overdue next actions', d.overdue.length ? 'bad' : 'good')}
-    ${stat(d.br1.length, 'Missing owner or next action', d.br1.length ? 'bad' : 'good')}${stat(d.restrictedHidden, 'Restricted matters (no access)', 'lock')}</div>
-  <section class="card"><h2>Route intake</h2>${matterTable(d.routing, 'Every inquiry has a responsible lawyer.')}</section>
-  <section class="card"><h2>Overdue next actions</h2>${matterTable(d.overdue, 'Nothing overdue.')}</section>
-  <section class="card"><h2>Lawyer coverage</h2><div class="tw"><table class="tbl"><thead><tr><th>Lawyer</th><th>Responsible</th><th>Reviewing</th><th>Assigned</th></tr></thead>
-  <tbody>${d.staffing.map((s: any) => html`<tr><td>${s.name}</td><td>${s.responsible}</td><td>${s.reviewing}</td><td>${s.assigned}</td></tr>`)}</tbody></table></div>
+  ${kpiRow([kpi('Awaiting routing', d.routing.length, 'inquiries without a lawyer', d.routing.length ? 'warn' : 'ok'), kpi('Overdue next actions', d.overdue.length, d.overdue.length ? 'past due' : 'none', tone(d.overdue.length)),
+    kpi('Missing owner or next action', d.br1.length, d.br1.length ? 'needs attention' : 'none', tone(d.br1.length)), kpi('Restricted matters (no access)', d.restrictedHidden, 'counted, not shown', 'info')])}
+  <section class="card">${head('Route intake', n(d.routing))}${matterTable(d.routing, 'Every inquiry has a responsible lawyer.')}</section>
+  <section class="card">${head('Overdue next actions', n(d.overdue))}${matterTable(d.overdue, 'Nothing overdue.')}</section>
+  <section class="card">${head('Lawyer coverage', html`<span class="hint">Assignments per lawyer</span>`)}
+    <div class="m-notes">${meters(d.staffing.map((s: any) => ({ label: s.name, n: s.responsible + s.reviewing + s.assigned, figure: String(s.responsible + s.reviewing + s.assigned),
+      note: `${s.responsible} responsible · ${s.reviewing} reviewing · ${s.assigned} assigned` })), max, 'Assignments per lawyer', 'No lawyers yet.')}</div>
   <p class="hint">Counts cover matters you can see. Restricted matters are excluded.</p></section>`);
 }
 export function lawyerView(d: any) {
   return page('Lawyer workspace', 'Your matters, reviews and deadlines to confirm.', html`
-  <div class="cols"><section class="card"><h2>Review queue</h2>${reviewList(d.reviews)}</section>
-  <section class="card"><h2>Candidate deadlines to confirm</h2>${d.deadlines.length ? html`<ul class="list">${d.deadlines.map((x: any) => html`<li><a href="/app/matters/${x.matter_id}#deadlines">${x.number}</a> ${x.title} · <b>${x.due_on}</b>
-    <small>Candidate · unverified · ${x.doc_title} r${x.source_revision}, ${x.source_location}</small></li>`)}</ul>` : html`<p class="empty">No candidate deadlines.</p>`}</section></div>
-  <section class="card"><h2>My matters</h2>${matterTable(d.matters, 'No current assignments.')}</section>
-  <section class="card"><h2>My tasks</h2>${tasksList(d.tasks)}</section>`);
+  ${kpiRow([kpi('Reviews', d.reviews.length, 'awaiting your decision', d.reviews.length ? 'info' : undefined), kpi('Candidate deadlines', d.deadlines.length, 'unverified until you confirm', d.deadlines.length ? 'warn' : 'ok'),
+    kpi('My matters', d.matters.length, 'current assignments'), kpi('Overdue tasks', late(d.tasks), `of ${d.tasks.length} open`, tone(late(d.tasks)))])}
+  <div class="pa-grid"><section class="card">${head('Review queue', n(d.reviews))}${reviewList(d.reviews)}</section>
+  <section class="card">${head('Candidate deadlines to confirm', n(d.deadlines))}${d.deadlines.length ? html`<ul class="list">${d.deadlines.map((x: any) => html`<li><a href="/app/matters/${x.matter_id}#deadlines">${x.number}</a> ${x.title} · <b>${x.due_on}</b>
+    <small>${tag('Candidate · unverified', 'warn')} ${x.doc_title} r${x.source_revision}, ${x.source_location}</small></li>`)}</ul>` : html`<p class="empty">No candidate deadlines.</p>`}</section></div>
+  <section class="card">${head('My matters', n(d.matters))}${matterTable(d.matters, 'No current assignments.')}</section>
+  <section class="card">${head('My tasks', n(d.tasks))}${tasksList(d.tasks)}</section>`);
 }
 export function intakeView(d: any) {
   return page('Intake queue', 'Inquiries you own and agent summaries to check.', html`
-  <section class="card"><h2>Agent proposals to check</h2>${reviewList(d.reviews)}</section>
-  <section class="card"><h2>My inquiries</h2>${matterTable(d.matters, 'No inquiries assigned to you.')}</section>
-  <section class="card"><h2>My tasks</h2>${tasksList(d.tasks)}</section>`);
+  ${kpiRow([kpi('Agent proposals', d.reviews.length, 'to check', d.reviews.length ? 'info' : undefined), kpi('My inquiries', d.matters.length, 'you own'),
+    kpi('Open tasks', d.tasks.length, `${late(d.tasks)} overdue`, tone(late(d.tasks)))])}
+  <section class="card">${head('Agent proposals to check', n(d.reviews))}${reviewList(d.reviews)}</section>
+  <section class="card">${head('My inquiries', n(d.matters))}${matterTable(d.matters, 'No inquiries assigned to you.')}</section>
+  <section class="card">${head('My tasks', n(d.tasks))}${tasksList(d.tasks)}</section>`);
 }
 export function paralegalView(d: any) {
-  return page('Paralegal tasks', 'Work assigned to you across your matters.', html`<section class="card"><h2>My tasks</h2>${tasksList(d.tasks)}</section>`);
+  const due = d.tasks.filter((t: any) => t.due_on).length;
+  return page('Paralegal tasks', 'Work assigned to you across your matters.', html`
+  ${kpiRow([kpi('Open tasks', d.tasks.length, 'assigned to you'), kpi('Overdue', late(d.tasks), late(d.tasks) ? 'past due' : 'none', tone(late(d.tasks))), kpi('With a due date', due, `${d.tasks.length - due} without`)])}
+  <section class="card">${head('My tasks', n(d.tasks))}${tasksList(d.tasks)}</section>`);
 }
 export function financeView(d: any) {
+  const unpaid = d.invoices.filter((i: any) => !['paid', 'void', 'refunded'].includes(i.status));
   return page('Finance queue', 'Verify payments. Mock and redirect results never count as confirmation.', html`
-  <section class="card"><h2>Payments to verify</h2>${d.verify.length ? html`<ul class="list">${d.verify.map((i: any) => html`<li><a href="/app/matters/${i.matter_id}#billing">${i.matter_number}</a> ${i.number} · ${money(i.amount_cents, i.currency)}
-    <small>Reported by payments provider (${i.payment_mode}) · ref ${i.external_ref} · not verified</small></li>`)}</ul>` : html`<p class="empty">Nothing to verify.</p>`}</section>
-  <section class="card"><h2>Invoices</h2>${invoiceTable(d.invoices, true)}</section>
-  <section class="card"><h2>Trust balances (external authority)</h2><p class="hint">Read-only snapshots. Trust is held by a firm-approved external authority in the pilot and is never mixed with operating records.</p>
+  ${kpiRow([kpi('Payments to verify', d.verify.length, 'reported, not confirmed', d.verify.length ? 'warn' : 'ok'),
+    kpi('Open invoices', unpaid.length, money(unpaid.reduce((a: number, i: any) => a + Number(i.amount_cents), 0))), kpi('Trust snapshots', d.trust.length, 'external authority · read-only', 'info'),
+    kpi('Open tasks', d.tasks.length, `${late(d.tasks)} overdue`, tone(late(d.tasks)))])}
+  <section class="card">${head('Payments to verify', n(d.verify))}${d.verify.length ? html`<ul class="list">${d.verify.map((i: any) => html`<li><a href="/app/matters/${i.matter_id}#billing">${i.matter_number}</a> ${i.number} · ${money(i.amount_cents, i.currency)}
+    <small>${tag('Not verified', 'warn')} Reported by payments provider (${i.payment_mode}) · ref ${i.external_ref}</small></li>`)}</ul>` : html`<p class="empty">Nothing to verify.</p>`}</section>
+  <section class="card">${head('Invoices', n(d.invoices))}${invoiceTable(d.invoices, true)}</section>
+  <section class="card">${head('Trust balances (external authority)', tag('Read-only', 'info'))}<p class="hint">Read-only snapshots. Trust is held by a firm-approved external authority in the pilot and is never mixed with operating records.</p>
   ${trustTable(d.trust)}</section>
-  <section class="card"><h2>My tasks</h2>${tasksList(d.tasks)}</section>`);
+  <section class="card">${head('My tasks', n(d.tasks))}${tasksList(d.tasks)}</section>`);
 }
+const INV_TONE: Record<string, 'ok' | 'warn' | 'bad' | 'mute'> = { paid: 'ok', paid_simulated: 'warn', disputed: 'bad', draft: 'mute', void: 'mute', refunded: 'mute' };
 function invoiceTable(inv: any[], withMatter = false) {
   if (!inv.length) return html`<p class="empty">No invoices.</p>`;
-  return html`<div class="tw"><table class="tbl"><thead><tr>${withMatter ? html`<th>Matter</th>` : ''}<th>Invoice</th><th>Amount</th><th>Status</th><th>Payment</th></tr></thead><tbody>
-  ${inv.map(i => html`<tr>${withMatter ? html`<td><a href="/app/matters/${i.matter_id}#billing">${i.matter_number}</a></td>` : ''}<td>${i.number}<small>${i.description}</small></td><td>${money(i.amount_cents, i.currency)}</td>
-    <td>${i.status.replace('_', ' ')}</td><td>${i.payment_status ? html`${i.payment_status}<small>${i.payment_mode} provider · ${i.payment_mode === 'mock' ? 'not confirmation' : i.external_ref}</small>` : '—'}</td></tr>`)}</tbody></table></div>`;
+  return html`<table class="tbl rt"><thead><tr>${withMatter ? html`<th>Matter</th>` : ''}<th>Invoice</th><th>Amount</th><th>Status</th><th>Payment</th></tr></thead><tbody>
+  ${inv.map(i => html`<tr>${withMatter ? html`<td data-label="Matter"><a href="/app/matters/${i.matter_id}#billing">${i.matter_number}</a></td>` : ''}<td data-label="Invoice">${i.number}<small>${i.description}</small></td><td data-label="Amount" class="num">${money(i.amount_cents, i.currency)}</td>
+    <td data-label="Status">${tag(i.status.replace(/_/g, ' '), INV_TONE[i.status] ?? 'info')}</td><td data-label="Payment">${i.payment_status ? html`${i.payment_status}<small>${i.payment_mode} provider · ${i.payment_mode === 'mock' ? 'not confirmation' : i.external_ref}</small>` : '—'}</td></tr>`)}</tbody></table>`;
 }
 function trustTable(t: any[]) {
   if (!t.length) return html`<p class="empty">No trust snapshots.</p>`;
-  return html`<div class="tw"><table class="tbl"><thead><tr><th>Matter</th><th>Authority</th><th>Balance</th><th>As of</th></tr></thead><tbody>
-  ${t.map(x => html`<tr><td>${x.number ?? ''}</td><td>${x.authority}<small>${x.mode} mode</small></td><td>${money(x.balance_cents)}</td><td>${day(x.as_of)}</td></tr>`)}</tbody></table></div>`;
+  return html`<table class="tbl rt"><thead><tr><th>Matter</th><th>Authority</th><th>Balance</th><th>As of</th></tr></thead><tbody>
+  ${t.map(x => html`<tr><td data-label="Matter">${x.number ?? '—'}</td><td data-label="Authority">${x.authority}<small>${x.mode} mode</small></td><td data-label="Balance" class="num">${money(x.balance_cents)}</td><td data-label="As of">${day(x.as_of)}</td></tr>`)}</tbody></table>`;
 }
 
 // ---------- matter list, search, matter workspace ----------

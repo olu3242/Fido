@@ -1,7 +1,7 @@
 // Views for B01: MFA, invitations, firm administration, platform waitlist, early-access pages.
 import { html, raw, type Html } from './html.ts';
 import { AREAS, INTERESTS, PLATFORMS, ROLES as LEAD_ROLES, SIZES, ADMIN_TRANSITIONS, STATUSES, MATTERS_EST, DOCS_EST, DATA_KINDS, EXPORT, WINDOWS, qualify } from '../platform/waitlist.ts';
-import { REVIEW_ACTIONS } from '../admin/firm.ts';
+import { REVIEW_ACTIONS, onboardingSteps } from '../admin/firm.ts';
 import { facts, head, kpi, kpiRow, meters, tag, type Tone } from './ui.ts';
 
 const ROLE: Record<string, string> = { owner: 'Owner', manager: 'Practice manager', lawyer: 'Lawyer', intake: 'Intake', paralegal: 'Paralegal', finance: 'Finance' };
@@ -54,32 +54,43 @@ export const firmChooser = (firms: { id: string; name: string }[], csrf: string)
   <form method="post" action="/app/firm">${k(csrf)}<input type="hidden" name="firm" value="${f.id}"><button>${f.name}</button></form></li>`)}</ul>`);
 
 // ---------- firm administration ----------
+/** Setup checklist for a firm in onboarding: required steps gate activation (same rule as completeOnboarding). */
+function setupChecklist(o: any, owner: boolean, csrf: string) {
+  const steps = onboardingSteps(o), req = steps.filter(x => x.required), done = req.filter(x => x.done).length, ready = done === req.length;
+  return html`<section class="card setup">${head('Firm setup', html`<span class="hint">${done} of ${req.length} required steps done</span>`)}
+    <div class="m-b setup-bar" role="img" aria-label="${done} of ${req.length} required setup steps done"><i style="width:${Math.round(100 * done / req.length)}%"></i></div>
+    <ol class="setup-steps">${steps.map(x => html`<li class="${x.done ? 'done' : ''}">${tag(x.done ? 'Done' : x.required ? 'To do' : 'Optional', x.done ? 'ok' : x.required ? 'warn' : 'mute')}<a href="#${x.anchor}">${x.label}</a></li>`)}</ol>
+    ${owner ? html`<form method="post" action="/app/admin/complete" class="setup-go">${k(csrf)}<button class="btn" ${ready ? '' : raw('aria-describedby="setup-why"')}>Complete onboarding and activate the firm</button>
+      ${ready ? '' : html`<span id="setup-why" class="hint">Finish the required steps first; the server re-checks them.</span>`}</form>`
+      : html`<p class="hint">Only the firm owner can complete onboarding.</p>`}
+    <p class="hint">Staging firm: pilot only, no live client data. Activation changes the firm status to active and is recorded in the audit log.</p></section>`;
+}
+
 export function adminView(o: any, me: { id: string; owner: boolean }, csrf: string, msg?: string, err?: string) {
   const f = o.firm;
   const onboarding = f.status === 'onboarding';
   return html`<header class="ph"><h1>Administration</h1><p>${f.name} · ${f.environment === 'demo' ? 'Demo firm (synthetic)' : f.environment === 'staging' ? 'Staging firm (pilot, no live client data)' : 'Production'} · status <b>${f.status}</b></p></header>
   ${flash(msg)}${flash(err, 'err')}
-  ${onboarding ? html`<section class="card warn"><h2>Finish onboarding</h2><p>Set the jurisdiction, add an office, enable a practice area and set the approval policy. Then complete onboarding.</p>
-    ${me.owner ? html`<form method="post" action="/app/admin/complete">${k(csrf)}<button class="btn">Complete onboarding</button></form>` : ''}</section>` : ''}
+  ${onboarding ? setupChecklist(o, me.owner, csrf) : ''}
   <div class="cols">
-  <section class="card"><h2>Firm profile</h2>
+  <section class="card" id="profile"><h2>Firm profile</h2>
     ${me.owner ? html`<form method="post" action="/app/admin/firm" class="stack">${k(csrf)}
       <label>Name <input name="name" value="${f.name}" required maxlength="160"></label>
       <label>Jurisdiction <input name="jurisdiction" value="${f.jurisdiction ?? ''}" placeholder="US-IL" pattern="US-[A-Z]{2}" required></label>
       <label>Timezone <input name="timezone" value="${f.timezone}" required></label><button class="btn">Save profile</button></form>`
       : html`<p>Jurisdiction ${f.jurisdiction ?? 'not set'} · ${f.timezone}</p>`}
   </section>
-  <section class="card"><h2>Offices</h2><ul class="plain">${o.offices.map((x: any) => html`<li>${x.name} · ${x.jurisdiction} · ${x.timezone}${x.is_primary ? ' · primary' : ''}</li>`)}</ul>
+  <section class="card" id="offices"><h2>Offices</h2><ul class="plain">${o.offices.map((x: any) => html`<li>${x.name} · ${x.jurisdiction} · ${x.timezone}${x.is_primary ? ' · primary' : ''}</li>`)}</ul>
     ${!o.offices.length ? html`<p class="hint">No offices yet.</p>` : ''}
     <p class="hint">Offices organize people. They never grant access to matters.</p>
     ${me.owner ? html`<form method="post" action="/app/admin/office" class="row">${k(csrf)}<input name="name" placeholder="Office name" required aria-label="Office name">
       <input name="jurisdiction" placeholder="US-IL" pattern="US-[A-Z]{2}" required aria-label="Office jurisdiction"><input name="timezone" value="${f.timezone}" required aria-label="Office timezone"><button class="btn">Add office</button></form>` : ''}
   </section></div>
   <div class="cols">
-  <section class="card"><h2>Practice areas</h2>
+  <section class="card" id="areas"><h2>Practice areas</h2>
     <form method="post" action="/app/admin/areas" class="stack">${k(csrf)}${Object.entries(AREAS).map(([key, label]) => html`<label class="check"><input type="checkbox" name="area" value="${key}" ${o.areas[key] ? raw('checked') : ''} ${me.owner ? '' : raw('disabled')}> ${label}${key === 'estate' ? ' (pilot workflow template)' : ' (no workflow template yet)'}</label>`)}
     ${me.owner ? html`<button class="btn">Save practice areas</button>` : ''}</form></section>
-  <section class="card"><h2>Approval policy</h2><p class="hint">Actions that need an independent reviewer: a different person, checked by person ID.${o.policy ? ` Version ${o.policy.version}.` : ' Not set yet.'}</p>
+  <section class="card" id="policy"><h2>Approval policy</h2><p class="hint">Actions that need an independent reviewer: a different person, checked by person ID.${o.policy ? ` Version ${o.policy.version}.` : ' Not set yet.'}</p>
     <form method="post" action="/app/admin/policy" class="stack">${k(csrf)}${REVIEW_ACTIONS.map(a => html`<label class="check"><input type="checkbox" name="independent" value="${a}" ${o.policy?.value?.independent_review?.includes(a) ? raw('checked') : ''} ${me.owner ? '' : raw('disabled')}> ${ACTION[a]}</label>`)}
     ${me.owner ? html`<button class="btn">Save new policy version</button>` : ''}</form></section></div>
   <section class="card"><h2>People</h2><table class="tbl"><thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Status</th><th>Office</th>${me.owner ? html`<th>Manage</th>` : ''}</tr></thead><tbody>
@@ -88,7 +99,7 @@ export function adminView(o: any, me: { id: string; owner: boolean }, csrf: stri
       ${me.owner ? html`<td>${m.status === 'active' ? html`<form method="post" action="/app/admin/role/grant" class="inl">${k(csrf)}<input type="hidden" name="person" value="${m.id}"><select name="role" aria-label="Role to grant ${m.display_name}">${opts(ROLE)}</select><button>Grant</button></form>
         ${m.id !== me.id ? html`<form method="post" action="/app/admin/deactivate" class="inl">${k(csrf)}<input type="hidden" name="person" value="${m.id}"><input name="reason" placeholder="Reason" required aria-label="Reason to deactivate ${m.display_name}"><button>Deactivate</button></form>` : ''}` : ''}</td>` : ''}</tr>`)}
   </tbody></table></section>
-  <section class="card"><h2>Invitations</h2>
+  <section class="card" id="invitations"><h2>Invitations</h2>
     <form method="post" action="/app/admin/invite" class="row">${k(csrf)}<input name="email" type="email" placeholder="name@firm.example" required aria-label="Email to invite">
       ${Object.entries(ROLE).filter(([r]) => me.owner || ['lawyer', 'intake', 'paralegal'].includes(r)).map(([r, l]) => html`<label class="check"><input type="checkbox" name="roles" value="${r}"> ${l}</label>`)}
       <button class="btn">Send invitation</button></form>
@@ -136,7 +147,17 @@ export function waitlistQueue(rows: any[], a: any, status: string | undefined, c
   </tbody></table>` : html`<p class="empty">No leads${status ? ' in this status' : ''}.</p>`}</section>`;
 }
 
-export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: any[]; migration: any }) {
+const URL_RE = /(https?:\/\/[^\s]+)/g;
+/** Mock email only: messages the platform sent about this lead, shown so a protected preview can continue the flow. */
+function simulatedMail(msgs: { kind: string; to: string; subject: string; text: string; at: string }[]) {
+  return html`<section class="card pa-wide sim-mail">${head('Simulated email', tag('Mock provider · not delivered', 'warn'))}
+    <p class="hint">Email is in mock mode here, so nothing leaves Fido. These are the messages the platform would have sent. Open an invitation link in a private window: accepting it signs that window in as the invited owner.</p>
+    <ul class="pa-log">${msgs.map(m => html`<li><p class="pa-meta">${tag(MAIL_KIND[m.kind] ?? m.kind, 'info')}<span class="pa-mail">${m.to}</span><span>${day(m.at)}</span></p>
+      <p><b>${m.subject}</b></p><p class="sim-body">${m.text.split(URL_RE).map((part, i) => i % 2 ? html`<a href="${part}" rel="noopener">${part}</a>` : part)}</p></li>`)}</ul></section>`;
+}
+const MAIL_KIND: Record<string, string> = { waitlist_verify: 'Email verification', staff_invitation: 'Owner invitation', demo_scheduled: 'Demo scheduled' };
+
+export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: any[]; migration: any }, mail: { kind: string; to: string; subject: string; text: string; at: string }[] = []) {
   const r = d.r;
   const fit = qualify(r);
   const next = ADMIN_TRANSITIONS[r.status] ?? [];
@@ -159,6 +180,7 @@ export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: 
       ${r.status === 'pilot_approved' ? html`<h3>Pilot invitation</h3><form method="post" action="/app/platform/waitlist/${r.id}/invite" class="pa-form">${k(csrf)}
         <label>Firm name <input name="firm_name" value="${r.firm_name}" required></label><label>Owner email <input name="email" type="email" value="${r.email}" required></label>
         <div class="pa-act"><button class="btn">Create staging firm and invite owner</button></div></form><p class="hint">Creates a staging firm in onboarding. Production firms stay disabled until certification.</p>` : ''}</section>
+    ${mail.length ? simulatedMail(mail) : ''}
     ${ops ? demoCard(r, ops, csrf) : ''}
     ${ops ? migrationCard(r, ops, csrf) : ''}
     <section class="card">${head('Notes')}
