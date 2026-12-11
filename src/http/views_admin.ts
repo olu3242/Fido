@@ -2,6 +2,7 @@
 import { html, raw, type Html } from './html.ts';
 import { AREAS, INTERESTS, PLATFORMS, ROLES as LEAD_ROLES, SIZES, ADMIN_TRANSITIONS, STATUSES, MATTERS_EST, DOCS_EST, DATA_KINDS, EXPORT, WINDOWS, qualify } from '../platform/waitlist.ts';
 import { REVIEW_ACTIONS } from '../admin/firm.ts';
+import { facts, head, kpi, kpiRow, meters, tag, type Tone } from './ui.ts';
 
 const ROLE: Record<string, string> = { owner: 'Owner', manager: 'Practice manager', lawyer: 'Lawyer', intake: 'Intake', paralegal: 'Paralegal', finance: 'Finance' };
 const STATUS: Record<string, string> = { registered: 'Registered', email_verified: 'Email verified', qualified: 'Qualified', demo_scheduled: 'Demo scheduled',
@@ -100,69 +101,103 @@ export function adminView(o: any, me: { id: string; owner: boolean }, csrf: stri
 
 // ---------- platform: early-access pipeline ----------
 const FUNNEL = ['registered', 'email_verified', 'qualified', 'demo_completed', 'migration_assessment', 'pilot_approved', 'activated'];
+const leadTone = (s: string): Tone => ['pilot_approved', 'invited', 'onboarding', 'activated'].includes(s) ? 'ok'
+  : ['qualified', 'demo_scheduled', 'demo_completed', 'migration_assessment'].includes(s) ? 'info'
+  : s === 'declined' ? 'bad' : ['withdrawn', 'unsubscribed'].includes(s) ? 'mute' : 'warn';
+const statusTag = (s: string) => tag(STATUS[s] ?? s, leadTone(s));
+const pct = (n: number, of: number) => of ? Math.round((100 * n) / of) + '%' : '—';
+
 export function waitlistQueue(rows: any[], a: any, status: string | undefined, csrf: string, conv?: any) {
+  const total = conv?.registered ?? a.reached.registered ?? 0;
+  const reach = (s: string) => conv?.stages.find((x: any) => x.stage === s)?.reached ?? a.reached[s] ?? 0;
+  const att = conv?.demoAttendance;
   return html`<header class="ph"><h1>Early-access pipeline</h1><p>Public waitlist leads. Platform administration only; firm data is not visible here.</p></header>
-  ${conv ? html`<section class="card"><h2>Conversion</h2><p class="hint">Share of all ${conv.registered} registrations that ever reached each stage (from the append-only history). Synthetic or pre-launch data until the waitlist is live.</p>
-    <table class="tbl"><thead><tr><th>Stage</th><th>Reached</th><th>Of registrations</th></tr></thead><tbody>${conv.stages.map((x: any) => html`<tr><td>${STATUS[x.stage]}</td><td>${x.reached}</td><td>${x.pct}%</td></tr>`)}</tbody></table>
-    <p>Demonstration attendance: <b>${conv.demoAttendance == null ? 'no completed or missed demonstrations yet' : conv.demoAttendance + '%'}</b></p></section>` : ''}
-  <div class="stats">${FUNNEL.map(s => html`<div class="stat"><b>${a.reached[s] ?? 0}</b><span>${STATUS[s]} (ever reached)</span></div>`)}</div>
-  <div class="cols"><section class="card"><h2>Source software</h2><ul class="plain">${a.platform.map((r: any) => html`<li>${(PLATFORMS as any)[r.k] ?? r.k}: <b>${r.n}</b></li>`)}</ul></section>
-  <section class="card"><h2>Firm size and interests</h2><ul class="plain">${a.size.map((r: any) => html`<li>${(SIZES as any)[r.k]}: <b>${r.n}</b></li>`)}</ul>
-    <ul class="plain">${a.interests.map((r: any) => html`<li>${(INTERESTS as any)[r.k]}: <b>${r.n}</b></li>`)}</ul></section></div>
-  <section class="card"><h2>Leads</h2><form class="row" action="/app/platform/waitlist"><label>Status <select name="status"><option value="">All</option>${opts(Object.fromEntries(STATUSES.map(s => [s, STATUS[s]])), status)}</select></label><button class="btn">Filter</button></form>
-  <table class="tbl"><thead><tr><th>Firm</th><th>Contact</th><th>Size</th><th>Software</th><th>Status</th><th>Registered</th></tr></thead><tbody>
-  ${rows.map(r => html`<tr><td><a href="/app/platform/waitlist/${r.id}">${r.firm_name}</a></td><td>${r.full_name}<small>${r.email}</small></td><td>${(SIZES as any)[r.firm_size]}</td><td>${(PLATFORMS as any)[r.current_platform]}</td><td>${STATUS[r.status]}</td><td>${day(r.created_at)}</td></tr>`)}
-  </tbody></table>${rows.length ? '' : html`<p class="hint">No leads.</p>`}</section>`;
+  ${kpiRow([
+    kpi('Registrations', total, 'all time'),
+    kpi('Email verified', pct(reach('email_verified'), total), `${reach('email_verified')} of ${total}`),
+    kpi('Qualified', reach('qualified'), 'ever reached', 'info'),
+    kpi('Pilot approved', reach('pilot_approved'), 'ever reached', reach('pilot_approved') ? 'ok' : undefined),
+    kpi('Activated', reach('activated'), 'ever reached', reach('activated') ? 'ok' : undefined),
+    kpi('Attendance', att == null ? '—' : att + '%', att == null ? 'no demo outcomes yet' : 'demos completed ÷ held'),
+  ])}
+  <div class="pa-grid">
+    <section class="card pa-wide">${head('Conversion', html`<span class="hint">Share of ${total} registrations that ever reached each stage · append-only history</span>`)}
+      ${meters((conv?.stages ?? FUNNEL.filter(s => s !== 'registered').map((s: string) => ({ stage: s, reached: a.reached[s] ?? 0 }))).map((x: any) => ({ label: STATUS[x.stage], n: x.reached, figure: `${x.reached} · ${pct(x.reached, total)}` })), total, 'Conversion by stage')}
+      <p class="pa-foot">Demonstration attendance: <b>${att == null ? 'no completed or missed demonstrations yet' : att + '%'}</b> · Synthetic or pre-launch data until the waitlist is live.</p></section>
+  </div>
+  <div class="pa-grid pa-3">
+    <section class="card">${head('Source software')}${meters(a.platform.map((r: any) => ({ label: (PLATFORMS as any)[r.k] ?? r.k, n: r.n })), total, 'Leads by source software')}</section>
+    <section class="card">${head('Firm size')}${meters(a.size.map((r: any) => ({ label: (SIZES as any)[r.k] ?? r.k, n: r.n })), total, 'Leads by firm size')}</section>
+    <section class="card">${head('Interests', html`<span class="hint">A lead can pick several</span>`)}${meters(a.interests.map((r: any) => ({ label: (INTERESTS as any)[r.k] ?? r.k, n: r.n })), total, 'Leads by interest')}</section>
+  </div>
+  <section class="card">${head('Leads', html`<form class="pa-filter" action="/app/platform/waitlist"><label>Status <select name="status"><option value="">All</option>${opts(Object.fromEntries(STATUSES.map(s => [s, STATUS[s]])), status)}</select></label><button class="btn">Filter</button></form>`)}
+  ${rows.length ? html`<table class="tbl rt"><thead><tr><th>Firm</th><th>Contact</th><th>Size</th><th>Software</th><th>Status</th><th>Registered</th></tr></thead><tbody>
+  ${rows.map(r => html`<tr><td data-label="Firm"><a class="pa-name" href="/app/platform/waitlist/${r.id}">${r.firm_name}</a></td><td data-label="Contact">${r.full_name}<small class="pa-mail">${r.email}</small></td><td data-label="Size">${(SIZES as any)[r.firm_size]}</td><td data-label="Software">${(PLATFORMS as any)[r.current_platform]}</td><td data-label="Status">${statusTag(r.status)}</td><td data-label="Registered" class="nowrap">${day(r.created_at)}</td></tr>`)}
+  </tbody></table>` : html`<p class="empty">No leads${status ? ' in this status' : ''}.</p>`}</section>`;
 }
+
 export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: any[]; migration: any }) {
   const r = d.r;
   const fit = qualify(r);
   const next = ADMIN_TRANSITIONS[r.status] ?? [];
-  return html`<header class="ph"><p class="crumb"><a href="/app/platform/waitlist">Early-access pipeline</a></p><h1>${r.firm_name}</h1><p>${r.full_name} · ${r.email} · ${STATUS[r.status]}</p></header>${flash(err, 'err')}
-  <div class="cols"><section class="card"><h2>Qualification</h2><dl class="kv">
-    <dt>Firm size</dt><dd>${(SIZES as any)[r.firm_size]}</dd><dt>Role</dt><dd>${(LEAD_ROLES as any)[r.role]}</dd><dt>Current software</dt><dd>${(PLATFORMS as any)[r.current_platform]}</dd>
-    <dt>Interests</dt><dd>${r.interests.map((i: string) => (INTERESTS as any)[i]).join(', ') || '—'}</dd><dt>Jurisdiction</dt><dd>${r.jurisdiction ?? '—'}</dd><dt>Practice area</dt><dd>${r.practice_area ? (AREAS as any)[r.practice_area] : '—'}</dd>
-    <dt>Contact consent</dt><dd>${r.contact_consent_at ? 'Given ' + day(r.contact_consent_at) : 'Withdrawn'}</dd><dt>Marketing consent</dt><dd>${r.marketing_consent ? 'Yes' : 'No'}</dd></dl>
-    <h3>Pilot fit: ${fit.score}/100 · ${fit.suggestion}</h3><p class="hint">Advisory only. It never changes the lead's status; you decide.</p>
-    <ul class="plain">${fit.reasons.map(x => html`<li>${x.points ? html`<b>+${x.points}</b> ` : ''}${x.why}</li>`)}</ul></section>
-  <section class="card"><h2>Next step</h2>
-    ${next.length ? html`<form method="post" action="/app/platform/waitlist/${r.id}/status" class="stack">${k(csrf)}<label>Move to <select name="to">${opts(Object.fromEntries(next.map(s => [s, STATUS[s]])))}</select></label>
-      <label>Note <input name="note" maxlength="500"></label><button class="btn">Update status</button></form>` : html`<p class="hint">No manual transitions from this state.</p>`}
-    ${r.status === 'pilot_approved' ? html`<h3>Pilot invitation</h3><form method="post" action="/app/platform/waitlist/${r.id}/invite" class="stack">${k(csrf)}
-      <label>Firm name <input name="firm_name" value="${r.firm_name}" required></label><label>Owner email <input name="email" type="email" value="${r.email}" required></label>
-      <button class="btn">Create staging firm and invite owner</button></form><p class="hint">Creates a staging firm in onboarding. Production firms stay disabled until certification.</p>` : ''}
-    ${ops ? leadOps(r, ops, csrf) : ''}
-    <h3>Notes</h3><ul class="plain">${d.notes.map((n: any) => html`<li>${n.body}<small>${day(n.at)}</small></li>`)}</ul>
-    <form method="post" action="/app/platform/waitlist/${r.id}/note" class="row">${k(csrf)}<input name="body" required maxlength="2000" aria-label="Note"><button class="btn">Add note</button></form></section></div>
-  <div class="cols"><section class="card"><h2>History</h2><ol class="plain">${d.events.map((e: any) => html`<li>${e.from_status ? STATUS[e.from_status] + ' → ' : ''}${STATUS[e.to_status]}${e.note ? ' · ' + e.note : ''}<small>${day(e.at)}${e.actor ? ' · ' + e.actor : ''}</small></li>`)}</ol></section>
-  <section class="card"><h2>Consent record</h2><ol class="plain">${d.consents.map((c: any) => html`<li>${c.kind}: ${c.granted ? 'granted' : 'withdrawn'} · ${c.source}<small>${day(c.at)} · policy ${c.privacy_version}</small></li>`)}</ol></section></div>`;
+  const fitTone: Tone = fit.score >= 70 ? 'ok' : fit.score >= 40 ? 'warn' : 'bad';
+  return html`<header class="ph"><p class="crumb"><a href="/app/platform/waitlist">Early-access pipeline</a></p><h1 class="pa-title">${r.firm_name}</h1>
+    <p class="pa-meta">${statusTag(r.status)}<span>${r.full_name}</span><span class="pa-mail">${r.email}</span>${r.contact_consent_at ? tag('Contact consent', 'ok') : tag('Consent withdrawn', 'bad')}</p></header>${flash(err, 'err')}
+  <div class="pa-grid">
+    <section class="card">${head('Qualification')}
+      ${facts([['Firm size', (SIZES as any)[r.firm_size]], ['Role', (LEAD_ROLES as any)[r.role]], ['Current software', (PLATFORMS as any)[r.current_platform]],
+        ['Interests', r.interests.map((i: string) => (INTERESTS as any)[i]).join(', ') || '—'], ['Jurisdiction', r.jurisdiction ?? '—'],
+        ['Practice area', r.practice_area ? (AREAS as any)[r.practice_area] : '—'], ['Contact consent', r.contact_consent_at ? 'Given ' + day(r.contact_consent_at) : 'Withdrawn'],
+        ['Marketing consent', r.marketing_consent ? 'Yes' : 'No']])}</section>
+    <section class="card">${head(`Pilot fit: ${fit.score}/100 · ${fit.suggestion}`, tag(fit.suggestion, fitTone))}
+      <div class="pa-score" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, fit.score))}%"></i></div>
+      <p class="hint">Advisory only. It never changes the lead's status; you decide.</p>
+      <ul class="pa-reasons">${fit.reasons.map(x => html`<li><b>${x.points ? '+' + x.points : '·'}</b><span>${x.why}</span></li>`)}</ul></section>
+    <section class="card">${head('Next step')}
+      ${next.length ? html`<form method="post" action="/app/platform/waitlist/${r.id}/status" class="pa-form">${k(csrf)}<label>Move to <select name="to">${opts(Object.fromEntries(next.map(s => [s, STATUS[s]])))}</select></label>
+        <label>Note <input name="note" maxlength="500"></label><div class="pa-act"><button class="btn">Update status</button></div></form>` : html`<p class="empty">No manual transitions from this state.</p>`}
+      ${r.status === 'pilot_approved' ? html`<h3>Pilot invitation</h3><form method="post" action="/app/platform/waitlist/${r.id}/invite" class="pa-form">${k(csrf)}
+        <label>Firm name <input name="firm_name" value="${r.firm_name}" required></label><label>Owner email <input name="email" type="email" value="${r.email}" required></label>
+        <div class="pa-act"><button class="btn">Create staging firm and invite owner</button></div></form><p class="hint">Creates a staging firm in onboarding. Production firms stay disabled until certification.</p>` : ''}</section>
+    ${ops ? demoCard(r, ops, csrf) : ''}
+    ${ops ? migrationCard(r, ops, csrf) : ''}
+    <section class="card">${head('Notes')}
+      ${d.notes.length ? html`<ul class="pa-log">${d.notes.map((n: any) => html`<li><span>${n.body}</span><time>${day(n.at)}</time></li>`)}</ul>` : html`<p class="empty">No notes yet.</p>`}
+      <form method="post" action="/app/platform/waitlist/${r.id}/note" class="pa-inline">${k(csrf)}<input name="body" required maxlength="2000" aria-label="Note" placeholder="Add a note (no client information)"><button class="btn">Add note</button></form></section>
+    <section class="card">${head('History')}<ol class="tl">${d.events.map((e: any) => html`<li>${e.from_status ? STATUS[e.from_status] + ' → ' : ''}<b>${STATUS[e.to_status]}</b>${e.note ? html`<span class="pa-note">${e.note}</span>` : ''}<time>${day(e.at)}${e.actor ? ' · ' + e.actor : ''}</time></li>`)}</ol></section>
+    <section class="card">${head('Consent record')}<ol class="tl">${d.consents.map((c: any) => html`<li><b>${c.kind}</b>: ${c.granted ? 'granted' : 'withdrawn'} · ${c.source}<time>${day(c.at)} · policy ${c.privacy_version}</time></li>`)}</ol></section>
+  </div>`;
 }
 
 const DEMO_STATUS: Record<string, string> = { scheduled: 'Scheduled', completed: 'Completed', no_show: 'No show', cancelled: 'Cancelled' };
-function leadOps(r: any, ops: { demos: any[]; migration: any }, csrf: string) {
+const demoTone: Record<string, Tone> = { scheduled: 'info', completed: 'ok', no_show: 'bad', cancelled: 'mute' };
+function demoCard(r: any, ops: { demos: any[] }, csrf: string) {
   const open = ops.demos.find(x => x.status === 'scheduled');
-  const m = ops.migration;
   const base = `/app/platform/waitlist/${r.id}`;
-  return html`<h3>Demonstration</h3>
-    ${ops.demos.length ? html`<ul class="plain">${ops.demos.map(x => html`<li>${new Date(x.scheduled_for).toUTCString()} · ${x.duration_min} min · ${x.channel} · ${DEMO_STATUS[x.status]}${x.outcome_note ? ' · ' + x.outcome_note : ''}</li>`)}</ul>` : html`<p class="hint">None scheduled.</p>`}
-    ${['qualified', 'demo_scheduled'].includes(r.status) && r.contact_consent_at ? html`<form method="post" action="${base}/demo" class="stack">${k(csrf)}
-      <label>Date and time (UTC) <input name="when" type="datetime-local" required></label>
+  return html`<section class="card">${head('Demonstration')}
+    ${ops.demos.length ? html`<ul class="pa-log">${ops.demos.map(x => html`<li><span>${new Date(x.scheduled_for).toUTCString()} · ${x.duration_min} min · ${x.channel}${x.outcome_note ? html`<span class="pa-note">${x.outcome_note}</span>` : ''}</span>${tag(DEMO_STATUS[x.status], demoTone[x.status])}</li>`)}</ul>` : html`<p class="empty">None scheduled.</p>`}
+    ${['qualified', 'demo_scheduled'].includes(r.status) && r.contact_consent_at ? html`<form method="post" action="${base}/demo" class="pa-form">${k(csrf)}
+      <label class="pa-full">Date and time (UTC) <input name="when" type="datetime-local" required></label>
       <label>Duration <select name="duration">${opts({ '30': '30 minutes', '45': '45 minutes', '60': '60 minutes' })}</select></label>
       <label>Channel <select name="channel">${opts({ video: 'Video', phone: 'Phone' })}</select></label>
-      <button class="btn">${open ? 'Reschedule' : 'Schedule demonstration'}</button></form>` : ''}
-    ${open ? html`<form method="post" action="${base}/demo-outcome" class="stack">${k(csrf)}<label>Outcome <select name="outcome">${opts({ completed: 'Completed', no_show: 'No show', cancelled: 'Cancelled' })}</select></label>
-      <label>Note (no client information) <input name="note" maxlength="500"></label><button class="btn">Record outcome</button></form>` : ''}
-    <h3>Migration interest</h3>
-    ${m ? html`<p>${(PLATFORMS as any)[m.source_platform]} · matters ${(MATTERS_EST as any)[m.matters_estimate]} · documents ${(DOCS_EST as any)[m.documents_estimate]} · export ${(EXPORT as any)[m.export_available]} · ${(WINDOWS as any)[m.target_window]}</p>
-      <p>${m.data_kinds.map((x: string) => (DATA_KINDS as any)[x]).join(', ') || 'No data kinds chosen'}</p>
-      ${m.data_kinds.includes('trust_history') ? html`<p class="hint">Trust history is imported as a reported external ledger only. It is never posted, and trust authority never switches automatically.</p>` : ''}` : html`<p class="hint">Not recorded.</p>`}
-    ${['qualified', 'demo_completed', 'migration_assessment'].includes(r.status) ? html`<form method="post" action="${base}/migration" class="stack">${k(csrf)}
-      <p class="hint">Estimates only. Do not record client names, matters or documents here.</p>
+      <div class="pa-act"><button class="btn">${open ? 'Reschedule' : 'Schedule demonstration'}</button></div></form>` : ''}
+    ${open ? html`<form method="post" action="${base}/demo-outcome" class="pa-form">${k(csrf)}<label>Outcome <select name="outcome">${opts({ completed: 'Completed', no_show: 'No show', cancelled: 'Cancelled' })}</select></label>
+      <label>Note (no client information) <input name="note" maxlength="500"></label><div class="pa-act"><button class="btn">Record outcome</button></div></form>` : ''}</section>`;
+}
+function migrationCard(r: any, ops: { migration: any }, csrf: string) {
+  const m = ops.migration;
+  const base = `/app/platform/waitlist/${r.id}`;
+  return html`<section class="card">${head('Migration interest', html`<span class="hint">Estimates only</span>`)}
+    ${m ? html`${facts([['Source', (PLATFORMS as any)[m.source_platform]], ['Matters', (MATTERS_EST as any)[m.matters_estimate]], ['Documents', (DOCS_EST as any)[m.documents_estimate]],
+        ['Export', (EXPORT as any)[m.export_available]], ['Window', (WINDOWS as any)[m.target_window]], ['Data', m.data_kinds.map((x: string) => (DATA_KINDS as any)[x]).join(', ') || 'No data kinds chosen']])}
+      ${m.data_kinds.includes('trust_history') ? html`<p class="hint">Trust history is imported as a reported external ledger only. It is never posted, and trust authority never switches automatically.</p>` : ''}` : html`<p class="empty">Not recorded.</p>`}
+    ${['qualified', 'demo_completed', 'migration_assessment'].includes(r.status) ? html`<form method="post" action="${base}/migration" class="pa-form">${k(csrf)}
+      <p class="hint pa-full">Do not record client names, matters or documents here.</p>
       <label>Source software <select name="source_platform">${opts(PLATFORMS as any, m?.source_platform ?? r.current_platform)}</select></label>
       <label>Matters <select name="matters_estimate">${opts(MATTERS_EST as any, m?.matters_estimate)}</select></label>
       <label>Documents <select name="documents_estimate">${opts(DOCS_EST as any, m?.documents_estimate)}</select></label>
-      <fieldset><legend>Data to migrate</legend>${Object.entries(DATA_KINDS).map(([v, l]) => html`<label class="ck"><input type="checkbox" name="data_kinds" value="${v}" ${m?.data_kinds.includes(v) ? raw('checked') : ''}>${l}</label>`)}</fieldset>
       <label>Authorized export available <select name="export_available">${opts(EXPORT as any, m?.export_available)}</select></label>
       <label>Target window <select name="target_window">${opts(WINDOWS as any, m?.target_window)}</select></label>
-      <button class="btn">Save migration interest</button></form>` : ''}`;
+      <fieldset class="pa-checks pa-full"><legend>Data to migrate</legend>${Object.entries(DATA_KINDS).map(([v, l]) => html`<label class="ck"><input type="checkbox" name="data_kinds" value="${v}" ${m?.data_kinds.includes(v) ? raw('checked') : ''}><span>${l}</span></label>`)}</fieldset>
+      <div class="pa-act"><button class="btn">Save migration interest</button></div></form>` : ''}</section>`;
 }

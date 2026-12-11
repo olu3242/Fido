@@ -60,6 +60,11 @@ Role colours mark *where you are*; they never carry status meaning. Use status b
   - Every capability, agent or feature that is not generally available shows one status badge.
   - Every photograph shows "Illustrative photo".
   - Every app screenshot shows "Demo build · synthetic data".
+- **Data display (app admin pages, `src/http/ui.ts`):**
+  - *State pills* (`tag`) always pair a symbol and a word with the tone: ✓ ok (green), ! warning or mock (amber), ✕ failing (red), • in progress (indigo), – inactive (grey). Colour never carries state alone.
+  - *KPI tiles* show a small-caps label, a tabular figure and a one-line note; a 3px top rule takes the tone.
+  - *Meter lists* use one hue: an Indigo fill on an Indigo-soft track, with the figure in text ink beside every bar. There are no categorical palettes on these pages.
+  - Grids reflow by width and nothing is absolutely positioned over content. On phones, tables become labelled cards. `tests/platform_ui.test.ts` checks for overlap and squeezed text.
 
 ## Iconography
 - **Style:** 24×24, 2px stroke, round caps and joins, `currentColor`.
