@@ -144,7 +144,7 @@
   3. Do not change the GitHub default branch or merge without owner approval.
 
 ## ADR-022 Liveness, readiness and fail-closed startup (accepted)
-- A function instance that cannot serve safely stays alive and is never ready. `/healthz` returns 200 `{alive:true, ready:false, codes}`; `/readyz` returns 503 `{ready:false, codes}`; every other function route returns 503 with the code. Static landing assets are served by the CDN and are unaffected.
+- A function instance that cannot serve safely stays alive and is never ready. `/healthz` returns 200 `{alive:true, ready:false, codes}`; `/readyz` returns 503 `{ready:false, codes}`; every other function route returns 503 with the code (JSON, or a short HTML page for browsers that says nothing was submitted). The marketing page `/` is static and still renders, without a form token, so the waitlist cannot be submitted; its POST returns 503. Landing assets are served by the CDN.
 - Codes: `FIDO_E_RELEASE_GATE` (production without `FIDO_PRODUCTION_APPROVED`), `FIDO_E_CONFIG` (guard or preflight), `FIDO_E_DB`, `FIDO_E_MIGRATION` (failed, or schema behind with `FIDO_MIGRATE=build`), `FIDO_E_STORAGE`, `FIDO_E_INIT` (seed or agent evaluation).
 - Configuration refusals are static for a deployment and are not retried. Database, migration, storage and init failures are retried at most every 30 s per instance (`retry-after: 30`), and the pool is closed after a failure.
 - Bodies carry codes only. Logs carry codes, variable names and a sanitized error (SQLSTATE kept; URLs, credentials and hosts stripped). The release gate is never bypassed to make health green.

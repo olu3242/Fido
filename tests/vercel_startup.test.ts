@@ -45,13 +45,21 @@ test('unapproved production: alive, not ready, every function route fails closed
     assert.equal(r.status, 503);
     assert.deepEqual(JSON.parse(r.text), { ready: false, codes: ['FIDO_E_RELEASE_GATE'] });
     assert.equal(r.headers.get('retry-after'), null, 'a static refusal is not retryable');
-    for (const p of ['/app', '/app/sign-in', '/api/waitlist', '/api/cron/worker', '/app/documents/x/1']) {
+    for (const p of ['/app', '/app/sign-in', '/early-access', '/cron/tick', '/app/documents/x/1']) {
       const x = await b.get(p);
       assert.equal(x.status, 503, p);
       assert.match(x.text, /FIDO_E_RELEASE_GATE/);
     }
-    const post = await b.get('/api/waitlist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email":"a@example.test"}' });
-    assert.equal(post.status, 503, 'writes are refused too');
+    const post = await b.get('/early-access', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html' }, body: 'email=a%40example.test' });
+    assert.equal(post.status, 503, 'the waitlist write is refused, never acknowledged');
+    assert.match(post.text, /not available right now/);
+    assert.match(post.text, /nothing was submitted/);
+    assert.ok(post.headers.get('content-security-policy'), 'security headers on the HTML refusal');
+    const home = await b.get('/');
+    assert.equal(home.status, 200, 'the static landing page still renders');
+    assert.match(home.text, /From intake to resolution/);
+    assert.ok(!home.text.includes('__FORM_TOKEN__') && /name="ft" value=""/.test(home.text), 'no form token while unready');
+    assert.ok(home.headers.get('content-security-policy'));
     assert.ok(b.logs.some(l => l.includes('"level":"fatal"') && l.includes('FIDO_PRODUCTION_APPROVED')), 'the log names the variable');
   } finally { await b.close(); }
 });

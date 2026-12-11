@@ -2,6 +2,9 @@
 // (so /healthz answers honestly) but is never ready: /readyz and every application route fail closed with
 // 503 and a stable error code. Bodies carry codes only; logs carry codes plus variable names, never values.
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { SECURITY_HEADERS } from '../http/server.ts';
 
 export type StartupCode =
   | 'FIDO_E_RELEASE_GATE' // production target without recorded release approval
@@ -32,7 +35,21 @@ export function sanitizeError(e: unknown): { name: string; sqlstate?: string; me
   return { name: err?.name ?? 'Error', sqlstate: typeof err?.code === 'string' && /^[0-9A-Z]{5}$/.test(err.code) ? err.code : undefined, message };
 }
 
-const HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' };
+const HEADERS = { ...SECURITY_HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store' };
+const HTML = { ...SECURITY_HEADERS, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' };
+const ROOT = join(import.meta.dirname, '../..');
+const esc = (s: string) => s.replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`);
+
+/** The marketing page is static content: it is served while unready, without a form token, so the
+ *  waitlist cannot be submitted (its POST fails closed below). Nothing on it depends on the database. */
+async function landingPage(): Promise<string | null> {
+  try { return (await readFile(join(ROOT, 'landing/index.html'), 'utf8')).replace('__FORM_TOKEN__', ''); } catch { return null; }
+}
+const unavailablePage = (codes: string[]) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unavailable · Fido</title></head>
+<body style="font-family:Inter,system-ui,sans-serif;background:#13233F;color:#F8F6F1;display:grid;place-items:center;min-height:100vh;margin:0"><main style="max-width:34rem;padding:2rem">
+<h1 style="font-family:'DM Serif Text',Georgia,serif;font-weight:400">Fido is not available right now</h1>
+<p>This deployment is not ready to serve requests, so nothing was submitted or changed. Please try again later.</p>
+<p style="opacity:.7;font-size:.875rem">Reference: ${codes.map(esc).join(', ')}</p><p><a href="/" style="color:#E9AD49">Back to the home page</a></p></main></body></html>`;
 
 /** Handler used while the instance is not ready. Liveness is true; readiness and every other route fail closed. */
 export function unreadyHandler(state: Unready) {
@@ -42,6 +59,15 @@ export function unreadyHandler(state: Unready) {
     if (path === '/healthz') { res.writeHead(200, HEADERS); res.end(body({ alive: true, ready: false, codes: state.codes })); return; }
     const headers = state.retryable ? { ...HEADERS, 'retry-after': '30' } : HEADERS;
     if (path === '/readyz') { res.writeHead(503, headers); res.end(body({ ready: false, codes: state.codes })); return; }
+    const get = req.method === 'GET' || req.method === 'HEAD';
+    if (get && (path === '/' || path === '/index.html')) {
+      const page = await landingPage();
+      if (page) { res.writeHead(200, HTML); res.end(req.method === 'HEAD' ? undefined : page); return; }
+    }
+    if (/text\/html/.test(String(req.headers.accept ?? ''))) {
+      res.writeHead(503, state.retryable ? { ...HTML, 'retry-after': '30' } : HTML);
+      res.end(req.method === 'HEAD' ? undefined : unavailablePage(state.codes)); return;
+    }
     res.writeHead(503, headers);
     res.end(body({ error: 'service_unavailable', codes: state.codes, detail: 'This deployment is not ready to serve. Operators: see function logs for the named problems.' }));
   };

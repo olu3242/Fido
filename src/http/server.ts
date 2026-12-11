@@ -45,7 +45,7 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.c
 // V01: Vercel functions accept request bodies up to 4.5 MB; stay below it there.
 const UPLOAD_MAX = Number(process.env.FIDO_UPLOAD_MAX_BYTES ?? (process.env.VERCEL ? 4 * 1024 * 1024 : 6 * 1024 * 1024));
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const SECURITY_HEADERS = {
+export const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'DENY',
   'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
 };
