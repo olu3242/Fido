@@ -42,7 +42,7 @@ node src/worker.ts    # worker process (web runs migrations; set FIDO_WORKER=off
 node scripts/load.ts http://localhost:3000 25 45   # load test with pass/fail targets
 ```
 Operations (probes, metrics, backup/restore, incident, deploy): `docs/RUNBOOK.md`.
-Real PostgreSQL: set `DATABASE_URL` (see `.env.example`). `FIDO_TEST_PG_ADMIN_URL=… npm run test:pg` runs the workspace and HTTP suites against fresh real databases.
+Real PostgreSQL: set `DATABASE_URL` (see `env/integrations/database.env.example`; every variable is catalogued in `env/`). `FIDO_TEST_PG_ADMIN_URL=… npm run test:pg` runs the workspace and HTTP suites against fresh real databases.
 
 ## Seeded workspaces (synthetic)
 Sign in at `/app/sign-in` as a persona. Juniper Row Law · Sample: Dana Whitfield (owner + lawyer), Priya Raman (practice manager), Marisol Ortega, Sam Okafor, Lee Tanaka (lawyers), Jordan Ellis (intake), Ava Brooks (paralegal), Rosa Delgado (finance). Cedar Point Legal · Sample exists for cross-firm isolation.

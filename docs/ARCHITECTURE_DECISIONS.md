@@ -136,12 +136,13 @@
   - Interval scheduling on Hobby is daily plus after-write; interactive latency for queued agent work comes from the after-write drain.
   - The persistent worker (`src/worker.ts`) remains for container hosts and tests.
 
-## ADR-021 Git deployments and the production branch (proposed, awaiting owner)
+## ADR-021 Git deployments and the production branch (accepted 2026-12-11; Vercel Git link pending in the dashboard)
 - Vercel treats a Git deployment from the repository's default branch as production. The only branch, `claude/optimistic-meitner-9s7eae`, is the default, so every Git build becomes a production target. The guard refuses it (verified), but no protected preview exists yet.
 - **Proposal:**
   1. Create `main` from the certified commit and set it as the project's production branch.
   2. `git.deploymentEnabled` is `main: true, "claude/*": true, "*": false`: the implementation branch builds once the project is Git-linked. Until `main` is the production branch, those builds target production and fail closed (`FIDO_E_RELEASE_GATE`); after it, they are protected previews.
   3. Do not change the GitHub default branch or merge without owner approval.
+- **Status:** `main` created at `9133550` (CI green) with owner approval. Production deployment `dpl_2gWeo5gpzdKfCBeNLe7Wp87VZyqW` is built from `main` and fails closed at the release gate. The Vercel project is not Git-linked, and no available tool links it or sets its production branch, so that step is done in the dashboard (Settings → Git → connect `olu3242/Fido`; Settings → Environments → Production → branch `main`). Work reaches `main` only through reviewed pull requests.
 
 ## ADR-022 Liveness, readiness and fail-closed startup (accepted)
 - A function instance that cannot serve safely stays alive and is never ready. `/healthz` returns 200 `{alive:true, ready:false, codes}`; `/readyz` returns 503 `{ready:false, codes}`; every other function route returns 503 with the code (JSON, or a short HTML page for browsers that says nothing was submitted). The marketing page `/` is static and still renders, without a form token, so the waitlist cannot be submitted; its POST returns 503. Landing assets are served by the CDN.
