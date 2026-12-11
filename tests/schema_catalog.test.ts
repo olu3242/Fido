@@ -1,0 +1,74 @@
+// Schema catalogue invariants, read from the live PostgreSQL catalogue after all migrations.
+// Every table must be classified; tenant tables are RLS-bound; global tables have a declared access
+// class; the request role (fido_app) owns nothing and holds no DDL-adjacent rights; every foreign
+// key has a covering index. A new table or key that breaks a rule fails here, not in production.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { migrate, type Db } from '../src/db/client.ts';
+import { freshDb } from './helpers.ts';
+
+/** Tables without firm_id. none: request role has no rights. read: select only. platform: RLS with
+ *  policies decides (platform staff or the waitlist flow). Anything else needs a reason here. */
+const GLOBAL: Record<string, 'none' | 'read' | 'platform'> = {
+  agents: 'read', agent_evals: 'read', plans: 'read',
+  identities: 'none', mfa_factors: 'none', mfa_recovery_codes: 'none', mock_provider_state: 'none',
+  http_metrics: 'none', security_events: 'none', rate_limits: 'none', waitlist_tokens: 'none',
+  worker_runs: 'none', worker_heartbeats: 'none', schema_migrations: 'none',
+  firms: 'platform', persons: 'platform', consent_events: 'platform', ops_alerts: 'platform',
+  platform_messages: 'platform', platform_staff: 'platform', provider_webhook_events: 'platform',
+  waitlist_demos: 'platform', waitlist_events: 'platform', waitlist_migration_interest: 'platform', waitlist_notes: 'platform',
+};
+
+type T = { t: string; rls: boolean; pol: number; firm: boolean; pk: boolean; owner: string; sel: boolean; ins: boolean; upd: boolean; del: boolean; ddl: boolean };
+let db: Db; let tables: T[];
+before(async () => {
+  db = await freshDb(); await migrate(db);
+  tables = await db.admin.query<T>(`select c.relname t, c.relrowsecurity rls, pg_get_userbyid(c.relowner) owner,
+    (select count(*) from pg_policy p where p.polrelid = c.oid)::int pol,
+    exists(select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'firm_id' and not a.attisdropped) firm,
+    exists(select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'p') pk,
+    has_table_privilege('fido_app', c.oid, 'SELECT') sel, has_table_privilege('fido_app', c.oid, 'INSERT') ins,
+    has_table_privilege('fido_app', c.oid, 'UPDATE') upd, has_table_privilege('fido_app', c.oid, 'DELETE') del,
+    has_table_privilege('fido_app', c.oid, 'TRUNCATE') or has_table_privilege('fido_app', c.oid, 'TRIGGER') or has_table_privilege('fido_app', c.oid, 'REFERENCES') ddl
+    from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') order by 1`);
+});
+after(async () => { await db.close(); });
+const any = (t: T) => t.sel || t.ins || t.upd || t.del;
+
+test('every table is classified: tenant (firm_id) or a declared global class', () => {
+  assert.ok(tables.length > 100);
+  const unknown = tables.filter(t => !t.firm && !(t.t in GLOBAL)).map(t => t.t);
+  assert.deepEqual(unknown, [], 'new global table: add it to GLOBAL with its access class');
+  const stale = Object.keys(GLOBAL).filter(n => !tables.some(t => t.t === n && !t.firm));
+  assert.deepEqual(stale, [], 'GLOBAL lists a table that is gone or now has firm_id');
+});
+
+test('tenant tables: RLS on, and a policy decides rows or the request role has no rights at all', () => {
+  const bad = tables.filter(t => t.firm && !(t.rls && (t.pol > 0 || !any(t)))).map(t => t.t);
+  assert.deepEqual(bad, []);
+});
+
+test('global tables keep their declared access class', () => {
+  const bad: string[] = [];
+  for (const t of tables.filter(t => !t.firm)) {
+    const cls = GLOBAL[t.t];
+    if (cls === 'none' && any(t)) bad.push(`${t.t}: request role has rights`);
+    if (cls === 'read' && (!t.sel || t.ins || t.upd || t.del)) bad.push(`${t.t}: must be select-only`);
+    if (cls === 'platform' && any(t) && !(t.rls && t.pol > 0)) bad.push(`${t.t}: reachable without an RLS policy`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('request role owns nothing, has no TRUNCATE/TRIGGER/REFERENCES, and every table has a primary key', () => {
+  assert.deepEqual(tables.filter(t => t.owner === 'fido_app').map(t => t.t), []);
+  assert.deepEqual(tables.filter(t => t.ddl).map(t => t.t), []);
+  assert.deepEqual(tables.filter(t => !t.pk).map(t => t.t), []);
+});
+
+test('every foreign key has an index whose leading columns are the key', async () => {
+  const uncovered = await db.admin.query<{ k: string }>(`select c.conrelid::regclass::text || '(' || c.conname || ')' k
+    from pg_constraint c where c.contype = 'f' and c.connamespace = 'public'::regnamespace
+    and not exists (select 1 from pg_index i where i.indrelid = c.conrelid
+      and (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] = c.conkey) order by 1`);
+  assert.deepEqual(uncovered.map(r => r.k), [], 'add an index for the new foreign key');
+});

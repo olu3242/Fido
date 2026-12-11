@@ -151,3 +151,15 @@
 - Bodies carry codes only. Logs carry codes, variable names and a sanitized error (SQLSTATE kept; URLs, credentials and hosts stripped). The release gate is never bypassed to make health green.
 - Code: `src/ops/startup.ts`, `src/vercel.ts`. Tests: `tests/vercel_startup.test.ts`.
 
+
+## ADR-023 Schema catalogue invariants are tested, not assumed (accepted 2026-12-11)
+- After every migration, `tests/schema_catalog.test.ts` reads the live catalogue (PGlite and PostgreSQL 16) and requires:
+  - every table is either a tenant table (`firm_id`, RLS on, and a policy or no request-role rights) or a declared global class (`none` / `read` / `platform`);
+  - `fido_app` owns nothing and has no TRUNCATE, TRIGGER or REFERENCES;
+  - every table has a primary key;
+  - every foreign key has a covering index.
+- Migration 022:
+  - adds the 201 missing foreign-key indexes;
+  - revokes the request role's rights on `schema_migrations` and `worker_heartbeats`, which only the owner connection uses;
+  - replaces `trust_recon_matches`'s unique constraint with an equivalent primary key.
+- The map and the end-to-end flow are in `DATA_ARCHITECTURE.md`.

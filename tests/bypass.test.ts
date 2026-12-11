@@ -103,7 +103,10 @@ test('with a separate login role, attacker SQL in a request transaction cannot b
     assert.equal(seen.length, 0, 'still tenant-bound after RESET ROLE');
     await assert.rejects(db.tx(ctx, async q => { await q.query('reset role'); return q.query(`select * from document_blobs`); }), /permission denied/);
     await assert.rejects(db.tx(ctx, async q => { await q.query('reset role'); return q.query(`alter table matters disable row level security`); }), /must be owner/);
-    await assert.rejects(db.tx(ctx, q => q.query(`set role fido_owner`)), /permission denied/);
+    // The schema owner is whoever ran the migrations (fido_owner in CI); look it up rather than assume.
+    const [{ tableowner }] = await adm.admin.query<{ tableowner: string }>(`select tableowner from pg_tables where schemaname = 'public' and tablename = 'matters'`);
+    assert.match(tableowner, /^[a-z_][a-z0-9_]*$/);
+    await assert.rejects(db.tx(ctx, q => q.query(`set role ${tableowner}`)), /permission denied/);
     // Readiness reports the split.
     const { readiness } = await import('../src/ops/health.ts');
     const r = await readiness(db);

@@ -27,3 +27,5 @@ As of 2026-12-10. Status comes only from executed tests on synthetic data, run o
 | E21 | Audit and compliance | `src/core/*`, `src/ops/health.ts` (security events, metrics) | 001, 013, 020 | workspaces, agents, security, bypass, ops_readiness | verified | G21, G32, G38, G39 | No SOC 2 or ISO claim; penetration test not done |
 
 Platform layer (supports every engine): `src/vercel.ts`, `scripts/vercel_build.mjs`, `src/db/client.ts`, migration 020, tests `serverless` and `bypass`. See ADR-020.
+
+Schema layer (every engine): 126 tables mapped to engines in `DATA_ARCHITECTURE.md`; catalogue invariants (classification, RLS, request-role rights, primary keys, foreign-key indexes) enforced by `schema_catalog` after migration 022. See ADR-023.
