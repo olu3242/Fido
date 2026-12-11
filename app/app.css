@@ -236,3 +236,11 @@ body.ws .ph h1::after{content:"";position:absolute;left:0;bottom:0;width:56px;he
 .setup-go{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
 .sim-mail .pa-log li{display:block}.sim-mail .pa-meta{margin:0 0 .25rem}
 .sim-mail .sim-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
+/* Role dashboards share the platform display system. Checkbox and radio labels sit on one line
+   inside any fieldset (the client-portal share list and billing type used to split label and box). */
+label:has(> input[type="checkbox"]),label:has(> input[type="radio"]){display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400}
+label:has(> input[type="checkbox"]) > input,label:has(> input[type="radio"]) > input{width:auto;flex:none;margin:0}
+fieldset{min-width:0;display:grid;gap:6px}
+.tbl.rt td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.list li small .tg{margin-right:6px}
+.m-notes .m-l small{display:block;margin:2px 0 0;font:12px/1.35 var(--sans);color:var(--muted)}

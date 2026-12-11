@@ -11,6 +11,7 @@ import { formToken } from '../src/core/secrets.ts';
 import { mockInbox } from '../src/platform/email.ts';
 import * as WL from '../src/platform/waitlist.ts';
 import { person, world, type World } from './helpers.ts';
+import { audit } from './layout.ts';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 let w: World, server: Server, base: string, browser: any, lead: string;
@@ -34,22 +35,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.close(); await w?.db.close(); });
 
-const layout = (page: any) => page.evaluate(() => {
-  const vis = (e: Element) => { const s = getComputedStyle(e); return s.display !== 'none' && s.visibility !== 'hidden'; };
-  const leaves = [...document.querySelectorAll('main *')].filter(e => vis(e) && ([...e.childNodes].some(n => n.nodeType === 3 && n.textContent!.trim()) || ['INPUT', 'SELECT', 'BUTTON'].includes(e.tagName)));
-  const boxes = leaves.map(e => ({ e, r: e.getBoundingClientRect() })).filter(b => b.r.width > 0 && b.r.height > 0);
-  const overlaps: string[] = [];
-  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-    const a = boxes[i], b = boxes[j];
-    if (a.e.contains(b.e) || b.e.contains(a.e)) continue;
-    const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-    if (x > 2 && y > 2) overlaps.push(`${(a.e.textContent || a.e.tagName).trim().slice(0, 24)} × ${(b.e.textContent || b.e.tagName).trim().slice(0, 24)}`);
-  }
-  // A text box narrower than 3 characters that is taller than 3 lines is the letter-per-line failure.
-  const slivers = boxes.filter(b => b.e.tagName !== 'I' && b.r.width < 30 && b.r.height > 60 && (b.e.textContent || '').trim().length > 6).map(b => (b.e.textContent || '').trim().slice(0, 24));
-  const states = [...document.querySelectorAll('.tg')].filter(t => !(t.textContent || '').replace(/[✓!✕•–]/g, '').trim()).length;
-  return { overlaps, slivers, states, overflow: document.documentElement.scrollWidth > innerWidth + 1 };
-});
+const layout = audit;
 
 for (const [label, viewport] of [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test(`platform admin pages lay out without overlap or squeezed text (${label})`, async () => {
