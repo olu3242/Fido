@@ -45,7 +45,7 @@ Proposed RPO 24 h with nightly backups (lower with WAL archiving on managed Post
 ## Deploy and rollback on Vercel (ADR-020)
 Project `fido` (team Eduradius LLC). Vercel Authentication protects every deployment URL except custom domains. Build: `npm ci` then `node scripts/vercel_build.mjs` (Build Output API). There is one function, `src/vercel.ts`, plus static assets on the CDN.
 
-**Environments.** Set every variable per environment in the dashboard; never commit one.
+**Environments.** Set every variable per environment in the dashboard; never commit one. The full catalogue, one file per integration plus local, preview and production profiles, is in `env/` (`env/README.md`); `tests/env_catalog.test.ts` keeps it in step with the code.
 
 | Variable | Preview (synthetic staging) | Production (after certification only) |
 |---|---|---|

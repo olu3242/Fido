@@ -4,3 +4,9 @@ var/
 *.log
 dist/
 .vercel
+
+# Real environment files never enter the repository; templates end in .env.example.
+*.env
+.env.*
+!*.env.example
+!.env.example

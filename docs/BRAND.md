@@ -29,6 +29,20 @@ Status badges are functional and must not be repurposed:
 | Planned / Roadmap | Neutral |
 | Illustrative | Indigo tint |
 
+### Role colours (app workspaces)
+Each firm role, and the workspace it opens, has its own accent (`.r-<role>` in `app/app.css`). Colour follows the workspace being viewed, not the person: a person with two roles sees each workspace in its own colour, and their persona card shows one stripe segment per role. The role name is always printed beside the colour. `tests/role_colors.test.ts` checks that every label on its tint meets WCAG AA (4.5:1) and that accents are distinct.
+| Role | Accent | Tint / label |
+|---|---|---|
+| Owner | Amber #E9AD49 | #FFF4DE / #7A4E06 |
+| Practice manager | Indigo #3447AA | #EEF1FA / #2B3A8C |
+| Lawyer | Teal #0E7C86 | #E3F4F5 / #0B5E66 |
+| Intake | Violet #7357C9 | #F0ECFB / #553BA6 |
+| Paralegal | Rose #C24D7C | #FBEAF1 / #93325A |
+| Finance | Green #2E7D5B | #E6F3EC / #1F5E43 |
+| Platform admin | Slate #64748B | #EEF1F5 / #3F4B5E |
+
+Role colours mark *where you are*; they never carry status meaning. Use status badges for state.
+
 ## Typography
 - **Headings:** DM Serif Text 400.
 - **Everything else:** Inter 400/500/600.
