@@ -3,6 +3,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { html, type Html } from './html.ts';
+import { clientHome, clientMatter } from './views_client.ts';
 import * as P from '../portal/portal.ts';
 import * as B from '../billing/billing.ts';
 import { deliver } from '../platform/email.ts';
@@ -92,11 +93,7 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
   }
   if (path === '/portal' && !isPost) {
     const d = await P.inPortal(db, s, q => P.home(q));
-    page('Your matters', html`<header class="ph"><h1>Welcome, ${d.me?.display_name ?? ''}</h1></header>${msg}
-      <section class="card"><h2>Your matters</h2>${d.matters.length ? html`<ul class="list">${d.matters.map((m: any) => html`<li><a href="/portal/matters/${m.id}">${m.number} · ${m.title}</a></li>`)}</ul>` : html`<p class="empty">Nothing is shared with you right now.</p>`}</section>
-      <section class="card"><h2>Email notices</h2><p>${d.consent ? 'You get an email when there is something new. Emails never include matter details.' : 'Email notices are off.'}</p>
-        ${form('/portal/consent', html`<input type="hidden" name="granted" value="${d.consent ? '0' : '1'}">`, d.consent ? 'Withdraw email notices' : 'Turn on email notices')}
-        ${form('/portal/sign-out', '', 'Sign out')}</section>`);
+    page('Your matters', clientHome(d, form, msg));
     return true;
   }
   const doc = path.match(/^\/portal\/doc\/([0-9a-f-]{36})$/);
@@ -141,16 +138,6 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
   let v: Awaited<ReturnType<typeof P.matterView>>;
   try { v = await P.inPortal(db, s, q => P.matterView(q, id)); }
   catch (e) { if ((e as any).status !== 403) throw e; page('Not available', html`<section class="card"><h1>Not available</h1><p>This matter is not shared with you.</p><p><a href="/portal">Your matters</a></p></section>`, 403); return true; }
-  const on = (x: string) => v.scopes.includes(x);
-  page(v.matter.number, html`<header class="ph"><h1>${v.matter.number} · ${v.matter.title}</h1>${v.matter.stage ? html`<p><span class="pill">${v.matter.stage}</span></p>` : ''}<p><a href="/portal">Your matters</a></p></header>${msg}
-    ${on('tasks') ? html`<section class="card"><h2>Your to-dos</h2>${v.tasks.length ? html`<ul class="list">${v.tasks.map((t: any) => html`<li>${t.title}${t.due_on ? html` <small>due ${t.due_on}</small>` : ''} · ${t.status === 'done' ? 'Done' : form(`${to}/task`, html`<input type="hidden" name="task" value="${t.id}">`, 'Mark done')}</li>`)}</ul>` : html`<p class="empty">Nothing to do.</p>`}</section>` : ''}
-    ${on('signatures') ? html`<section class="card"><h2>To sign</h2>${v.envelopes.length ? html`<ul class="list">${v.envelopes.map((e: any) => html`<li>${e.title} (revision ${e.revision}) · ${e.status}${e.status === 'sent' && e.mode === 'mock' ? form(`${to}/sign`, html`<input type="hidden" name="envelope" value="${e.id}">`, 'Sign (simulated)') : ''}</li>`)}</ul>` : html`<p class="empty">Nothing to sign.</p>`}</section>` : ''}
-    ${on('documents') ? html`<section class="card"><h2>Shared documents</h2>${v.documents.length ? html`<ul class="list">${v.documents.map((d: any) => html`<li><a href="/portal/doc/${d.share_id}">${d.title}</a> <small>revision ${d.revision}</small></li>`)}</ul>` : html`<p class="empty">No documents shared yet.</p>`}</section>` : ''}
-    ${on('invoices') ? html`<section class="card"><h2>Invoices</h2>${v.invoices.length ? html`<ul class="list">${v.invoices.map((i: any) => html`<li>${i.number} · ${usd(i.amount_cents)} · ${i.status.replace('_', ' ')}${i.due_on ? html` <small>due ${i.due_on}</small>` : ''}
-      ${['sent', 'partially_paid'].includes(i.status) ? form(`${to}/pay`, html`<input type="hidden" name="invoice" value="${i.id}"><label>Amount <input name="amount" required size="8" inputmode="decimal"></label>`, 'Pay (simulated)') : ''}</li>`)}</ul>` : html`<p class="empty">No invoices.</p>`}</section>` : ''}
-    ${on('messages') ? html`<section class="card"><h2>Messages</h2>${v.messages.map((m: any) => html`<p class="${m.direction === 'to_client' ? '' : 'hint'}"><b>${m.direction === 'to_client' ? 'Your firm' : 'You'}:</b> ${m.body}</p>`)}
-      ${form(`${to}/message`, html`<label>Message <textarea name="body" required maxlength="5000" rows="3"></textarea></label>`, 'Send', 'stack')}</section>` : ''}
-    ${on('scheduling') ? html`<section class="card"><h2>Appointments</h2>${v.appointments.map((a: any) => html`<p>${new Date(a.requested_for).toISOString().slice(0, 16).replace('T', ' ')} UTC · ${a.status}</p>`)}
-      ${form(`${to}/appointment`, html`<label>Preferred time <input type="datetime-local" name="at" required></label><label>Note <input name="note" maxlength="500"></label>`, 'Request appointment', 'stack')}</section>` : ''}`);
+  page(v.matter.number, clientMatter(v, to, form, msg));
   return true;
 }

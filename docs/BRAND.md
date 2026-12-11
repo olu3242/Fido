@@ -60,7 +60,7 @@ Role colours mark *where you are*; they never carry status meaning. Use status b
   - Every capability, agent or feature that is not generally available shows one status badge.
   - Every photograph shows "Illustrative photo".
   - Every app screenshot shows "Demo build · synthetic data".
-- **Data display (platform admin and every firm role dashboard, `src/http/ui.ts`):** owner, manager, lawyer, intake, paralegal and finance dashboards open with the same KPI row and use the same card headers, pills, meters and phone-card tables. `tests/roles_ui.test.ts` audits every page in each persona's navigation plus a matter workspace at 1360 and 390 px.
+- **Data display (platform admin and every firm role dashboard, `src/http/ui.ts`):** owner, manager, lawyer, intake, paralegal and finance dashboards open with the same KPI row and use the same card headers, pills, meters and phone-card tables. `tests/roles_ui.test.ts` audits every page in each persona's navigation plus a matter workspace at 1360 and 390 px. The client portal (`src/http/views_client.ts`) uses the same system: matter cards on the home page, a KPI row built only from the scopes the firm shared, and the same pills and phone-card tables; `tests/portal_ui.test.ts` audits it at the same widths.
   - *State pills* (`tag`) always pair a symbol and a word with the tone: ✓ ok (green), ! warning or mock (amber), ✕ failing (red), • in progress (indigo), – inactive (grey). Colour never carries state alone.
   - *KPI tiles* show a small-caps label, a tabular figure and a one-line note; a 3px top rule takes the tone.
   - *Meter lists* use one hue: an Indigo fill on an Indigo-soft track, with the figure in text ink beside every bar. There are no categorical palettes on these pages.

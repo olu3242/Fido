@@ -183,7 +183,7 @@ export async function home(q: Q) {
   const [me] = await q.query(`select id, display_name, email from portal_accounts where id = app_portal()`);
   return { me, matters: await q.query(`select * from portal_matters()`), consent: me ? await consented(q, me.id) : false };
 }
-const CLIENT_STAGE: Record<string, string> = { inquiry: 'Received', triage: 'Being reviewed', conflict_review: 'Being reviewed', engagement: 'Engagement', opening: 'Opening', active: 'In progress', closing: 'Wrapping up', closed: 'Closed', reopened: 'In progress', retention: 'Closed', declined: 'Closed' };
+export const CLIENT_STAGE: Record<string, string> = { inquiry: 'Received', triage: 'Being reviewed', conflict_review: 'Being reviewed', engagement: 'Engagement', opening: 'Opening', active: 'In progress', closing: 'Wrapping up', closed: 'Closed', reopened: 'In progress', retention: 'Closed', declined: 'Closed' };
 export async function matterView(q: Q, matterId: string) {
   const [m] = await q.query(`select * from portal_matters() where id = $1`, [matterId]);
   if (!m) throw new Forbidden('Not available.');
