@@ -12,6 +12,10 @@ const BILLING: Record<string, string> = {
   paid: 'Paid (provider confirmed)', paid_simulated: 'Paid (simulated, mock provider)', refunded: 'Refunded', disputed: 'Disputed',
 };
 const ROLE: Record<string, string> = { owner: 'Owner', manager: 'Practice manager', lawyer: 'Lawyer', intake: 'Intake', paralegal: 'Paralegal', finance: 'Finance' };
+/** Role colour key: each role, and the workspace it opens, has its own accent (class r-<role>, app.css).
+ *  Colour is never the only signal: the role name is always printed beside it. */
+export const roleChip = (r: string, extra = '') => html`<span class="chip r-${ROLE[r] ? r : 'platform'}${extra}"><i aria-hidden="true"></i>${ROLE[r] ?? 'Platform admin'}</span>`;
+const roleStripe = (roles: string[]) => html`<span class="stripe" aria-hidden="true">${(roles.length ? roles : ['platform']).map(r => html`<i class="r-${ROLE[r] ? r : 'platform'}"></i>`)}</span>`;
 const KIND: Record<string, string> = { responsible: 'Responsible lawyer', reviewing: 'Reviewing lawyer', assigned: 'Assigned lawyer', backup: 'Backup', intake: 'Intake', team: 'Team' };
 const money = (c: number | string, cur = 'USD') => `${cur === 'USD' ? '$' : cur + ' '}${(Number(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
 const day = (d: string | Date | null) => d ? new Date(d).toISOString().slice(0, 10) : '—';
@@ -24,19 +28,20 @@ const sev = (b: Blocker) => html`<li class="blk ${b.severity}"><span>${b.text}</
 export type NavExtra = { href: string; label: string; key: string };
 export function layout(o: { title: string; actor?: Actor; active?: string; body: Html; q?: string; nav?: NavExtra[]; badge?: string; noSearch?: boolean }): string {
   const a = o.actor;
+  const ws = o.active && o.active in WORKSPACES ? o.active as Workspace : null;
   return '<!doctype html>' + html`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${o.title} · Fido</title><link rel="icon" href="${mark}"><meta name="theme-color" content="#13233F">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Text&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/app/static/app.css"></head><body class="${a ? 'app' : 'bare'}">
+<link rel="stylesheet" href="/app/static/app.css"></head><body class="${a ? 'app' : 'bare'}${ws ? ` ws r-${ws}` : ''}" ${ws ? raw(`data-ws="${ws}"`) : ''}>
 <a class="skip" href="#main">Skip to content</a>
 ${a ? html`<aside class="side" aria-label="Workspace navigation">
   <a class="brand" href="/app"><img src="${mark}" alt="">Fido</a>
   <div class="who"><strong>${a.name}</strong><small>${a.title ?? ''} · ${a.firmName}</small>
-    <div class="chips">${a.roles.map(r => html`<span class="chip">${ROLE[r]}</span>`)}</div>
+    <div class="chips">${a.roles.length ? a.roles.map(r => roleChip(r)) : roleChip('platform')}</div>
     <span class="demo">${o.badge ?? 'Demo persona · synthetic data'}</span></div>
   <nav><ul>
-    ${a.workspaces.map((w: Workspace) => html`<li><a href="/app/w/${w}" ${o.active === w ? raw('aria-current="page"') : ''}>${WORKSPACES[w].label}</a></li>`)}
+    ${a.workspaces.map((w: Workspace) => html`<li><a class="wsl r-${w}" href="/app/w/${w}" ${o.active === w ? raw('aria-current="page"') : ''}><i aria-hidden="true"></i>${WORKSPACES[w].label}</a></li>`)}
     ${a.firmId ? html`<li><a href="/app/matters" ${o.active === 'matters' ? raw('aria-current="page"') : ''}>Matters</a></li>` : ''}
     ${(o.nav ?? []).map(n => html`<li><a href="${n.href}" ${o.active === n.key ? raw('aria-current="page"') : ''}>${n.label}</a></li>`)}
   </ul></nav>
@@ -44,6 +49,7 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
   ${a.agentsPaused ? html`<p class="paused">Agents paused by owner</p>` : ''}
 </aside>` : ''}
 <main id="main" class="main">
+  ${ws ? html`<p class="wsbar"><i aria-hidden="true"></i>${WORKSPACES[ws].label}<span>Viewing as ${ROLE[WORKSPACES[ws].role]}</span></p>` : ''}
   ${a && !o.noSearch ? html`<form class="search" role="search" action="/app/search"><label for="q" class="sr">Search matters and documents</label>
     <input id="q" name="q" type="search" placeholder="Search matters, clients, documents" value="${o.q ?? ''}"></form>` : ''}
   ${o.body}
@@ -64,7 +70,7 @@ export function signInPage(dir: { person_id: string; name: string; firm_id: stri
     ${error ? html`<p class="err" role="alert">${error}</p>` : ''}</div>
     ${firms.map(f => html`<h2>${f}</h2><ul class="personas">${dir.filter(d => d.firm === f).map(d => html`<li>
       <form method="post" action="/app/sign-in"><input type="hidden" name="person" value="${d.person_id}"><input type="hidden" name="firm" value="${d.firm_id ?? ''}">
-      <button><strong>${d.name}</strong><small>${d.title ?? ''}</small><span class="chips">${d.roles.map(r => html`<span class="chip">${ROLE[r] ?? 'Platform admin'}</span>`)}</span></button></form></li>`)}</ul>`)}
+      <button>${roleStripe(d.roles)}<strong>${d.name}</strong><small>${d.title ?? ''}</small><span class="chips">${d.roles.length ? d.roles.map(r => roleChip(r)) : roleChip('platform')}</span></button></form></li>`)}</ul>`)}
   </section>` });
 }
 

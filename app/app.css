@@ -124,3 +124,34 @@ select,input,textarea{max-width:100%}.stack label,.stack>*{min-width:0}
 .scroll{overflow-x:auto;max-width:100%}.cols>*,.four>*,.card{min-width:0}.stack label{grid-template-columns:minmax(0,1fr)}
 @media(max-width:860px){body.app{grid-template-columns:minmax(0,1fr)}}
 .inl{flex-wrap:wrap;max-width:100%}.inl label{min-width:0;max-width:100%}
+
+/* ---- Role colour key (persona workspaces). Each role, and the workspace it opens, has its own accent.
+   --rc solid accent · --rc-soft tint · --rc-ink text on the tint (WCAG AA, checked in tests/role_colors). */
+.r-owner{--rc:#E9AD49;--rc-soft:#FFF4DE;--rc-ink:#7A4E06}
+.r-manager{--rc:#3447AA;--rc-soft:#EEF1FA;--rc-ink:#2B3A8C}
+.r-lawyer{--rc:#0E7C86;--rc-soft:#E3F4F5;--rc-ink:#0B5E66}
+.r-intake{--rc:#7357C9;--rc-soft:#F0ECFB;--rc-ink:#553BA6}
+.r-paralegal{--rc:#C24D7C;--rc-soft:#FBEAF1;--rc-ink:#93325A}
+.r-finance{--rc:#2E7D5B;--rc-soft:#E6F3EC;--rc-ink:#1F5E43}
+.r-platform{--rc:#64748B;--rc-soft:#EEF1F5;--rc-ink:#3F4B5E}
+.chip[class*=" r-"]{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--rc) 30%,transparent);border-color:color-mix(in srgb,var(--rc) 70%,transparent);color:#fff}
+.chip[class*=" r-"] i{width:7px;height:7px;border-radius:50%;background:var(--rc);box-shadow:0 0 0 2px #ffffff40;flex:none}
+.personas .chip[class*=" r-"],.chip.lite[class*=" r-"]{background:var(--rc-soft);color:var(--rc-ink);border-color:color-mix(in srgb,var(--rc) 45%,#fff)}
+.personas .chip[class*=" r-"] i,.chip.lite[class*=" r-"] i{box-shadow:none}
+/* persona cards: a stripe with one segment per role, so a two-role person shows both colours */
+.personas button{position:relative;overflow:hidden;padding-top:18px}
+.personas .stripe{position:absolute;left:0;right:0;top:0;height:5px;display:flex}
+.personas .stripe i{flex:1;background:var(--rc)}
+.personas button:hover{border-color:color-mix(in srgb,var(--rc,#3447AA) 40%,#c5cbe3)}
+/* sidebar: each workspace link carries its role dot; the open one gets a role-coloured edge */
+.side nav a.wsl{display:flex;align-items:center;gap:10px}
+.side nav a.wsl i{width:9px;height:9px;border-radius:50%;background:var(--rc);flex:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--rc) 25%,transparent)}
+.side nav a.wsl[aria-current=page]{box-shadow:inset 4px 0 0 var(--rc),0 6px 18px #0006}
+/* the open workspace: accent rule on the page and a labelled ribbon */
+body.ws .main{border-top:4px solid var(--rc)}
+.wsbar{display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;padding:5px 12px 5px 10px;border-radius:99px;background:var(--rc-soft);color:var(--rc-ink);font-size:13px;font-weight:600;border:1px solid color-mix(in srgb,var(--rc) 40%,#fff)}
+.wsbar i{width:9px;height:9px;border-radius:50%;background:var(--rc)}
+.wsbar span{font-weight:500;opacity:.85;border-left:1px solid color-mix(in srgb,var(--rc) 40%,#fff);padding-left:8px}
+body.ws .ph h1{position:relative;padding-bottom:10px}
+body.ws .ph h1::after{content:"";position:absolute;left:0;bottom:0;width:56px;height:3px;border-radius:2px;background:var(--rc)}
+@media (forced-colors:active){.chip i,.wsl i,.wsbar i,.personas .stripe{forced-color-adjust:none}}
