@@ -138,6 +138,10 @@ test('GOLDEN-01: lead → pilot invitation → owner accepts, enrols MFA, onboar
   const [f] = await w.db.admin.query(`select id, environment, status from firms where name = 'Sample & Co · Pilot'`);
   assert.deepEqual([f.environment, f.status], ['staging', 'onboarding']);
   const t = await linkIn('avery@sample-firm.example', '/app/invite');
+  // Mock email: the lead page shows the simulated owner invitation so a protected preview can continue.
+  const leadPage = await (await get(L, morgan)).text();
+  assert.match(leadPage, /Mock provider · not delivered/);
+  assert.ok(leadPage.includes(`/app/invite?token=${t}`), 'simulated invitation link on the lead page');
   assert.match(await (await get('/app/invite?token=' + t)).text(), /Test identity provider \(mock\)/);
   const wrong = await post('/app/invite', { token: t!, email: 'someone@else.example', name: 'X' });
   assert.equal(wrong.status, 400, 'identity email must match the invitation');
@@ -153,19 +157,28 @@ test('GOLDEN-01: lead → pilot invitation → owner accepts, enrols MFA, onboar
   const codes = [...(await ok.text()).matchAll(/<code>([a-z0-9]{8})<\/code>/g)].map(m => m[1]);
   assert.equal(codes.length, 10, 'recovery codes shown once');
   assert.equal((await get('/app/w/owner', c)).status, 200);
-  // onboarding gates
+  // onboarding gates: the owner lands on the setup checklist until the firm is active
+  assert.equal((await get('/app', c)).headers.get('location'), '/app/admin', 'onboarding firm lands on setup');
+  assert.match(await (await get('/app/admin', c)).text(), /0 of 4 required steps done/);
   const done = await post('/app/admin/complete', {}, c);
   assert.match(msgOf(done), /jurisdiction, an office, a practice area, an approval policy/);
   await post('/app/admin/firm', { name: 'Sample & Co · Pilot', jurisdiction: 'US-IL', timezone: 'America/Chicago' }, c);
   await post('/app/admin/office', { name: 'Chicago', jurisdiction: 'US-IL', timezone: 'America/Chicago' }, c);
   await post('/app/admin/areas', { area: ['estate'] }, c);
   await post('/app/admin/policy', { independent: ['open_matter', 'engagement_approval', 'trust_disbursement'] }, c);
+  assert.match(await (await get('/app/admin', c)).text(), /4 of 4 required steps done/);
   const fin = await post('/app/admin/complete', {}, c);
   assert.match(fin.headers.get('location')!, /ok=/);
   const [f2] = await w.db.admin.query(`select status, jurisdiction from firms where id = $1`, [f.id]);
   assert.deepEqual([f2.status, f2.jurisdiction], ['active', 'US-IL']);
   const [r2] = await w.db.admin.query(`select status from waitlist_registrations where id = $1`, [r.id]);
   assert.equal(r2.status, 'activated', 'lead converted');
+  assert.notEqual((await get('/app', c)).headers.get('location'), '/app/admin', 'active firm: normal landing');
+  assert.doesNotMatch(await (await get('/app/admin', c)).text(), /required steps done/, 'checklist gone once active');
+  // Firm-originated mail never reaches the platform view.
+  await post('/app/admin/invite', { email: 'staffer@sample-firm.example', roles: ['paralegal'] }, c);
+  assert.ok((await linkIn('staffer@sample-firm.example', '/app/invite')), 'staff invitation sent (mock)');
+  assert.ok(!(await (await get(L, morgan)).text()).includes('staffer@sample-firm.example'), 'platform admin does not see tenant mail');
   const evs = await w.db.admin.query(`select to_status from waitlist_events where registration_id = $1 order by id`, [r.id]);
   assert.deepEqual(evs.map(e => e.to_status), ['registered', 'email_verified', 'qualified', 'demo_scheduled', 'demo_completed', 'pilot_approved', 'invited', 'onboarding', 'activated']);
   // later sign-in: identity + MFA challenge; codes are single-use

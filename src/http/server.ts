@@ -51,7 +51,7 @@ export const SECURITY_HEADERS = {
 };
 
 export type Ctx = { req: IncomingMessage; res: ServerResponse; url: URL; db: Db; blobs: BlobStore };
-export type Auth = { sessionId: string; session: R.Session; actor: R.Actor; method: S.Method; platform: boolean; csrf: string };
+export type Auth = { sessionId: string; session: R.Session; actor: R.Actor; method: S.Method; platform: boolean; csrf: string; onboarding?: boolean };
 
 export function send(res: ServerResponse, status: number, body: string | Buffer, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}) {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...SECURITY_HEADERS, ...extra });
@@ -115,7 +115,7 @@ async function authenticate(c: Ctx): Promise<Auth | 'mfa' | 'choose' | null> {
   if (s.method === 'demo' && actor.environment !== 'demo') return null; // demo personas only exist in demo firms
   const [fs] = await c.db.admin.query(`select status from firms where id = $1`, [s.firm_id]);
   if (!fs || !['active', 'onboarding'].includes(fs.status)) return null;  // suspended or offboarded tenant
-  return { sessionId: s.id, session, actor, method: s.method, platform: false, csrf };
+  return { sessionId: s.id, session, actor, method: s.method, platform: false, csrf, onboarding: fs.status === 'onboarding' };
 }
 
 async function landing(c: Ctx) {
@@ -437,11 +437,13 @@ async function getRoutes(c: Ctx, auth: Auth) {
     if (lw && UUID.test(lw[1])) {
       const d = await c.db.tx({ firmId: null, personId: session.personId }, async q => { const l = await WL.lead(q, lw[1]); return l ? { l, ops: await WL.opsDetail(q, lw[1]) } : null; });
       if (!d) return view('Not found', V.notFoundView(), undefined, 404);
-      return view(d.l.r.firm_name, VA.waitlistLead(d.l, auth.csrf, err ?? undefined, d.ops), 'waitlist');
+      return view(d.l.r.firm_name, VA.waitlistLead(d.l, auth.csrf, err ?? undefined, d.ops, await WL.simulatedMessages(c.db, d.l.r as any)), 'waitlist');
     }
     return view('Not found', V.notFoundView(), undefined, 404);
   }
 
+  // A firm still in onboarding lands its owner or manager on the setup checklist.
+  if ((path === '/app' || path === '/app/') && auth.onboarding && actor.roles.some(r => r === 'owner' || r === 'manager')) return redirect(res, '/app/admin');
   if (path === '/app' || path === '/app/') return redirect(res, actor.workspaces.length ? `/app/w/${actor.workspaces[0]}` : actor.roles.length ? '/app/matters' : '/app/admin');
   if (path === '/app/admin') {
     if (!actor.roles.some(r => r === 'owner' || r === 'manager')) return view('Not available', V.forbiddenView('Administration is for owners and practice managers.'), undefined, 403);
