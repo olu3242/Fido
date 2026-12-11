@@ -2,6 +2,7 @@
 // report builder (G20), clause library and assembly (G21), platform alerts (G39).
 import { html, raw, type Html } from './html.ts';
 import { randomUUID } from 'node:crypto';
+import { head, tag } from './ui.ts';
 import { DATASETS } from '../ops/reports.ts';
 import { TRIGGERS, NOTIFY } from '../ops/escalations.ts';
 
@@ -94,12 +95,12 @@ export function assembleView(matter: any, rows: any[], csrf: string, err?: strin
 
 // ---------- G39 alerts (platform ops page) ----------
 export function alertsSection(rows: any[]): Html {
-  return html`<section class="card"><h2>Alerts</h2><p class="hint">Rules: worker heartbeat, dead jobs, security event spikes, webhook rejections, server errors. Delivery goes to the configured alert webhook; "not configured" means no one was paged.</p>
-  ${rows.length ? html`<table class="tbl"><thead><tr><th>Alert</th><th>Severity</th><th>Opened</th><th>State</th><th>Delivery</th></tr></thead><tbody>${rows.map(r => html`<tr><td>${r.kind}</td><td>${r.severity}</td><td>${new Date(r.opened_at).toISOString().slice(0, 16).replace('T', ' ')}</td><td>${r.resolved_at ? 'resolved' : 'OPEN'}</td><td>${r.delivery}${r.delivery_detail ? ' · ' + r.delivery_detail : ''}</td></tr>`)}</tbody></table>` : html`<p class="empty">No alerts.</p>`}</section>`;
+  return html`<section class="card">${head('Alerts', rows.some(r => !r.resolved_at) ? tag(`${rows.filter(r => !r.resolved_at).length} open`, 'bad') : tag('None open', 'ok'))}<p class="hint">Rules: worker heartbeat, dead jobs, security event spikes, webhook rejections, server errors. Delivery goes to the configured alert webhook; "not configured" means no one was paged.</p>
+  ${rows.length ? html`<table class="tbl rt"><thead><tr><th>Alert</th><th>Severity</th><th>Opened</th><th>State</th><th>Delivery</th></tr></thead><tbody>${rows.map(r => html`<tr><td data-label="Alert"><b>${r.kind}</b></td><td data-label="Severity">${tag(r.severity, r.severity === 'critical' ? 'bad' : 'warn')}</td><td data-label="Opened" class="nowrap">${new Date(r.opened_at).toISOString().slice(0, 16).replace('T', ' ')}</td><td data-label="State">${r.resolved_at ? tag('Resolved', 'ok') : tag('OPEN', 'bad')}</td><td data-label="Delivery">${r.delivery}${r.delivery_detail ? html`<small>${r.delivery_detail}</small>` : ''}</td></tr>`)}</tbody></table>` : html`<p class="empty">No alerts.</p>`}</section>`;
 }
 
 // ---------- B13 provider health (platform ops page) ----------
 export function providersSection(rows: any[]): Html {
-  return html`<section class="card"><h2>Providers</h2><p class="hint">Live adapters run only when a provider is approved for this environment. Mock results are simulations and never count as confirmation.</p>
-  <table class="tbl"><thead><tr><th>Provider</th><th>Mode</th><th>Probe</th><th>Detail</th></tr></thead><tbody>${rows.map(r => html`<tr><td>${r.provider}</td><td>${r.mode}</td><td>${r.ok === null ? 'not probed' : r.ok ? `ok · ${r.ms} ms` : 'FAILING'}</td><td>${r.detail}</td></tr>`)}</tbody></table></section>`;
+  return html`<section class="card">${head('Providers')}<p class="hint">Live adapters run only when a provider is approved for this environment. Mock results are simulations and never count as confirmation.</p>
+  <table class="tbl rt"><thead><tr><th>Provider</th><th>Mode</th><th>Probe</th><th>Detail</th></tr></thead><tbody>${rows.map(r => html`<tr><td data-label="Provider"><b>${r.provider}</b></td><td data-label="Mode">${tag(r.mode, r.mode === 'live' ? 'ok' : 'warn')}</td><td data-label="Probe">${r.ok === null ? tag('not probed', 'mute') : r.ok ? tag(`ok · ${r.ms} ms`, 'ok') : tag('FAILING', 'bad')}</td><td data-label="Detail">${r.detail}</td></tr>`)}</tbody></table></section>`;
 }
