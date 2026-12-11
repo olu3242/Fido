@@ -5,8 +5,8 @@ Status: **development and controlled staging only.** No hosting target is approv
 ## Probes and monitoring
 | Endpoint | Purpose | Notes |
 |---|---|---|
-| `GET /healthz` | Liveness | 200 while the process serves requests. |
-| `GET /readyz` | Readiness | 503 when the database fails, a migration file is not applied, or (with `FIDO_WORKER_EXPECTED=1`) no worker heartbeat in 120 s. Dead-letter count is informational. |
+| `GET /healthz` | Liveness | 200 while the process is alive. On Vercel, a refused or failed start still answers 200 with `ready:false` and error codes (ADR-022). |
+| `GET /readyz` | Readiness | 503 with a code while startup is refused or failed (Vercel); otherwise 503 when the database fails, a migration file is not applied, or (with `FIDO_WORKER_EXPECTED=1`) no worker heartbeat in 120 s. Dead-letter count is informational. |
 | `GET /metrics` | Prometheus text | 404 unless `FIDO_METRICS_TOKEN` is set; then `Authorization: Bearer <token>`. Aggregate counts only: request classes, latency histogram, outbox, queued/dead jobs, security events, worker heartbeat age. |
 | `/app/platform/ops` | Platform administrators | Readiness, integration modes, background work, security events (24 h). No tenant content. |
 
@@ -78,6 +78,16 @@ Project `fido` (team Eduradius LLC). Vercel Authentication protects every deploy
 - Deployment `dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu` (commit df03010) built in 6 s: 74 static files, 23 production dependencies, 51 MB function.
 - Static assets returned 200 with security headers.
 - The function refused to serve (503, logged `deployment guard failed`), because Vercel targeted production: the branch is the repo's default.
+
+### Startup error codes (Vercel)
+| Code | Meaning | Operator action |
+|---|---|---|
+| `FIDO_E_RELEASE_GATE` | Production target without `FIDO_PRODUCTION_APPROVED=yes` | Intended. Deploy as a preview, or promote only after certification. Never set the flag to make health green. |
+| `FIDO_E_CONFIG` | Guard or preflight refused (data class, storage, secrets, OIDC) | Read the `problems` list in the fatal log line; it names variables, never values. |
+| `FIDO_E_DB` | Database unreachable or authentication refused | Check `DATABASE_URL` / `DATABASE_APP_URL`, TLS and network; SQLSTATE is in the log. Retried every 30 s. |
+| `FIDO_E_MIGRATION` | Migration failed, or schema behind with `FIDO_MIGRATE=build` | Run `scripts/migrate.ts` with the owner URL; check the logged migration names. |
+| `FIDO_E_STORAGE` | Private storage could not open (for example a malformed `FIDO_STORAGE_KEY`) | Fix the key (32 bytes, base64). |
+| `FIDO_E_INIT` | Seed or agent evaluation failed | Read the sanitized error in the log. |
 
 **Not yet verified hosted:** a preview with a database, the cron run, persistence across cold starts, load, and rollback. See ACCEPTANCE_SCENARIOS.md.
 

@@ -7,7 +7,7 @@ Evidence levels: **implemented** (code exists) · **simulated** (mock provider o
 | Scope | Decision |
 |---|---|
 | Engineering and synthetic testing | **GO** |
-| Protected synthetic staging on Vercel | **GO for engineering; hosted run blocked.** The build ran on Vercel, and the guard refused an unapproved production target (503, logged). A protected preview waits on three things: `main` as the production branch (ADR-021), an approved staging database, and preview secrets (CRON_SECRET, FIDO_STORAGE_KEY). |
+| Protected synthetic staging on Vercel | **GO for engineering; hosted run blocked.** The build ran on Vercel, and the guard refused an unapproved production target (503, logged). Startup now separates liveness from readiness with explicit codes (ADR-022). A protected preview waits on: `main` as the production branch, or a Git link plus a preview ref (ADR-021); an approved staging database for persistence; and CRON_SECRET for the hosted cron (without it the cron route refuses). |
 | Independent waitlist launch | **Conditional GO** after: privacy policy, contact details and terms published; photograph rights verified; Resend sending domain approved; protected preview deployed and checked; production database approved (WAITLIST_RELEASE.md, WAITLIST_REQUIREMENTS.md). |
 | Live legal operations | **NO-GO** |
 | Client migration | **NO-GO** (no authorized Clio export; GOLDEN-14 blocked) |

@@ -140,6 +140,13 @@
 - Vercel treats a Git deployment from the repository's default branch as production. The only branch, `claude/optimistic-meitner-9s7eae`, is the default, so every Git build becomes a production target. The guard refuses it (verified), but no protected preview exists yet.
 - **Proposal:**
   1. Create `main` from the certified commit and set it as the project's production branch.
-  2. Keep `git.deploymentEnabled` as `main: true, "*": false`, so only explicit preview deployments of work branches are built.
+  2. `git.deploymentEnabled` is `main: true, "claude/*": true, "*": false`: the implementation branch builds once the project is Git-linked. Until `main` is the production branch, those builds target production and fail closed (`FIDO_E_RELEASE_GATE`); after it, they are protected previews.
   3. Do not change the GitHub default branch or merge without owner approval.
+
+## ADR-022 Liveness, readiness and fail-closed startup (accepted)
+- A function instance that cannot serve safely stays alive and is never ready. `/healthz` returns 200 `{alive:true, ready:false, codes}`; `/readyz` returns 503 `{ready:false, codes}`; every other function route returns 503 with the code. Static landing assets are served by the CDN and are unaffected.
+- Codes: `FIDO_E_RELEASE_GATE` (production without `FIDO_PRODUCTION_APPROVED`), `FIDO_E_CONFIG` (guard or preflight), `FIDO_E_DB`, `FIDO_E_MIGRATION` (failed, or schema behind with `FIDO_MIGRATE=build`), `FIDO_E_STORAGE`, `FIDO_E_INIT` (seed or agent evaluation).
+- Configuration refusals are static for a deployment and are not retried. Database, migration, storage and init failures are retried at most every 30 s per instance (`retry-after: 30`), and the pool is closed after a failure.
+- Bodies carry codes only. Logs carry codes, variable names and a sanitized error (SQLSTATE kept; URLs, credentials and hosts stripped). The release gate is never bypassed to make health green.
+- Code: `src/ops/startup.ts`, `src/vercel.ts`. Tests: `tests/vercel_startup.test.ts`.
 

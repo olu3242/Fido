@@ -32,6 +32,7 @@ As of 2026-12-10. Columns: **Local** = embedded PGlite, **PG16** = PostgreSQL 16
 | SV-04 | After-write drain runs queued work in the same invocation | serverless | pass | pass | — |
 | SV-05 | Metrics are shared across instances (PostgreSQL) | serverless | pass | pass | — |
 | SV-06 | Deployment guard: an unapproved production target refuses to serve; previews need synthetic data class and a non-production database | serverless (unit); Vercel `dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu` | pass | pass | **pass**: 503 plus a logged `deployment guard failed` |
+| SV-11 | Startup states: liveness 200 with `ready:false` and codes; readiness and app routes 503; no values in bodies or logs | vercel_startup | pass | pass | pending hosted redeploy |
 | SV-07 | Data persists across a cold start | serverless (PG only) | skip | pass | blocked (no database approved) |
 | SV-08 | Backup and restore with database-backed storage | serverless (PG only) | skip | pass | — |
 | SV-09 | Build output holds no internal assets, tests or secrets; static assets come from the CDN with security headers | `scripts/vercel_build.mjs` guard; Vercel build log | pass | n/a | **pass**: 74 static files, 23 dependencies; `/assets/fido-mark.png` 200 with nosniff, DENY, same-origin |
