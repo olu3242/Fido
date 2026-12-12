@@ -265,7 +265,8 @@ export const extraRoutes = {
         case '/app/trust/propose': return tx('Proposed. It needs approval before posting where policy requires.', 'trust.propose', q => T.propose(q, { person: actor }, {
           bankAccountId: f.get('account') ?? '', kind: f.get('kind') as T.TxKind, matterId: f.get('matter') ?? '', amountCents: dollars(f.get('amount')),
           effectiveOn: f.get('effective_on') ?? '', memo: (f.get('memo') ?? '').trim().slice(0, 200), payee: f.get('payee')?.trim() || undefined,
-          invoiceId: f.get('invoice') || undefined, reference: f.get('reference')?.trim() || undefined, idempotencyKey: `ui:${idem ?? ''}` }));
+          invoiceId: f.get('invoice') || undefined, reference: f.get('reference')?.trim() || undefined, clearsOn: f.get('clears_on') || undefined, idempotencyKey: `ui:${idem ?? ''}` }));
+        case '/app/trust/hold': return tx('Deposit hold updated.', 'trust.hold', q => T.setDepositHold(q, actor, /^\d{1,2}$/.test(f.get('days') ?? '') ? Number(f.get('days')) : -1));
         case '/app/trust/decide': return tx('Decision recorded.', 'trust.decide', q => T.decide(q, actor, f.get('tx') ?? '', { decision: f.get('decision') as any, expectedHash: f.get('hash') ?? '' }));
         case '/app/trust/post': return tx('Posted one balanced entry.', 'trust.post', q => T.post(q, actor, f.get('tx') ?? ''));
         case '/app/trust/period/close': return tx('Period closed.', 'trust.period.close', q => T.closePeriod(q, actor, f.get('period') ?? '', f.get('recon') ?? ''));

@@ -69,3 +69,71 @@ test('empty statements and oversized files are refused', () => {
   const big = 'Date,Description,Amount\n' + '2026-11-03,Deposit (sample),1.00\n'.repeat(Math.ceil(MAX_STATEMENT_BYTES / 30));
   assert.match(problems(big)[0], /larger than 1 MB/);
 });
+
+// ---------- OFX / QFX (synthetic files) ----------
+import { looksLikeOfx, parseStatement, parseStatementOfx } from '../src/trust/statements.ts';
+const trn = (type: string, d: string, amt: string, fitid: string, name: string, extra = '') =>
+  `<STMTTRN>\n<TRNTYPE>${type}\n<DTPOSTED>${d}120000.000[-5:EST]\n<TRNAMT>${amt}\n<FITID>${fitid}\n${extra}<NAME>${name}\n</STMTTRN>`;
+const SGML = (trns: string, ledger = '<LEDGERBAL>\n<BALAMT>3185.00\n<DTASOF>20261130\n</LEDGERBAL>', stmt = 'STMTRS') => `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:USASCII
+
+<OFX>
+<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20261201</SONRS></SIGNONMSGSRSV1>
+<BANKMSGSRSV1><STMTTRNRS><TRNUID>1<${stmt}>
+<CURDEF>USD
+<BANKACCTFROM><BANKID>000000000<ACCTID>SAMPLE-0005<ACCTTYPE>CHECKING</BANKACCTFROM>
+<BANKTRANLIST>
+<DTSTART>20261101
+<DTEND>20261130
+${trns}
+</BANKTRANLIST>
+${ledger}
+</${stmt}></STMTTRNRS></BANKMSGSRSV1>
+</OFX>
+`;
+const TRNS = [
+  trn('CREDIT', '20261103', '5000.00', 'F-1', 'Deposit (sample)', '<REFNUM>DEP-501\n'),
+  trn('XFER', '20261110', '-1500.00', 'F-2', 'Transfer to operating (sample)', '<REFNUM>EFT-1\n'),
+  trn('CHECK', '20261124', '-300.00', 'F-3', 'Check 201 (sample)', '<CHECKNUM>CHK-201\n'),
+  trn('FEE', '20261130', '-15.00', 'F-4', 'Service fee &amp; charges (sample)'),
+].join('\n');
+
+test('OFX 1.x (SGML): transactions, references, closing balance, period end', () => {
+  const text = SGML(TRNS);
+  assert.equal(looksLikeOfx(text), true);
+  const p = parseStatement(text);
+  assert.equal(p.format, 'ofx'); assert.equal(p.currency, 'USD'); assert.equal(p.fileEnd, '2026-11-30');
+  assert.equal(p.fileClosingCents, 318500);
+  assert.deepEqual(p.lines.map(l => [l.postedOn, l.amountCents, l.externalRef]), [
+    ['2026-11-03', 500000, 'DEP-501'], ['2026-11-10', -150000, 'EFT-1'], ['2026-11-24', -30000, 'CHK-201'], ['2026-11-30', -1500, 'F-4']]);
+  assert.equal(p.lines[3].description, 'Service fee & charges (sample)', 'XML escapes decoded, nothing else');
+});
+
+test('OFX 2.x (XML) reads the same; CSV is never mistaken for OFX', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<?OFX OFXHEADER="200" VERSION="211" SECURITY="NONE"?>\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF>
+<BANKTRANLIST><DTSTART>20261101</DTSTART><DTEND>20261130</DTEND>
+<STMTTRN><TRNTYPE>CREDIT</TRNTYPE><DTPOSTED>20261103</DTPOSTED><TRNAMT>5000.00</TRNAMT><FITID>X-1</FITID><NAME>Deposit (sample)</NAME><MEMO>Retainer</MEMO></STMTTRN>
+<STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20261124</DTPOSTED><TRNAMT>-300</TRNAMT><FITID>X-2</FITID><CHECKNUM>201</CHECKNUM><NAME>Check (sample)</NAME></STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>4700.00</BALAMT><DTASOF>20261130</DTASOF></LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+  const p = parseStatement(xml);
+  assert.deepEqual(p.lines.map(l => [l.amountCents, l.externalRef, l.description]), [[500000, 'X-1', 'Deposit (sample) · Retainer'], [-30000, '201', 'Check (sample)']]);
+  assert.equal(p.fileClosingCents, 470000);
+  assert.equal(looksLikeOfx('Date,Description,Amount\n2026-11-03,<OFX> (sample),1.00\n'), false);
+  assert.equal(parseStatement('Date,Description,Amount\n2026-11-03,Deposit (sample),1.00\n').format, 'csv');
+});
+
+test('OFX problems refuse the whole file with the transaction number', () => {
+  const p = (text: string) => { try { parseStatementOfx(text); } catch (e) { return (e as StatementError).problems; } assert.fail('expected a StatementError'); };
+  const bad = p(SGML([trn('CREDIT', '20261102', '1.00', 'A', 'ok'), trn('CREDIT', '20261103', '10.005', 'B', 'x'), trn('CREDIT', '20261199', '1.00', 'C', 'x'),
+    trn('CREDIT', '20261104', '1.00', 'A', 'x'), '<STMTTRN>\n<TRNTYPE>CREDIT\n<DTPOSTED>20261105\n<TRNAMT>1.00\n<NAME>No id\n</STMTTRN>'].join('\n')));
+  assert.deepEqual(bad.map(x => x.split(':')[0]), ['transaction 2', 'transaction 3', 'transaction 4', 'transaction 5']);
+  assert.match(bad[0], /exact to the cent/); assert.match(bad[1], /not a date/); assert.match(bad[2], /appears twice/); assert.match(bad[3], /FITID is missing/);
+  assert.match(p(SGML(TRNS, '', 'CCSTMTRS'))[0], /credit card statement/);
+  assert.match(p(SGML(TRNS).replace('</STMTTRNRS>', '</STMTTRNRS><STMTTRNRS><STMTRS><CURDEF>USD</STMTRS></STMTTRNRS>'))[0], /2 account statements/);
+  assert.match(p(SGML(''))[0], /no transactions/);
+  assert.match(p(SGML(TRNS, '<LEDGERBAL>\n<BALAMT>31.855\n</LEDGERBAL>'))[0], /BALAMT/);
+  assert.equal(parseStatementOfx(SGML(TRNS, '')).fileClosingCents, null, 'no ledger balance leaves the check to the person importing');
+});

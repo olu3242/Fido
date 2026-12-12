@@ -8,6 +8,8 @@ import { CLIENT_STAGE } from '../portal/portal.ts';
 
 type Form = (action: string, body: Html | string, button: string, cls?: string) => Html;
 const usd = (c: number | string) => '$' + (Number(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signed = (c: number) => (c < 0 ? '−' : '') + usd(Math.abs(c));
+const TRUST_KIND: Record<string, string> = { deposit: 'Deposit', disbursement: 'Payment made for you', earned_fee_transfer: 'Fee paid from trust', refund: 'Refund to you', reversal: 'Correction' };
 const SCOPE: Record<string, string> = { progress: 'Progress', messages: 'Messages', documents: 'Documents', tasks: 'To-dos', invoices: 'Invoices', signatures: 'Signing', scheduling: 'Appointments' };
 const n = (xs: unknown[]) => html`<span class="hint">${xs.length}</span>`;
 const when = (d: string | Date) => new Date(d).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
@@ -40,6 +42,7 @@ export function clientMatter(v: any, to: string, form: Form, msg: Html) {
     ...(on('invoices') ? [kpi('Invoices to pay', payable.length, payable.length ? 'sent or partly paid' : 'nothing due', payable.length ? 'info' : 'ok')] : []),
     ...(on('documents') ? [kpi('Shared documents', v.documents.length, 'exact revisions')] : []),
     ...(on('messages') ? [kpi('Messages', v.messages.length, 'with your firm')] : []),
+    ...(on('trust') && v.trust ? [kpi('Held in trust', usd(v.trust.reduce((a: number, x: any) => a + x.balanceCents, 0)), 'for this matter', 'info')] : []),
   ];
   const tasks = on('tasks') ? html`<section class="card">${head('Your to-dos', n(openTasks))}${v.tasks.length ? html`<ul class="list">${v.tasks.map((t: any) => html`<li class="cl-row">
       <span>${t.title}${t.due_on ? html`<small>Due ${t.due_on}</small>` : ''}</span>${t.status === 'done' ? tag('Done', 'ok') : form(`${to}/task`, html`<input type="hidden" name="task" value="${t.id}">`, 'Mark done')}</li>`)}</ul>` : html`<p class="empty">Nothing to do.</p>`}</section>` : '';
@@ -59,8 +62,15 @@ export function clientMatter(v: any, to: string, form: Form, msg: Html) {
   const appts = on('scheduling') ? html`<section class="card">${head('Appointments', n(v.appointments))}
       ${v.appointments.length ? html`<ul class="list">${v.appointments.map((a: any) => html`<li class="cl-row"><span>${when(a.requested_for)}${a.note ? html`<small>${a.note}</small>` : ''}</span>${tag(a.status, APPT[a.status] ?? 'info')}</li>`)}</ul>` : html`<p class="empty">No appointments yet.</p>`}
       ${form(`${to}/appointment`, html`<label>Preferred time <input type="datetime-local" name="at" required></label><label>Note <input name="note" maxlength="500"></label>`, 'Request appointment', 'stack')}</section>` : '';
+  const trust = on('trust') && v.trust ? html`<section class="card" id="trust">${head('Trust account statement', tag('Synthetic funds only', 'warn'))}
+      ${v.trust.length ? v.trust.map((a: any) => html`<h3>${a.name}</h3><table class="tbl rt"><thead><tr><th>Date</th><th>What</th><th class="num">Amount</th><th class="num">Balance</th></tr></thead><tbody>
+        ${a.entries.map((e: any) => html`<tr><td data-label="Date">${e.effectiveOn}</td><td data-label="What">${TRUST_KIND[e.kind] ?? e.kind}${e.clearsOn ? html` ${tag(`Clears ${e.clearsOn}`, 'warn')}` : ''}<small>${e.memo}${e.payee ? ` · to ${e.payee}` : ''}</small></td>
+          <td data-label="Amount" class="num">${signed(e.changeCents)}</td><td data-label="Balance" class="num">${usd(e.balanceCents)}</td></tr>`)}</tbody></table>
+        <p class="hint">Balance ${usd(a.balanceCents)}${a.clearingCents ? ` · ${usd(a.clearingCents)} still clearing at the bank` : ''}.</p>`)
+        : html`<p class="empty">No money is held in trust for this matter.</p>`}
+      <p class="hint">Money your firm holds for you in its client trust account, separate from the firm's own money. Ask your firm about any entry.</p></section>` : '';
   return html`<header class="ph"><p class="crumb"><a href="/portal">Your matters</a></p><h1 class="pa-title">${v.matter.title}</h1>
     <p class="pa-meta"><span>${v.matter.number}</span>${v.matter.stage ? tag(v.matter.stage, v.matter.stage === 'Closed' ? 'mute' : 'info') : ''}</p></header>${msg}
     ${tiles.length ? kpiRow(tiles) : ''}
-    <div class="pa-grid cl-grid"><div class="cl-col">${tasks}${sign}${invoices}</div><div class="cl-col">${messages}${appts}${docs}</div></div>`;
+    <div class="pa-grid cl-grid"><div class="cl-col">${tasks}${sign}${invoices}${trust}</div><div class="cl-col">${messages}${appts}${docs}</div></div>`;
 }

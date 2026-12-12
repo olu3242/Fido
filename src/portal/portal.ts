@@ -9,7 +9,7 @@ import { Conflict, Invalid, Stale, audit, matterRow } from '../workflow/commands
 import type { Message } from '../platform/email.ts';
 import * as B from '../billing/billing.ts';
 
-export const SCOPES = ['progress', 'messages', 'documents', 'tasks', 'invoices', 'signatures', 'scheduling'] as const;
+export const SCOPES = ['progress', 'messages', 'documents', 'tasks', 'invoices', 'signatures', 'scheduling', 'trust'] as const;
 export type Scope = typeof SCOPES[number];
 export type PortalSession = { firmId: string; accountId: string; sid: string };
 const INVITE_HOURS = 72, LINK_MINUTES = 30, SESSION_HOURS = 12;
@@ -184,6 +184,19 @@ export async function home(q: Q) {
   return { me, matters: await q.query(`select * from portal_matters()`), consent: me ? await consented(q, me.id) : false };
 }
 export const CLIENT_STAGE: Record<string, string> = { inquiry: 'Received', triage: 'Being reviewed', conflict_review: 'Being reviewed', engagement: 'Engagement', opening: 'Opening', active: 'In progress', closing: 'Wrapping up', closed: 'Closed', reopened: 'In progress', retention: 'Closed', declined: 'Closed' };
+/** The client's own trust ledger on this matter, per account, with a running balance and what is still clearing. */
+function trustStatement(rows: any[]) {
+  const accounts = new Map<string, { name: string; balanceCents: number; clearingCents: number; entries: any[] }>();
+  for (const r of rows) {
+    const a = accounts.get(r.account) ?? { name: r.account as string, balanceCents: 0, clearingCents: 0, entries: [] };
+    const change = Number(r.change_cents);
+    a.balanceCents += change;
+    if (r.held) a.clearingCents += change;
+    a.entries.push({ effectiveOn: r.effective_on, kind: r.kind, memo: r.memo, payee: r.payee, changeCents: change, balanceCents: a.balanceCents, clearsOn: r.held ? r.clears_on : null });
+    accounts.set(r.account, a);
+  }
+  return [...accounts.values()];
+}
 export async function matterView(q: Q, matterId: string) {
   const [m] = await q.query(`select * from portal_matters() where id = $1`, [matterId]);
   if (!m) throw new Forbidden('Not available.');
@@ -196,6 +209,7 @@ export async function matterView(q: Q, matterId: string) {
     invoices: can('invoices') ? await q.query(`select id, number, status, amount_cents::bigint amount_cents, due_on::text due_on from portal_invoices($1)`, [matterId]) : [],
     envelopes: can('signatures') ? await q.query(`select * from portal_envelopes($1)`, [matterId]) : [],
     appointments: can('scheduling') ? await q.query(`select requested_for, note, status from portal_appointments where matter_id = $1 order by requested_for`, [matterId]) : [],
+    trust: can('trust') ? trustStatement(await q.query(`select account, effective_on::text effective_on, kind, memo, payee, change_cents::bigint change_cents, clears_on::text clears_on, held from portal_trust_ledger($1)`, [matterId])) : null,
   };
 }
 export async function clientMessage(q: Q, matterId: string, body: string) {
