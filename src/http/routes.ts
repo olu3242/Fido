@@ -5,6 +5,7 @@ import * as R from '../workspaces/read.ts';
 import * as W from '../workflow/commands.ts';
 import * as VW from './views_workflow.ts';
 import * as T from '../trust/ledger.ts';
+import * as TF from '../trust/feeds.ts';
 import { trustView, reconView, matterLedgerView } from './views_trust.ts';
 import * as M from '../migrate/service.ts';
 import { migrateView } from './views_migrate.ts';
@@ -71,7 +72,7 @@ export const extraRoutes = {
     const path: string = c.url.pathname;
     if (path === '/app/trust') {
       try {
-        const st = await R.inSession(c.db, auth.session, q => T.trustState(q, auth.actor));
+        const st = await R.inSession(c.db, auth.session, async q => ({ ...(await T.trustState(q, auth.actor)), feeds: await TF.feedState(q, auth.actor) }));
         view('Trust accounting', trustView(st, auth.actor, auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'trust');
       } catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>Trust accounting is limited to the firm's trust approvers.</p></header>`, undefined, 403); }
       return true;
@@ -266,6 +267,19 @@ export const extraRoutes = {
           bankAccountId: f.get('account') ?? '', kind: f.get('kind') as T.TxKind, matterId: f.get('matter') ?? '', amountCents: dollars(f.get('amount')),
           effectiveOn: f.get('effective_on') ?? '', memo: (f.get('memo') ?? '').trim().slice(0, 200), payee: f.get('payee')?.trim() || undefined,
           invoiceId: f.get('invoice') || undefined, reference: f.get('reference')?.trim() || undefined, clearsOn: f.get('clears_on') || undefined, idempotencyKey: `ui:${idem ?? ''}` }));
+        case '/app/trust/opening': return tx('Opening balance proposed. A different trust approver approves it, then it posts.', 'trust.opening', q => T.propose(q, { person: actor }, {
+          bankAccountId: f.get('account') ?? '', kind: 'opening_balance', matterId: f.get('matter') ?? '', amountCents: dollars(f.get('amount')),
+          effectiveOn: f.get('effective_on') ?? '', memo: (f.get('memo') ?? '').trim().slice(0, 200) || 'Opening balance carried over from the previous system',
+          reference: f.get('reference')?.trim().slice(0, 200) || undefined, idempotencyKey: `ui:${idem ?? ''}` }), () => `${to}#openings`, `${to}#openings`);
+        case '/app/trust/opening/migration': return tx('Opening balances prefilled from the migration. Each one needs a different approver.', 'trust.opening.migration',
+          q => T.proposeOpeningsFromMigration(q, actor, { projectId: f.get('project') ?? '', bankAccountId: f.get('account') ?? '' }), () => `${to}#openings`, `${to}#openings`);
+        case '/app/trust/feed/connect': return tx('Bank feed connected in mock mode. Its lines are synthetic, not bank data.', 'trust.feed.connect', q => TF.connectFeed(q, actor, f.get('account') ?? ''), () => `${to}#feeds`, `${to}#feeds`);
+        case '/app/trust/feed/sync': {
+          const feed = f.get('feed') ?? '';
+          // A failed run is recorded (and shown on the feed) rather than thrown, so its record is not rolled back.
+          return tx('Sync run recorded. Its result is shown on the feed.', 'trust.feed.sync', q => TF.syncFeed(q, actor, feed, `ui:${idem ?? ''}`), () => `${to}#feeds`, `${to}#feeds`);
+        }
+        case '/app/trust/feed/pause': return tx(f.get('paused') === '1' ? 'Feed paused.' : 'Feed resumed.', 'trust.feed.pause', q => TF.setFeedPaused(q, actor, f.get('feed') ?? '', f.get('paused') === '1'), () => `${to}#feeds`, `${to}#feeds`);
         case '/app/trust/hold': return tx('Deposit hold updated.', 'trust.hold', q => T.setDepositHold(q, actor, /^\d{1,2}$/.test(f.get('days') ?? '') ? Number(f.get('days')) : -1));
         case '/app/trust/decide': return tx('Decision recorded.', 'trust.decide', q => T.decide(q, actor, f.get('tx') ?? '', { decision: f.get('decision') as any, expectedHash: f.get('hash') ?? '' }));
         case '/app/trust/post': return tx('Posted one balanced entry.', 'trust.post', q => T.post(q, actor, f.get('tx') ?? ''));

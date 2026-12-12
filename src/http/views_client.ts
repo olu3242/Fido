@@ -9,7 +9,7 @@ import { CLIENT_STAGE } from '../portal/portal.ts';
 type Form = (action: string, body: Html | string, button: string, cls?: string) => Html;
 const usd = (c: number | string) => '$' + (Number(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signed = (c: number) => (c < 0 ? '−' : '') + usd(Math.abs(c));
-const TRUST_KIND: Record<string, string> = { deposit: 'Deposit', disbursement: 'Payment made for you', earned_fee_transfer: 'Fee paid from trust', refund: 'Refund to you', reversal: 'Correction' };
+const TRUST_KIND: Record<string, string> = { deposit: 'Deposit', disbursement: 'Payment made for you', earned_fee_transfer: 'Fee paid from trust', refund: 'Refund to you', reversal: 'Correction', opening_balance: 'Balance carried over' };
 const SCOPE: Record<string, string> = { progress: 'Progress', messages: 'Messages', documents: 'Documents', tasks: 'To-dos', invoices: 'Invoices', signatures: 'Signing', scheduling: 'Appointments' };
 const n = (xs: unknown[]) => html`<span class="hint">${xs.length}</span>`;
 const when = (d: string | Date) => new Date(d).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';

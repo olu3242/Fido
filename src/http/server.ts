@@ -10,6 +10,7 @@ import * as TR from '../core/trace.ts';
 import * as AR from '../agents/runtime.ts';
 import * as PV from '../providers/inbox.ts';
 import { probeProviders } from '../providers/adapters.ts';
+import { goLive } from '../ops/golive.ts';
 import { probeAnthropic } from '../agents/anthropic.ts';
 const VT = { templatesView };
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
@@ -398,7 +399,7 @@ async function mfaRoutes(c: Ctx) {
 }
 
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
-  const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }, { href: '/app/platform/ops', label: 'Operations', key: 'ops' }]
+  const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }, { href: '/app/platform/ops', label: 'Operations', key: 'ops' }, { href: '/app/platform/readiness', label: 'Go-live readiness', key: 'readiness' }]
     : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }, { href: '/app/intake/public', label: 'Public intake', key: 'intake-public' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
        { href: '/app/agents', label: 'Agents', key: 'agents' },
@@ -432,6 +433,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
       const summary = (await c.db.tx({ firmId: null, personId: session.personId }, q => q.query(`select platform_ops_summary(24) s`)))[0].s;
       return view('Operations', html`${VC.opsView(await OPS.readiness(c.db, { workerExpected: process.env.FIDO_WORKER_EXPECTED === '1' }), summary)}${VG.alertsSection(await OPS.openAlerts(c.db))}${VG.providersSection(await providerHealth())}`, 'ops');
     }
+    if (path === '/app/platform/readiness') return view('Go-live readiness', VG.goLiveView(goLive()), 'readiness');
     if (path === '/app/platform/tenants') return view('Tenants', VC.tenantsView(await CM.tenants(c.db, session.personId), auth.csrf, msg, err), 'tenants');
     const lw = path.match(/^\/app\/platform\/waitlist\/([0-9a-f-]{36})$/);
     if (lw && UUID.test(lw[1])) {

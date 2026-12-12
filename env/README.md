@@ -25,6 +25,7 @@ file declares.
 | Email (Resend) | `email-resend` | `FIDO_EMAIL_MODE` | mock | verified domain, key, webhook secret, `resend` in `FIDO_LIVE_PROVIDERS` |
 | SaaS billing (Stripe) | `billing-stripe` | `FIDO_SAAS_BILLING_MODE` | mock | test-mode keys, webhook secret, certification |
 | Client payments | `payments` | `FIDO_PAYMENTS_MODE` | mock only; live refused | a certified provider (none chosen) |
+| Trust bank feeds | `trust-bank-feed` | `FIDO_BANK_FEED_MODE` | mock only; live refused | a selected, verified bank-feed provider (none chosen) |
 | E-signature (DocuSign) | `signing-docusign` | `FIDO_SIGNING_MODE` | mock | demo account, JWT grant consent, Connect secret |
 | AI drafting (Anthropic) | `ai-anthropic` | `FIDO_AI_MODE` | mock | API key, evaluation run, `anthropic` in `FIDO_LIVE_PROVIDERS` |
 | Worker and cron | `worker-cron` | `CRON_SECRET` set or blank | after-write drain; hosted cron off | `CRON_SECRET` per environment |

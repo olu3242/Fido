@@ -104,3 +104,20 @@ export function providersSection(rows: any[]): Html {
   return html`<section class="card">${head('Providers')}<p class="hint">Live adapters run only when a provider is approved for this environment. Mock results are simulations and never count as confirmation.</p>
   <table class="tbl rt"><thead><tr><th>Provider</th><th>Mode</th><th>Probe</th><th>Detail</th></tr></thead><tbody>${rows.map(r => html`<tr><td data-label="Provider"><b>${r.provider}</b></td><td data-label="Mode">${tag(r.mode, r.mode === 'live' ? 'ok' : 'warn')}</td><td data-label="Probe">${r.ok === null ? tag('not probed', 'mute') : r.ok ? tag(`ok · ${r.ms} ms`, 'ok') : tag('FAILING', 'bad')}</td><td data-label="Detail">${r.detail}</td></tr>`)}</tbody></table></section>`;
 }
+
+const GOLIVE_TAG: Record<string, [string, 'ok' | 'warn' | 'bad' | 'mute' | 'info']> = {
+  ready_to_probe: ['Settings present: probe on Operations', 'info'], missing_settings: ['Missing settings', 'warn'], decision_needed: ['Decision needed', 'warn'],
+  legal_review: ['Legal review', 'warn'], certification_required: ['Certification required', 'bad'],
+};
+/** Go-live readiness: what each blocked item needs and which settings are present (names only, never values). */
+export function goLiveView(items: any[]): Html {
+  const count = (s: string) => items.filter(i => i.status === s).length;
+  return html`<header class="ph"><h1>Go-live readiness</h1><p class="hint">Everything still blocked on a credential, a provider choice, a legal review or certification. Settings are listed by name with whether they are set; values are never shown. This page changes nothing: live modes still need recorded approval in FIDO_LIVE_PROVIDERS, credentials, contract tests and the production preflight.</p></header>
+  <p class="pa-meta">${tag(`${count('missing_settings')} missing settings`, 'warn')}${tag(`${count('decision_needed')} decisions`, 'warn')}${tag(`${count('legal_review')} legal reviews`, 'warn')}${tag(`${count('certification_required')} certification`, 'bad')}${count('ready_to_probe') ? tag(`${count('ready_to_probe')} ready to probe`, 'info') : ''}</p>
+  <section class="card">${head('Blocked items', html`<span class="hint">${items.length}</span>`)}
+  <table class="tbl rt"><thead><tr><th>Gap</th><th>Item</th><th>Status</th><th>Needs</th><th>Settings</th></tr></thead><tbody>
+  ${items.map(i => { const [label, tone] = GOLIVE_TAG[i.status]!; return html`<tr><td data-label="Gap">${i.gap}</td><td data-label="Item"><b>${i.title}</b><small>Mode: ${i.mode}${i.approved === null ? '' : i.approved ? ' · approved in FIDO_LIVE_PROVIDERS' : ' · not in FIDO_LIVE_PROVIDERS'}</small></td>
+    <td data-label="Status">${tag(label, tone)}</td><td data-label="Needs">${i.needs}<small>${i.who}</small></td>
+    <td data-label="Settings">${i.settings.length ? html`<ul class="gl-set">${i.settings.map((s: any) => html`<li><code>${s.name}</code> ${s.set ? tag('set', 'ok') : tag('missing', 'mute')}</li>`)}</ul>` : html`<span class="muted">No setting unblocks this</span>`}</td></tr>`; })}
+  </tbody></table></section>`;
+}

@@ -13,7 +13,7 @@ export class TrustError extends Error {
   code: string;
   constructor(code: string, message: string) { super(message); this.code = code; }
 }
-export type TxKind = 'deposit' | 'disbursement' | 'earned_fee_transfer' | 'refund' | 'reversal';
+export type TxKind = 'deposit' | 'disbursement' | 'earned_fee_transfer' | 'refund' | 'reversal' | 'opening_balance';
 /** People act with their own identity; agents only propose, inside a system-scoped transaction. */
 /** acceptedBy: the person who accepted an agent's proposal; they can never also approve it (B18). */
 export type By = { person: Actor } | { agent: string; acceptedBy?: Actor };
@@ -24,7 +24,10 @@ export type ProposeInput = {
   clearsOn?: string;
 };
 
-const KINDS: TxKind[] = ['deposit', 'disbursement', 'earned_fee_transfer', 'refund', 'reversal'];
+const KINDS: TxKind[] = ['deposit', 'disbursement', 'earned_fee_transfer', 'refund', 'reversal', 'opening_balance'];
+/** Kinds that always need an approver other than the proposer, whatever the firm's policy lists. */
+const ALWAYS_INDEPENDENT: TxKind[] = ['opening_balance'];
+const needsIndependent = (p: { independent_approval_kinds: string[] }, kind: string) => p.independent_approval_kinds.includes(kind) || (ALWAYS_INDEPENDENT as string[]).includes(kind);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Money is integer cents end to end; anything else is refused rather than rounded. */
 export function cents(v: unknown): number {
@@ -39,7 +42,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
     const m = /trust ledger: (.*)/.exec((e as Error).message ?? '');
     if (!m) throw e;
     const code = /insufficient client funds/.test(m[1]) ? 'insufficient_funds' : /period .*closed/.test(m[1]) ? 'period_closed'
-      : /uncleared funds/.test(m[1]) ? 'uncleared_funds' : /external authority|second authority/.test(m[1]) ? 'authority' : /unbalanced/.test(m[1]) ? 'unbalanced' : 'ledger_guard';
+      : /uncleared funds/.test(m[1]) ? 'uncleared_funds' : /opening balance/.test(m[1]) ? 'opening_balance' : /external authority|second authority/.test(m[1]) ? 'authority' : /unbalanced/.test(m[1]) ? 'unbalanced' : 'ledger_guard';
     throw new TrustError(code, m[1]);
   }
 }
@@ -128,6 +131,12 @@ export async function propose(q: Q, by: By, i: ProposeInput) {
                                        where invoice_id = $1 and kind = 'earned_fee_transfer' and status <> 'rejected' and idempotency_key <> $2`, [inv.id, i.idempotencyKey]);
     if (cents(used) + amount > cents(inv.amount_cents)) throw new TrustError('over_invoice', 'Transfer exceeds the unpaid invoice amount');
   }
+  if (i.kind === 'opening_balance') {
+    if ('agent' in by) throw new Forbidden('Agents cannot propose opening trust balances.');
+    await requireStaff(q, by.person);
+    if (!i.reference || i.reference.trim().length < 3) throw new TrustError('opening_source', 'An opening balance cites its source (for example the prior system and its ledger report date)');
+    if (i.payee || i.invoiceId || i.reversesEntryId) throw new TrustError('bad_kind', 'An opening balance has no payee, invoice or reversed entry');
+  }
   if (i.kind === 'reversal') {
     const [e] = await q.query(`select e.matter_id, e.bank_account_id, e.kind, (select abs(l.amount_cents) from trust_journal_lines l
                                  join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'bank' where l.entry_id = e.id) amount
@@ -162,6 +171,17 @@ export async function propose(q: Q, by: By, i: ProposeInput) {
                                  union all select 1 from trust_transactions where reverses_entry_id = $1 and status in ('proposed','approved') limit 1`, [i.reversesEntryId]);
     if (dup) throw new TrustError('already_reversed', 'This entry is already reversed or has a reversal awaiting approval');
   }
+  if (i.kind === 'opening_balance') {
+    // Early, readable refusals; the database repeats every rule at posting (025).
+    const [live] = await q.query(`select 1 from trust_transactions where kind = 'opening_balance' and bank_account_id = $1 and matter_id = $2 and status in ('proposed','approved')
+                                  union all select 1 from trust_journal_entries x where x.kind = 'opening_balance' and x.bank_account_id = $1 and x.matter_id = $2
+                                    and not exists (select 1 from trust_journal_entries r where r.reverses_entry_id = x.id) limit 1`, [i.bankAccountId, i.matterId]);
+    if (live) throw new TrustError('opening_balance', 'This client ledger already has an opening balance, posted or awaiting approval');
+    const [closed] = await q.query(`select 1 from trust_periods where bank_account_id = $1 and closed_at is not null limit 1`, [i.bankAccountId]);
+    if (closed) throw new TrustError('opening_balance', 'Opening balances come before the account\u2019s first closed period');
+    const [first] = await q.query(`select min(effective_on)::text d from trust_journal_entries x where x.bank_account_id = $1 and not trust_is_opening(x.id)`, [i.bankAccountId]);
+    if (first?.d && i.effectiveOn > first.d) throw new TrustError('opening_balance', `Date the opening balance on or before the account's first activity (${first.d})`);
+  }
   const id = newId();
   const person = 'person' in by ? by.person.id : null, agent = 'agent' in by ? by.agent : null;
   const acceptedBy = 'agent' in by ? by.acceptedBy?.id ?? null : null;
@@ -188,7 +208,7 @@ export async function decide(q: Q, actor: Actor, txId: string, d: { decision: 'a
   if (t.status !== 'proposed') throw new TrustError('not_pending', `Transaction is ${t.status}`);
   if (d.expectedHash !== t.tx_hash) throw new TrustError('stale', 'The transaction changed since you reviewed it');
   const p = await policy(q);
-  if (t.proposed_by === actor.id && p.independent_approval_kinds.includes(t.kind)) throw new Forbidden('The proposer cannot approve their own trust transaction.');
+  if (t.proposed_by === actor.id && needsIndependent(p, t.kind)) throw new Forbidden('The proposer cannot approve their own trust transaction.');
   if (t.accepted_by && t.accepted_by === actor.id) throw new Forbidden('You accepted the agent’s proposal; a different person approves it.');
   await q.query(`insert into trust_approvals(id, firm_id, transaction_id, tx_hash, approver_id, decision, reason, policy_version)
                  values ($1, app_firm(), $2, $3, $4, $5, $6, $7)`, [newId(), txId, t.tx_hash, actor.id, d.decision, d.reason ?? null, p.policy_version]);
@@ -204,7 +224,7 @@ export async function post(q: Q, actor: Actor, txId: string) {
   if (t.status === 'rejected') throw new TrustError('rejected', 'Transaction was rejected');
   const p = await policy(q);
   let approvedBy: string | null = null;
-  if (p.independent_approval_kinds.includes(t.kind) || t.proposed_by_agent) {
+  if (needsIndependent(p, t.kind) || t.proposed_by_agent) {
     const [a] = await q.query(`select approver_id, tx_hash, decision from trust_approvals where transaction_id = $1 order by decided_at desc limit 1`, [txId]);
     if (!a || a.decision !== 'approve' || t.status !== 'approved') throw new TrustError('approval_required', 'An independent approval is required before posting');
     if (a.tx_hash !== t.tx_hash) throw new TrustError('approval_stale', 'Approval does not cover this exact transaction');
@@ -225,7 +245,7 @@ export async function post(q: Q, actor: Actor, txId: string) {
     lines = (await q.query(`select account_id, amount_cents from trust_journal_lines where entry_id = $1`, [t.reverses_entry_id]))
       .map(l => [l.account_id, -cents(l.amount_cents)]);
   } else {
-    const sign = t.kind === 'deposit' ? 1 : -1;  // deposit: debit bank, credit client; outflows: the reverse
+    const sign = t.kind === 'deposit' || t.kind === 'opening_balance' ? 1 : -1;  // inflows: debit bank, credit client; outflows: the reverse
     lines = [[bank.id, sign * amount], [client.id, -sign * amount]];
   }
   const entryId = newId();
@@ -400,10 +420,10 @@ export async function reconciliationDetail(q: Q, actor: Actor, id: string) {
   const outstanding = await q.query(`select e.id, e.effective_on::text effective_on, e.kind, e.memo, m.number, l.amount_cents::bigint amount_cents
       from trust_journal_entries e join trust_journal_lines l on l.entry_id = e.id join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'bank'
       join matters m on m.id = e.matter_id
-     where e.bank_account_id = $1 and e.effective_on <= $2 and e.id not in (
+     where e.bank_account_id = $1 and e.effective_on <= $2 and not trust_is_opening(e.id) and e.id not in (
        select mm.entry_id from trust_recon_matches mm join trust_reconciliations r2 on r2.id = mm.reconciliation_id
-        where r2.bank_account_id = $1 and r2.performed_at <= $3)
-     order by e.effective_on, e.id`, [r.bank_account_id, r.as_of, r.performed_at]);
+        where r2.bank_account_id = $1 and r2.performed_at <= (select performed_at from trust_reconciliations where id = $3))
+     order by e.effective_on, e.id`, [r.bank_account_id, r.as_of, id]);  // compared in the database: a JS Date drops microseconds
   const items = outstanding.map(o => ({ id: o.id as string, effectiveOn: o.effective_on as string, kind: o.kind as string, memo: o.memo as string, matter: o.number as string, amountCents: cents(o.amount_cents) }));
   const visibleNet = items.reduce((a, o) => a + o.amountCents, 0);
   const bankErrorCents = base.exceptions.filter(e => e.resolution === 'bank_error').reduce((a, e) => a + e.amountCents, 0);
@@ -459,6 +479,66 @@ export async function proposeReversal(q: Q, by: By, entryId: string, memo: strin
     effectiveOn: today, memo: memo.trim().slice(0, 200), reversesEntryId: e.id, idempotencyKey });
 }
 
+// ---------- opening balances (MIG19) ----------
+/** Per native account: opening balances posted or pending, the cutover date, and, for firm owners and managers,
+ *  source balances from imported migration projects that could prefill proposals. Nothing here posts. */
+export async function openingState(q: Q, actor: Actor) {
+  await requireStaff(q, actor);
+  const posted = await q.query(`select e.bank_account_id, count(*)::int n, coalesce(sum(l.amount_cents), 0)::bigint total, max(e.effective_on)::text cutover
+      from trust_journal_entries e join trust_journal_lines l on l.entry_id = e.id join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'bank'
+     where e.kind = 'opening_balance' and not exists (select 1 from trust_journal_entries r where r.reverses_entry_id = e.id) group by e.bank_account_id`);
+  const pending = await q.query(`select bank_account_id, count(*)::int n, coalesce(sum(amount_cents), 0)::bigint total from trust_transactions
+     where kind = 'opening_balance' and status in ('proposed','approved') group by bank_account_id`);
+  const closed = await q.query(`select distinct bank_account_id from trust_periods where closed_at is not null`);
+  const isAdmin = actor.roles.includes('owner') || actor.roles.includes('manager');
+  const projects = isAdmin ? await q.query(`select p.id, p.name, p.status, count(r.*)::int rows, coalesce(sum((r.data->>'balance_cents')::bigint), 0)::bigint total
+      from migration_projects p join migration_rows r on r.project_id = p.id and r.entity = 'trust_balance' and r.errors = '{}'
+     where p.status in ('imported','cut_over') group by p.id, p.name, p.status order by p.name`) : [];
+  return {
+    posted: posted.map(x => ({ account: x.bank_account_id as string, count: x.n as number, totalCents: cents(x.total), cutover: x.cutover as string })),
+    pending: pending.map(x => ({ account: x.bank_account_id as string, count: x.n as number, totalCents: cents(x.total) })),
+    closedAccounts: closed.map(x => x.bank_account_id as string),
+    projects: projects.map(x => ({ id: x.id as string, name: x.name as string, status: x.status as string, rows: x.rows as number, totalCents: cents(x.total) })),
+  };
+}
+
+/** Prefills one opening-balance proposal per source trust balance of an imported migration project. A firm
+ *  owner or manager who is also a trust approver does this in their own name; each proposal still needs a
+ *  different approver. Rows that cannot become an opening balance are listed, never forced. Idempotent. */
+export async function proposeOpeningsFromMigration(q: Q, actor: Actor, p: { projectId: string; bankAccountId: string }) {
+  await requireStaff(q, actor);
+  if (!(actor.roles.includes('owner') || actor.roles.includes('manager'))) throw new Forbidden('Only a firm owner or practice manager reads migration data.');
+  const [pj] = await q.query(`select id, name, source, status from migration_projects where id = $1`, [p.projectId]);
+  if (!pj) throw new Forbidden('Migration project not found or not accessible.');
+  if (!['imported', 'cut_over'].includes(pj.status)) throw new TrustError('not_imported', 'Import the project first; opening balances need the imported matters');
+  const rows = await q.query(`select r.source_id, r.data, l.target_id from migration_rows r
+      left join migration_links l on l.source = $2 and l.entity = 'matter' and l.source_id = r.data->>'matter_source_id'
+     where r.project_id = $1 and r.entity = 'trust_balance' and r.errors = '{}' order by r.source_id`, [pj.id, pj.source]);
+  const proposed: string[] = [], skipped: { sourceId: string; reason: string }[] = [];
+  for (const r of rows) {
+    const bal = Number(r.data.balance_cents), asOf = String(r.data.as_of ?? '');
+    if (!r.target_id) { skipped.push({ sourceId: r.source_id, reason: 'matter not imported' }); continue; }
+    if (!Number.isSafeInteger(bal) || bal < 0) { skipped.push({ sourceId: r.source_id, reason: 'negative or invalid balance in the source: resolve it in the previous system first' }); continue; }
+    if (bal === 0) { skipped.push({ sourceId: r.source_id, reason: 'zero balance' }); continue; }
+    const key = `opening:${pj.id}:${p.bankAccountId}:${r.source_id}`;
+    const [mine] = await q.query(`select 1 from trust_transactions where idempotency_key = $1`, [key]);
+    if (!mine) {
+      const [live] = await q.query(`select 1 from trust_transactions where kind = 'opening_balance' and bank_account_id = $1 and matter_id = $2 and status in ('proposed','approved')
+                                    union all select 1 from trust_journal_entries x where x.kind = 'opening_balance' and x.bank_account_id = $1 and x.matter_id = $2
+                                      and not exists (select 1 from trust_journal_entries rv where rv.reverses_entry_id = x.id) limit 1`, [p.bankAccountId, r.target_id]);
+      if (live) { skipped.push({ sourceId: r.source_id, reason: 'this client ledger already has an opening balance' }); continue; }
+      const [first] = await q.query(`select min(effective_on)::text d from trust_journal_entries x where x.bank_account_id = $1 and not trust_is_opening(x.id)`, [p.bankAccountId]);
+      if (first?.d && asOf > first.d) { skipped.push({ sourceId: r.source_id, reason: `as-of ${asOf} is after the account's first activity (${first.d})` }); continue; }
+    }
+    const res = await propose(q, { person: actor }, { bankAccountId: p.bankAccountId, kind: 'opening_balance', matterId: r.target_id, amountCents: bal, effectiveOn: asOf,
+      memo: 'Opening balance carried over from the previous system', reference: `Migration "${String(pj.name).slice(0, 60)}" (${pj.source}) source ${String(r.source_id).slice(0, 40)}, as of ${asOf}`,
+      idempotencyKey: key });
+    if (!res.duplicate) proposed.push(res.id);
+  }
+  await audit(q, { person: actor.id }, 'trust.openings_prefilled', pj.id, null, { bank_account_id: p.bankAccountId, proposed: proposed.length, skipped: skipped.length });
+  return { proposed: proposed.length, skipped };
+}
+
 // ---------- workspace reads ----------
 export async function trustState(q: Q, actor: Actor) {
   await requireStaff(q, actor);
@@ -479,7 +559,8 @@ export async function trustState(q: Q, actor: Actor) {
   const invoices = await q.query(`select i.id, i.number, m.number matter from invoices i join matters m on m.id = i.matter_id where i.status in ('sent','paid') order by i.number`);
   const ledgers = [];
   for (const a of accounts.filter(a => a.authority === 'native')) ledgers.push({ account: a.id as string, ...(await ledgerReport(q, actor, a.id)) });
-  return { policy: pol ?? null, accounts, proposals: proposals.map(p => ({ ...p, amount_cents: cents(p.amount_cents) })), periods, reopenings, recons, matters, invoices, ledgers,
+  const openings = await openingState(q, actor);
+  return { policy: pol ?? null, openings, accounts, proposals: proposals.map(p => ({ ...p, amount_cents: cents(p.amount_cents) })), periods, reopenings, recons, matters, invoices, ledgers,
     statements: statements.map(x => ({ ...x, closing_cents: cents(x.closing_cents) })) };
 }
 

@@ -137,3 +137,53 @@ test('OFX problems refuse the whole file with the transaction number', () => {
   assert.match(p(SGML(TRNS, '<LEDGERBAL>\n<BALAMT>31.855\n</LEDGERBAL>'))[0], /BALAMT/);
   assert.equal(parseStatementOfx(SGML(TRNS, '')).fileClosingCents, null, 'no ledger balance leaves the check to the person importing');
 });
+
+// ---------- BAI2 (synthetic files) ----------
+import { parseStatement as parseAny, parseStatementBai2, looksLikeBai2 } from '../src/trust/statements.ts';
+const BAI = (o: { acct1Total?: string; second03?: string; extra16?: string; noTrailer?: boolean } = {}) => [
+  '01,SYNTHBANK,FIDOFIRM,261130,2359,1,,,2/',
+  '02,FIDOFIRM,SYNTHBANK,1,261129,2359,USD,2/',
+  '03,XXXX1234,USD,010,500000,,,015,750000,,/',
+  '16,301,300000,,BR1,DEP-1,Deposit synthetic client/',
+  '16,475,50000,,BR2,1001,Check 1001/',
+  `49,${o.acct1Total ?? '1600000'},4/`,
+  '98,1600000,1,6/',
+  '02,FIDOFIRM,SYNTHBANK,1,261130,2359,USD,2/',
+  o.second03 ?? '03,XXXX1234,USD,010,750000,,,015,700000,,/',
+  o.extra16 ?? '16,495,50000,,BR3,,Wire out to payee/',
+  '88,continued text',
+  '49,1500000,4/',
+  '98,1500000,1,6/',
+  ...(o.noTrailer ? [] : ['99,3100000,2,14/']),
+].join('\r\n');
+const baiProblems = (t: string) => { try { parseStatementBai2(t); } catch (e) { assert.ok(e instanceof StatementError); return (e as StatementError).problems; } assert.fail('expected a StatementError'); };
+
+test('BAI2: multi-day file, lines dated by their group, control totals checked, closing ledger (015) of the last day', () => {
+  const f = BAI();
+  assert.ok(looksLikeBai2(f));
+  const p = parseAny(f);
+  assert.equal(p.format, 'bai2');
+  assert.equal(p.currency, 'USD');
+  assert.equal(p.fileClosingCents, 700000);
+  assert.equal(p.fileEnd, '2026-11-30');
+  assert.deepEqual(p.lines, [
+    { postedOn: '2026-11-29', amountCents: 300000, description: 'Commercial deposit · Deposit synthetic client', externalRef: 'DEP-1' },
+    { postedOn: '2026-11-29', amountCents: -50000, description: 'Check paid · Check 1001', externalRef: '1001' },
+    { postedOn: '2026-11-30', amountCents: -50000, description: 'Outgoing money transfer · Wire out to payee,continued text', externalRef: 'BR3' },
+  ]);
+  // A value-dated (V) line takes its value date; the fields after the funds type stay aligned.
+  const v = parseStatementBai2(BAI({ extra16: '16,495,50000,V,261128,0900,BR3,,Wire out to payee/' }));
+  assert.equal(v.lines[2]!.postedOn, '2026-11-28');
+  assert.equal(v.lines[2]!.externalRef, 'BR3');
+});
+
+test('BAI2: wrong control totals, a second account, unknown codes and a cut-short file are refused whole', () => {
+  assert.match(baiProblems(BAI({ acct1Total: '1600001' })).join(' '), /account control total/);
+  assert.match(baiProblems(BAI({ second03: '03,XXXX9999,USD,010,750000,,,015,700000,,/' })).join(' '), /more than one account/);
+  assert.match(baiProblems(BAI({ extra16: '16,750,50000,,BR3,,Loan/' })).join(' '), /neither a credit/);
+  assert.match(baiProblems(BAI({ extra16: '16,495,5000.00,,BR3,,x/' })).join(' '), /not whole cents/);
+  assert.match(baiProblems(BAI({ noTrailer: true })).join(' '), /no file trailer/);
+  assert.match(baiProblems(BAI({ second03: '03,XXXX1234,JPY,010,750000,,,015,700000,,/' })).join(' '), /currency changes|not supported/);
+  // CSV and OFX are not mistaken for BAI2.
+  assert.equal(looksLikeBai2('Date,Description,Amount\n2026-11-01,x,1.00'), false);
+});
