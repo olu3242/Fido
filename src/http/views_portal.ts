@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 
 const k = (csrf: string) => html`<input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="_idem" value="${randomUUID()}">`;
 const f = (action: string, csrf: string, body: Html | string, button: string, cls = 'inl') => html`<form method="post" action="${action}" class="${cls}">${k(csrf)}${body}<button class="btn">${button}</button></form>`;
-const LABEL: Record<string, string> = { progress: 'Progress', messages: 'Messages', documents: 'Shared documents', tasks: 'Client to-dos', invoices: 'Invoices and payment', signatures: 'Signing', scheduling: 'Appointments' };
+const LABEL: Record<string, string> = { progress: 'Progress', messages: 'Messages', documents: 'Shared documents', tasks: 'Client to-dos', invoices: 'Invoices and payment', signatures: 'Signing', scheduling: 'Appointments', trust: 'Trust account statement' };
 
 export function portalPanel(s: any, matterId: string, csrf: string): Html {
   const base = `/app/matters/${matterId}/portal`;

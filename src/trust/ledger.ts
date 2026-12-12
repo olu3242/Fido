@@ -6,23 +6,28 @@
 import type { Q } from '../db/client.ts';
 import { actionHash, canonical, newId, sha256 } from '../core/ids.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
-import { parseStatementCsv, StatementError, type StatementLine } from './statements.ts';
+import { parseStatement, StatementError, type StatementLine } from './statements.ts';
 
 export class TrustError extends Error {
   status = 409;
   code: string;
   constructor(code: string, message: string) { super(message); this.code = code; }
 }
-export type TxKind = 'deposit' | 'disbursement' | 'earned_fee_transfer' | 'refund' | 'reversal';
+export type TxKind = 'deposit' | 'disbursement' | 'earned_fee_transfer' | 'refund' | 'reversal' | 'opening_balance';
 /** People act with their own identity; agents only propose, inside a system-scoped transaction. */
 /** acceptedBy: the person who accepted an agent's proposal; they can never also approve it (B18). */
 export type By = { person: Actor } | { agent: string; acceptedBy?: Actor };
 export type ProposeInput = {
   bankAccountId: string; kind: TxKind; matterId: string; amountCents: number; effectiveOn: string; memo: string;
   idempotencyKey: string; payee?: string; invoiceId?: string; reversesEntryId?: string; reference?: string;
+  /** Deposits only: the date the funds clear. Defaults to effective date + the policy's deposit hold. */
+  clearsOn?: string;
 };
 
-const KINDS: TxKind[] = ['deposit', 'disbursement', 'earned_fee_transfer', 'refund', 'reversal'];
+const KINDS: TxKind[] = ['deposit', 'disbursement', 'earned_fee_transfer', 'refund', 'reversal', 'opening_balance'];
+/** Kinds that always need an approver other than the proposer, whatever the firm's policy lists. */
+const ALWAYS_INDEPENDENT: TxKind[] = ['opening_balance'];
+const needsIndependent = (p: { independent_approval_kinds: string[] }, kind: string) => p.independent_approval_kinds.includes(kind) || (ALWAYS_INDEPENDENT as string[]).includes(kind);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Money is integer cents end to end; anything else is refused rather than rounded. */
 export function cents(v: unknown): number {
@@ -37,7 +42,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
     const m = /trust ledger: (.*)/.exec((e as Error).message ?? '');
     if (!m) throw e;
     const code = /insufficient client funds/.test(m[1]) ? 'insufficient_funds' : /period .*closed/.test(m[1]) ? 'period_closed'
-      : /external authority|second authority/.test(m[1]) ? 'authority' : /unbalanced/.test(m[1]) ? 'unbalanced' : 'ledger_guard';
+      : /uncleared funds/.test(m[1]) ? 'uncleared_funds' : /opening balance/.test(m[1]) ? 'opening_balance' : /external authority|second authority/.test(m[1]) ? 'authority' : /unbalanced/.test(m[1]) ? 'unbalanced' : 'ledger_guard';
     throw new TrustError(code, m[1]);
   }
 }
@@ -55,15 +60,18 @@ async function requireStaff(q: Q, actor: Actor) {
 async function policy(q: Q) {
   const [p] = await q.query(`select * from trust_policies where firm_id = app_firm()`);
   if (!p) throw new TrustError('no_policy', 'Trust accounting is not configured for this firm');
-  return p as { approver_roles: string[]; independent_approval_kinds: string[]; policy_version: number; jurisdiction: string };
+  return p as { approver_roles: string[]; independent_approval_kinds: string[]; policy_version: number; jurisdiction: string; deposit_hold_days: number };
 }
 
 // ---------- setup (owner) ----------
-export async function configureTrust(q: Q, actor: Actor, p: { jurisdiction: string; approverRoles?: string[] }) {
+export async function configureTrust(q: Q, actor: Actor, p: { jurisdiction: string; approverRoles?: string[]; depositHoldDays?: number }) {
   if (!actor.roles.includes('owner')) throw new Forbidden('Only a firm owner sets trust policy.');
-  await q.query(`insert into trust_policies(firm_id, jurisdiction, approver_roles) values (app_firm(), $1, coalesce($2::text[], '{owner,finance}'))
+  const hold = p.depositHoldDays;
+  if (hold !== undefined && !(Number.isInteger(hold) && hold >= 0 && hold <= 30)) throw new TrustError('bad_policy', 'Deposit hold is a whole number of days from 0 to 30');
+  await q.query(`insert into trust_policies(firm_id, jurisdiction, approver_roles, deposit_hold_days) values (app_firm(), $1, coalesce($2::text[], '{owner,finance}'), coalesce($3::int, 0))
                  on conflict (firm_id) do update set jurisdiction = excluded.jurisdiction, approver_roles = excluded.approver_roles,
-                   policy_version = trust_policies.policy_version + 1, updated_at = now()`, [p.jurisdiction, p.approverRoles ?? null]);
+                   deposit_hold_days = coalesce($3::int, trust_policies.deposit_hold_days),
+                   policy_version = trust_policies.policy_version + 1, updated_at = now()`, [p.jurisdiction, p.approverRoles ?? null, hold ?? null]);
   await audit(q, { person: actor.id }, 'trust.policy_set', actor.firmId, null, p);
 }
 
@@ -78,13 +86,25 @@ export async function openBankAccount(q: Q, actor: Actor, a: { name: string; ins
   return id;
 }
 
+/** Owner sets the default deposit hold (collected-funds rule). 0 = funds clear on deposit. */
+export async function setDepositHold(q: Q, actor: Actor, days: number) {
+  if (!actor.roles.includes('owner')) throw new Forbidden('Only a firm owner sets trust policy.');
+  if (!(Number.isInteger(days) && days >= 0 && days <= 30)) throw new TrustError('bad_policy', 'Deposit hold is a whole number of days from 0 to 30');
+  const r = await q.query(`update trust_policies set deposit_hold_days = $1, policy_version = policy_version + 1, updated_at = now() where firm_id = app_firm() returning policy_version`, [days]);
+  if (!r.length) throw new TrustError('no_policy', 'Trust accounting is not configured for this firm');
+  await audit(q, { person: actor.id }, 'trust.deposit_hold_set', actor.firmId, null, { deposit_hold_days: days, policy_version: r[0].policy_version });
+}
+
 // ---------- proposals ----------
 const hashOf = (t: { kind: string; matter_id: string; bank_account_id: string; amount_cents: number | string; currency: string; effective_on: string;
-  payee?: string | null; invoice_id?: string | null; reverses_entry_id?: string | null; reference?: string | null; memo: string }) =>
+  payee?: string | null; invoice_id?: string | null; reverses_entry_id?: string | null; reference?: string | null; memo: string; clears_on?: string | null }) =>
   actionHash('trust.' + t.kind, t.matter_id, {
     bank: t.bank_account_id, amount: cents(t.amount_cents), currency: t.currency, effective_on: t.effective_on,
     payee: t.payee ?? null, invoice: t.invoice_id ?? null, reverses: t.reverses_entry_id ?? null, reference: t.reference ?? null, memo: t.memo,
+    // Only when set, so proposals made before holds existed keep their hash.
+    ...(t.clears_on ? { clears_on: t.clears_on } : {}),
   });
+const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
 export async function propose(q: Q, by: By, i: ProposeInput) {
   if (!KINDS.includes(i.kind)) throw new TrustError('bad_kind', 'Unknown trust transaction kind');
@@ -111,6 +131,12 @@ export async function propose(q: Q, by: By, i: ProposeInput) {
                                        where invoice_id = $1 and kind = 'earned_fee_transfer' and status <> 'rejected' and idempotency_key <> $2`, [inv.id, i.idempotencyKey]);
     if (cents(used) + amount > cents(inv.amount_cents)) throw new TrustError('over_invoice', 'Transfer exceeds the unpaid invoice amount');
   }
+  if (i.kind === 'opening_balance') {
+    if ('agent' in by) throw new Forbidden('Agents cannot propose opening trust balances.');
+    await requireStaff(q, by.person);
+    if (!i.reference || i.reference.trim().length < 3) throw new TrustError('opening_source', 'An opening balance cites its source (for example the prior system and its ledger report date)');
+    if (i.payee || i.invoiceId || i.reversesEntryId) throw new TrustError('bad_kind', 'An opening balance has no payee, invoice or reversed entry');
+  }
   if (i.kind === 'reversal') {
     const [e] = await q.query(`select e.matter_id, e.bank_account_id, e.kind, (select abs(l.amount_cents) from trust_journal_lines l
                                  join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'bank' where l.entry_id = e.id) amount
@@ -120,8 +146,18 @@ export async function propose(q: Q, by: By, i: ProposeInput) {
     if (cents(e.amount) !== amount) throw new TrustError('bad_reversal', 'A reversal must equal the original amount');
   }
 
+  let clearsOn: string | null = null;
+  if (i.clearsOn !== undefined && i.clearsOn !== '') {
+    if (i.kind !== 'deposit') throw new TrustError('bad_clearing', 'Only a deposit has a funds-clear date');
+    if (!DATE.test(i.clearsOn) || i.clearsOn < i.effectiveOn) throw new TrustError('bad_clearing', 'Funds clear on or after the deposit date');
+    clearsOn = i.clearsOn;
+  } else if (i.kind === 'deposit') {
+    const [pol] = await q.query(`select deposit_hold_days from trust_policies where firm_id = app_firm()`);
+    if (pol?.deposit_hold_days > 0) clearsOn = addDays(i.effectiveOn, pol.deposit_hold_days);
+  }
+  if (clearsOn === i.effectiveOn) clearsOn = null;  // clears the same day: nothing to hold
   const row = { kind: i.kind, matter_id: i.matterId, bank_account_id: i.bankAccountId, amount_cents: amount, currency, effective_on: i.effectiveOn,
-    payee: i.payee ?? null, invoice_id: i.invoiceId ?? null, reverses_entry_id: i.reversesEntryId ?? null, reference: i.reference ?? null, memo: i.memo };
+    payee: i.payee ?? null, invoice_id: i.invoiceId ?? null, reverses_entry_id: i.reversesEntryId ?? null, reference: i.reference ?? null, memo: i.memo, clears_on: clearsOn };
   const txHash = hashOf(row);
   const [prior] = await q.query(`select id, tx_hash from trust_transactions where idempotency_key = $1`, [i.idempotencyKey]);
   if (prior) {
@@ -135,20 +171,31 @@ export async function propose(q: Q, by: By, i: ProposeInput) {
                                  union all select 1 from trust_transactions where reverses_entry_id = $1 and status in ('proposed','approved') limit 1`, [i.reversesEntryId]);
     if (dup) throw new TrustError('already_reversed', 'This entry is already reversed or has a reversal awaiting approval');
   }
+  if (i.kind === 'opening_balance') {
+    // Early, readable refusals; the database repeats every rule at posting (025).
+    const [live] = await q.query(`select 1 from trust_transactions where kind = 'opening_balance' and bank_account_id = $1 and matter_id = $2 and status in ('proposed','approved')
+                                  union all select 1 from trust_journal_entries x where x.kind = 'opening_balance' and x.bank_account_id = $1 and x.matter_id = $2
+                                    and not exists (select 1 from trust_journal_entries r where r.reverses_entry_id = x.id) limit 1`, [i.bankAccountId, i.matterId]);
+    if (live) throw new TrustError('opening_balance', 'This client ledger already has an opening balance, posted or awaiting approval');
+    const [closed] = await q.query(`select 1 from trust_periods where bank_account_id = $1 and closed_at is not null limit 1`, [i.bankAccountId]);
+    if (closed) throw new TrustError('opening_balance', 'Opening balances come before the account\u2019s first closed period');
+    const [first] = await q.query(`select min(effective_on)::text d from trust_journal_entries x where x.bank_account_id = $1 and not trust_is_opening(x.id)`, [i.bankAccountId]);
+    if (first?.d && i.effectiveOn > first.d) throw new TrustError('opening_balance', `Date the opening balance on or before the account's first activity (${first.d})`);
+  }
   const id = newId();
   const person = 'person' in by ? by.person.id : null, agent = 'agent' in by ? by.agent : null;
   const acceptedBy = 'agent' in by ? by.acceptedBy?.id ?? null : null;
   await q.query(`insert into trust_transactions(id, firm_id, bank_account_id, kind, matter_id, amount_cents, currency, effective_on, payee, invoice_id,
-                   reverses_entry_id, reference, memo, idempotency_key, tx_hash, proposed_by, proposed_by_agent, accepted_by)
-                 values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+                   reverses_entry_id, reference, memo, idempotency_key, tx_hash, proposed_by, proposed_by_agent, accepted_by, clears_on)
+                 values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
     [id, row.bank_account_id, row.kind, row.matter_id, amount, currency, row.effective_on, row.payee, row.invoice_id, row.reverses_entry_id,
-     row.reference, row.memo, i.idempotencyKey, txHash, person, agent, acceptedBy]);
+     row.reference, row.memo, i.idempotencyKey, txHash, person, agent, acceptedBy, clearsOn]);
   await audit(q, { person: person ?? undefined, agent: agent ?? undefined }, 'trust.proposed', id, i.matterId, { kind: i.kind, amount_cents: amount, tx_hash: txHash });
   return { id, txHash, duplicate: false };
 }
 
 async function loadTx(q: Q, id: string) {
-  const [t] = await q.query(`select *, effective_on::text effective_on from trust_transactions where id = $1`, [id]);
+  const [t] = await q.query(`select *, effective_on::text effective_on, clears_on::text clears_on from trust_transactions where id = $1`, [id]);
   if (!t) throw new Forbidden('Transaction not found or not accessible.');
   if (hashOf({ ...(t as Parameters<typeof hashOf>[0]), currency: t.currency.trim() }) !== t.tx_hash) throw new TrustError('integrity', 'Stored proposal does not match its hash');
   return t;
@@ -161,7 +208,7 @@ export async function decide(q: Q, actor: Actor, txId: string, d: { decision: 'a
   if (t.status !== 'proposed') throw new TrustError('not_pending', `Transaction is ${t.status}`);
   if (d.expectedHash !== t.tx_hash) throw new TrustError('stale', 'The transaction changed since you reviewed it');
   const p = await policy(q);
-  if (t.proposed_by === actor.id && p.independent_approval_kinds.includes(t.kind)) throw new Forbidden('The proposer cannot approve their own trust transaction.');
+  if (t.proposed_by === actor.id && needsIndependent(p, t.kind)) throw new Forbidden('The proposer cannot approve their own trust transaction.');
   if (t.accepted_by && t.accepted_by === actor.id) throw new Forbidden('You accepted the agent’s proposal; a different person approves it.');
   await q.query(`insert into trust_approvals(id, firm_id, transaction_id, tx_hash, approver_id, decision, reason, policy_version)
                  values ($1, app_firm(), $2, $3, $4, $5, $6, $7)`, [newId(), txId, t.tx_hash, actor.id, d.decision, d.reason ?? null, p.policy_version]);
@@ -177,7 +224,7 @@ export async function post(q: Q, actor: Actor, txId: string) {
   if (t.status === 'rejected') throw new TrustError('rejected', 'Transaction was rejected');
   const p = await policy(q);
   let approvedBy: string | null = null;
-  if (p.independent_approval_kinds.includes(t.kind) || t.proposed_by_agent) {
+  if (needsIndependent(p, t.kind) || t.proposed_by_agent) {
     const [a] = await q.query(`select approver_id, tx_hash, decision from trust_approvals where transaction_id = $1 order by decided_at desc limit 1`, [txId]);
     if (!a || a.decision !== 'approve' || t.status !== 'approved') throw new TrustError('approval_required', 'An independent approval is required before posting');
     if (a.tx_hash !== t.tx_hash) throw new TrustError('approval_stale', 'Approval does not cover this exact transaction');
@@ -198,7 +245,7 @@ export async function post(q: Q, actor: Actor, txId: string) {
     lines = (await q.query(`select account_id, amount_cents from trust_journal_lines where entry_id = $1`, [t.reverses_entry_id]))
       .map(l => [l.account_id, -cents(l.amount_cents)]);
   } else {
-    const sign = t.kind === 'deposit' ? 1 : -1;  // deposit: debit bank, credit client; outflows: the reverse
+    const sign = t.kind === 'deposit' || t.kind === 'opening_balance' ? 1 : -1;  // inflows: debit bank, credit client; outflows: the reverse
     lines = [[bank.id, sign * amount], [client.id, -sign * amount]];
   }
   const entryId = newId();
@@ -225,13 +272,14 @@ export async function post(q: Q, actor: Actor, txId: string) {
 /** Client ledgers the caller may see (RLS), plus firm-wide totals that reveal only a count of hidden ledgers. */
 export async function ledgerReport(q: Q, actor: Actor, bankAccountId: string) {
   await requireStaff(q, actor);
-  const clients = await q.query(`select a.matter_id, m.number, (-coalesce(sum(l.amount_cents), 0))::bigint balance_cents
+  const clients = await q.query(`select a.matter_id, m.number, (-coalesce(sum(l.amount_cents), 0))::bigint balance_cents, trust_uncleared_cents($1, a.matter_id) uncleared_cents
                                    from trust_ledger_accounts a join matters m on m.id = a.matter_id
                                    left join trust_journal_lines l on l.account_id = a.id
                                   where a.bank_account_id = $1 and a.kind = 'client' group by a.matter_id, m.number order by m.number`, [bankAccountId]);
   const [t] = await q.query(`select * from trust_totals($1)`, [bankAccountId]);
   return {
-    clients: clients.map(c => ({ matterId: c.matter_id as string, number: c.number as string, balanceCents: cents(c.balance_cents) })),
+    clients: clients.map(c => ({ matterId: c.matter_id as string, number: c.number as string, balanceCents: cents(c.balance_cents),
+      unclearedCents: cents(c.uncleared_cents), availableCents: cents(c.balance_cents) - cents(c.uncleared_cents) })),
     controlCents: cents(t.control_cents), clientSumCents: cents(t.client_sum_cents), hiddenClientLedgers: Number(t.hidden_client_ledgers),
   };
 }
@@ -267,14 +315,18 @@ export async function importStatement(q: Q, actor: Actor, s: { bankAccountId: st
 export async function importStatementCsv(q: Q, actor: Actor, s: { bankAccountId: string; periodEnd: string; closingBalanceCents: number; csv: string }) {
   await requireStaff(q, actor);
   let parsed;
-  try { parsed = parseStatementCsv(s.csv); } catch (e) { if (e instanceof StatementError) throw new TrustError('bad_statement', e.message); throw e; }
+  try { parsed = parseStatement(s.csv); } catch (e) { if (e instanceof StatementError) throw new TrustError('bad_statement', e.message); throw e; }
   const closing = cents(s.closingBalanceCents);
+  if (parsed.currency) {
+    const [b] = await q.query(`select currency from trust_bank_accounts where id = $1`, [s.bankAccountId]);
+    if (b && b.currency.trim() !== parsed.currency) throw new TrustError('bad_statement', `The file is in ${parsed.currency}; this account is in ${b.currency.trim()}`);
+  }
   if (parsed.fileClosingCents !== null && parsed.fileClosingCents !== closing)
     throw new TrustError('closing_mismatch', `The file's ending balance (${(parsed.fileClosingCents / 100).toFixed(2)}) differs from the closing balance entered (${(closing / 100).toFixed(2)})`);
   const late = parsed.lines.find(l => l.postedOn > s.periodEnd);
   if (late) throw new TrustError('bad_date', `A line dated ${late.postedOn} falls after the period end ${s.periodEnd}`);
   const id = await importStatement(q, actor, { bankAccountId: s.bankAccountId, periodEnd: s.periodEnd, closingBalanceCents: closing, lines: parsed.lines });
-  return { id, lines: parsed.lines.length, columns: parsed.columns };
+  return { id, lines: parsed.lines.length, columns: parsed.columns, format: parsed.format ?? 'csv' };
 }
 
 export async function reconciliation(q: Q, id: string) {
@@ -368,10 +420,10 @@ export async function reconciliationDetail(q: Q, actor: Actor, id: string) {
   const outstanding = await q.query(`select e.id, e.effective_on::text effective_on, e.kind, e.memo, m.number, l.amount_cents::bigint amount_cents
       from trust_journal_entries e join trust_journal_lines l on l.entry_id = e.id join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'bank'
       join matters m on m.id = e.matter_id
-     where e.bank_account_id = $1 and e.effective_on <= $2 and e.id not in (
+     where e.bank_account_id = $1 and e.effective_on <= $2 and not trust_is_opening(e.id) and e.id not in (
        select mm.entry_id from trust_recon_matches mm join trust_reconciliations r2 on r2.id = mm.reconciliation_id
-        where r2.bank_account_id = $1 and r2.performed_at <= $3)
-     order by e.effective_on, e.id`, [r.bank_account_id, r.as_of, r.performed_at]);
+        where r2.bank_account_id = $1 and r2.performed_at <= (select performed_at from trust_reconciliations where id = $3))
+     order by e.effective_on, e.id`, [r.bank_account_id, r.as_of, id]);  // compared in the database: a JS Date drops microseconds
   const items = outstanding.map(o => ({ id: o.id as string, effectiveOn: o.effective_on as string, kind: o.kind as string, memo: o.memo as string, matter: o.number as string, amountCents: cents(o.amount_cents) }));
   const visibleNet = items.reduce((a, o) => a + o.amountCents, 0);
   const bankErrorCents = base.exceptions.filter(e => e.resolution === 'bank_error').reduce((a, e) => a + e.amountCents, 0);
@@ -392,19 +444,24 @@ export async function matterLedger(q: Q, actor: Actor, matterId: string) {
   const rows = await q.query(`select e.id, e.bank_account_id, b.name account, e.kind, e.effective_on::text effective_on, e.memo, e.posted_at, e.reverses_entry_id,
       (-l.amount_cents)::bigint change_cents, e.provenance->>'payee' payee, e.provenance->>'reference' reference,
       exists (select 1 from trust_journal_entries r where r.reverses_entry_id = e.id) reversed,
-      exists (select 1 from trust_transactions t where t.reverses_entry_id = e.id and t.status in ('proposed','approved')) reversal_pending
-      from trust_journal_entries e join trust_journal_lines l on l.entry_id = e.id
+      exists (select 1 from trust_transactions t where t.reverses_entry_id = e.id and t.status in ('proposed','approved')) reversal_pending,
+      t0.clears_on::text clears_on, (e.kind = 'deposit' and t0.clears_on > current_date and not exists (select 1 from trust_recon_matches rm where rm.entry_id = e.id)
+        and not exists (select 1 from trust_journal_entries r2 where r2.reverses_entry_id = e.id)) held
+      from trust_journal_entries e join trust_transactions t0 on t0.id = e.transaction_id join trust_journal_lines l on l.entry_id = e.id
       join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'client' join trust_bank_accounts b on b.id = e.bank_account_id
      where e.matter_id = $1 order by b.name, e.effective_on, e.posted_at, e.id`, [matterId]);
   const pending = await q.query(`select t.id, t.kind, t.amount_cents::bigint amount_cents, t.effective_on::text effective_on, t.memo, t.status, b.name account
       from trust_transactions t join trust_bank_accounts b on b.id = t.bank_account_id where t.matter_id = $1 and t.status in ('proposed','approved') order by t.created_at`, [matterId]);
-  const accounts = new Map<string, { id: string; name: string; balanceCents: number; entries: Record<string, unknown>[] }>();
+  const accounts = new Map<string, { id: string; name: string; balanceCents: number; unclearedCents: number; availableCents: number; entries: Record<string, unknown>[] }>();
   for (const r of rows) {
-    const acc = accounts.get(r.bank_account_id) ?? { id: r.bank_account_id as string, name: r.account as string, balanceCents: 0, entries: [] as Record<string, unknown>[] };
+    const acc = accounts.get(r.bank_account_id) ?? { id: r.bank_account_id as string, name: r.account as string, balanceCents: 0, unclearedCents: 0, availableCents: 0, entries: [] as Record<string, unknown>[] };
     acc.balanceCents += cents(r.change_cents);
+    if (r.held) acc.unclearedCents += cents(r.change_cents);
+    acc.availableCents = acc.balanceCents - acc.unclearedCents;
     acc.entries.push({ id: r.id as string, kind: r.kind as string, effectiveOn: r.effective_on as string, memo: r.memo as string, payee: r.payee as string | null,
       reference: r.reference as string | null, changeCents: cents(r.change_cents), balanceCents: acc.balanceCents, reversesEntryId: r.reverses_entry_id as string | null,
-      reversible: r.kind !== 'reversal' && !r.reversed && !r.reversal_pending, reversed: !!r.reversed, reversalPending: !!r.reversal_pending });
+      reversible: r.kind !== 'reversal' && !r.reversed && !r.reversal_pending, reversed: !!r.reversed, reversalPending: !!r.reversal_pending,
+      clearsOn: r.clears_on as string | null, held: !!r.held });
     accounts.set(r.bank_account_id, acc);
   }
   return { matter: { id: m.id as string, number: m.number as string, title: m.title as string, stage: m.stage as string }, accounts: [...accounts.values()],
@@ -422,10 +479,70 @@ export async function proposeReversal(q: Q, by: By, entryId: string, memo: strin
     effectiveOn: today, memo: memo.trim().slice(0, 200), reversesEntryId: e.id, idempotencyKey });
 }
 
+// ---------- opening balances (MIG19) ----------
+/** Per native account: opening balances posted or pending, the cutover date, and, for firm owners and managers,
+ *  source balances from imported migration projects that could prefill proposals. Nothing here posts. */
+export async function openingState(q: Q, actor: Actor) {
+  await requireStaff(q, actor);
+  const posted = await q.query(`select e.bank_account_id, count(*)::int n, coalesce(sum(l.amount_cents), 0)::bigint total, max(e.effective_on)::text cutover
+      from trust_journal_entries e join trust_journal_lines l on l.entry_id = e.id join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'bank'
+     where e.kind = 'opening_balance' and not exists (select 1 from trust_journal_entries r where r.reverses_entry_id = e.id) group by e.bank_account_id`);
+  const pending = await q.query(`select bank_account_id, count(*)::int n, coalesce(sum(amount_cents), 0)::bigint total from trust_transactions
+     where kind = 'opening_balance' and status in ('proposed','approved') group by bank_account_id`);
+  const closed = await q.query(`select distinct bank_account_id from trust_periods where closed_at is not null`);
+  const isAdmin = actor.roles.includes('owner') || actor.roles.includes('manager');
+  const projects = isAdmin ? await q.query(`select p.id, p.name, p.status, count(r.*)::int rows, coalesce(sum((r.data->>'balance_cents')::bigint), 0)::bigint total
+      from migration_projects p join migration_rows r on r.project_id = p.id and r.entity = 'trust_balance' and r.errors = '{}'
+     where p.status in ('imported','cut_over') group by p.id, p.name, p.status order by p.name`) : [];
+  return {
+    posted: posted.map(x => ({ account: x.bank_account_id as string, count: x.n as number, totalCents: cents(x.total), cutover: x.cutover as string })),
+    pending: pending.map(x => ({ account: x.bank_account_id as string, count: x.n as number, totalCents: cents(x.total) })),
+    closedAccounts: closed.map(x => x.bank_account_id as string),
+    projects: projects.map(x => ({ id: x.id as string, name: x.name as string, status: x.status as string, rows: x.rows as number, totalCents: cents(x.total) })),
+  };
+}
+
+/** Prefills one opening-balance proposal per source trust balance of an imported migration project. A firm
+ *  owner or manager who is also a trust approver does this in their own name; each proposal still needs a
+ *  different approver. Rows that cannot become an opening balance are listed, never forced. Idempotent. */
+export async function proposeOpeningsFromMigration(q: Q, actor: Actor, p: { projectId: string; bankAccountId: string }) {
+  await requireStaff(q, actor);
+  if (!(actor.roles.includes('owner') || actor.roles.includes('manager'))) throw new Forbidden('Only a firm owner or practice manager reads migration data.');
+  const [pj] = await q.query(`select id, name, source, status from migration_projects where id = $1`, [p.projectId]);
+  if (!pj) throw new Forbidden('Migration project not found or not accessible.');
+  if (!['imported', 'cut_over'].includes(pj.status)) throw new TrustError('not_imported', 'Import the project first; opening balances need the imported matters');
+  const rows = await q.query(`select r.source_id, r.data, l.target_id from migration_rows r
+      left join migration_links l on l.source = $2 and l.entity = 'matter' and l.source_id = r.data->>'matter_source_id'
+     where r.project_id = $1 and r.entity = 'trust_balance' and r.errors = '{}' order by r.source_id`, [pj.id, pj.source]);
+  const proposed: string[] = [], skipped: { sourceId: string; reason: string }[] = [];
+  for (const r of rows) {
+    const bal = Number(r.data.balance_cents), asOf = String(r.data.as_of ?? '');
+    if (!r.target_id) { skipped.push({ sourceId: r.source_id, reason: 'matter not imported' }); continue; }
+    if (!Number.isSafeInteger(bal) || bal < 0) { skipped.push({ sourceId: r.source_id, reason: 'negative or invalid balance in the source: resolve it in the previous system first' }); continue; }
+    if (bal === 0) { skipped.push({ sourceId: r.source_id, reason: 'zero balance' }); continue; }
+    const key = `opening:${pj.id}:${p.bankAccountId}:${r.source_id}`;
+    const [mine] = await q.query(`select 1 from trust_transactions where idempotency_key = $1`, [key]);
+    if (!mine) {
+      const [live] = await q.query(`select 1 from trust_transactions where kind = 'opening_balance' and bank_account_id = $1 and matter_id = $2 and status in ('proposed','approved')
+                                    union all select 1 from trust_journal_entries x where x.kind = 'opening_balance' and x.bank_account_id = $1 and x.matter_id = $2
+                                      and not exists (select 1 from trust_journal_entries rv where rv.reverses_entry_id = x.id) limit 1`, [p.bankAccountId, r.target_id]);
+      if (live) { skipped.push({ sourceId: r.source_id, reason: 'this client ledger already has an opening balance' }); continue; }
+      const [first] = await q.query(`select min(effective_on)::text d from trust_journal_entries x where x.bank_account_id = $1 and not trust_is_opening(x.id)`, [p.bankAccountId]);
+      if (first?.d && asOf > first.d) { skipped.push({ sourceId: r.source_id, reason: `as-of ${asOf} is after the account's first activity (${first.d})` }); continue; }
+    }
+    const res = await propose(q, { person: actor }, { bankAccountId: p.bankAccountId, kind: 'opening_balance', matterId: r.target_id, amountCents: bal, effectiveOn: asOf,
+      memo: 'Opening balance carried over from the previous system', reference: `Migration "${String(pj.name).slice(0, 60)}" (${pj.source}) source ${String(r.source_id).slice(0, 40)}, as of ${asOf}`,
+      idempotencyKey: key });
+    if (!res.duplicate) proposed.push(res.id);
+  }
+  await audit(q, { person: actor.id }, 'trust.openings_prefilled', pj.id, null, { bank_account_id: p.bankAccountId, proposed: proposed.length, skipped: skipped.length });
+  return { proposed: proposed.length, skipped };
+}
+
 // ---------- workspace reads ----------
 export async function trustState(q: Q, actor: Actor) {
   await requireStaff(q, actor);
-  const [pol] = await q.query(`select jurisdiction, approver_roles, independent_approval_kinds, policy_version from trust_policies where firm_id = app_firm()`);
+  const [pol] = await q.query(`select jurisdiction, approver_roles, independent_approval_kinds, policy_version, deposit_hold_days from trust_policies where firm_id = app_firm()`);
   const accounts = await q.query(`select id, name, institution_ref, currency, authority, funds_mode from trust_bank_accounts order by created_at`);
   const proposals = await q.query(`select t.id, t.matter_id, t.kind, t.amount_cents::bigint amount_cents, t.effective_on::text effective_on, t.memo, t.payee, t.status, t.tx_hash, t.bank_account_id,
       t.proposed_by, t.proposed_by_agent, m.number, p.display_name proposer from trust_transactions t join matters m on m.id = t.matter_id
@@ -442,7 +559,8 @@ export async function trustState(q: Q, actor: Actor) {
   const invoices = await q.query(`select i.id, i.number, m.number matter from invoices i join matters m on m.id = i.matter_id where i.status in ('sent','paid') order by i.number`);
   const ledgers = [];
   for (const a of accounts.filter(a => a.authority === 'native')) ledgers.push({ account: a.id as string, ...(await ledgerReport(q, actor, a.id)) });
-  return { policy: pol ?? null, accounts, proposals: proposals.map(p => ({ ...p, amount_cents: cents(p.amount_cents) })), periods, reopenings, recons, matters, invoices, ledgers,
+  const openings = await openingState(q, actor);
+  return { policy: pol ?? null, openings, accounts, proposals: proposals.map(p => ({ ...p, amount_cents: cents(p.amount_cents) })), periods, reopenings, recons, matters, invoices, ledgers,
     statements: statements.map(x => ({ ...x, closing_cents: cents(x.closing_cents) })) };
 }
 

@@ -330,3 +330,53 @@ test('reopening approval needs the owner role at effect time', async () => {
   await assert.rejects(as(w, 'rosa', (q, a) => T.applyReopen(q, a, ro)), /no longer holds the owner role/);
   assert.ok((await w.db.admin.query(`select closed_at from trust_periods where id = $1`, [period]))[0].closed_at);
 });
+
+test('collected-funds rule: held deposits cannot be paid out until they clear by date or reconciliation; a bounced deposit reverses', async () => {
+  const w = await trustWorld();
+  const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const today = day(0);
+  const dep = async (m: string, amountCents: number, extra: Partial<T.ProposeInput> = {}) => {
+    const { id } = await as(w, 'rosa', (q, a) => T.propose(q, { person: a }, { bankAccountId: w.bank, kind: 'deposit', matterId: matter(m), amountCents, effectiveOn: today, memo: 'Check deposit (sample)', idempotencyKey: key(), ...extra }));
+    return { id, ...(await as(w, 'rosa', (q, a) => T.post(q, a, id))) };
+  };
+  await assert.rejects(as(w, 'rosa', (q, a) => T.setDepositHold(q, a, 5)), forbidden, 'only an owner sets the hold');
+  await assert.rejects(as(w, 'dana', (q, a) => T.setDepositHold(q, a, 31)), code('bad_policy'));
+  await as(w, 'dana', (q, a) => T.setDepositHold(q, a, 5));
+
+  await dep('m1004', 500_00, { clearsOn: today, reference: 'WIRE-1' });         // a wire: clears the same day
+  const chk = await dep('m1004', 1000_00, { reference: 'CHK-77' });              // a check: the policy holds it 5 days
+  assert.equal((await w.db.admin.query(`select clears_on::text c from trust_transactions where id = $1`, [chk.id]))[0].c, day(5));
+  const r = (await report(w)).clients.find(c => c.number === 'M-1004')!;
+  assert.deepEqual([r.balanceCents, r.unclearedCents, r.availableCents], [1500_00, 1000_00, 500_00]);
+
+  const ok = await approvedOutflow(w, 'm1004', 500_00, 'disbursement', { effectiveOn: today });
+  await as(w, 'rosa', (q, a) => T.post(q, a, ok));
+  const over = await approvedOutflow(w, 'm1004', 1_00, 'disbursement', { effectiveOn: today });
+  await assert.rejects(as(w, 'rosa', (q, a) => T.post(q, a, over)), code('uncleared_funds'), 'the database refuses an outflow from uncleared funds');
+
+  // The bank statement shows the check deposited: matched in a reconciliation, so the funds have cleared.
+  const stmt = await as(w, 'rosa', (q, a) => T.importStatement(q, a, { bankAccountId: w.bank, periodEnd: today, closingBalanceCents: 1000_00, lines: [
+    { postedOn: today, amountCents: 500_00, description: 'Wire (sample)', externalRef: 'WIRE-1' },
+    { postedOn: today, amountCents: 1000_00, description: 'Check 77 (sample)', externalRef: 'CHK-77' },
+    { postedOn: today, amountCents: -500_00, description: 'Disbursement (sample)' }] }));
+  await as(w, 'rosa', (q, a) => T.reconcile(q, a, stmt));
+  assert.equal((await report(w)).clients.find(c => c.number === 'M-1004')!.unclearedCents, 0);
+  await as(w, 'rosa', (q, a) => T.post(q, a, over));
+
+  // A check that bounces: held, never paid out, reversed in full.
+  const bounced = await dep('m1005', 300_00, { clearsOn: day(10) });
+  const ml = await as(w, 'rosa', (q, a) => T.matterLedger(q, a, matter('m1005')));
+  assert.deepEqual([ml.accounts[0].availableCents, ml.accounts[0].unclearedCents], [0, 300_00]);
+  assert.equal((ml.accounts[0].entries[0] as any).held, true);
+  const fee = await approvedOutflow(w, 'm1005', 10_00, 'earned_fee_transfer', { effectiveOn: today, invoiceId: (await w.db.admin.query(`select id from invoices where number = 'INV-0005'`))[0].id });
+  await assert.rejects(as(w, 'rosa', (q, a) => T.post(q, a, fee)), code('uncleared_funds'), 'earned fees wait for cleared funds too');
+  const rv = await as(w, 'dana', (q, a) => T.proposeReversal(q, { person: a }, bounced.entryId, 'Check returned unpaid (sample)', key()));
+  await as(w, 'rosa', (q, a) => T.decide(q, a, rv.id, { decision: 'approve', expectedHash: rv.txHash }));
+  await as(w, 'rosa', (q, a) => T.post(q, a, rv.id));
+  assert.equal(await balanceOf(w, 'M-1005'), 0);
+
+  // Validation and immutability.
+  await assert.rejects(dep('m1004', 1_00, { clearsOn: day(-1) }), code('bad_clearing'));
+  await assert.rejects(as(w, 'dana', (q, a) => T.propose(q, { person: a }, { bankAccountId: w.bank, kind: 'disbursement', matterId: matter('m1004'), amountCents: 1_00, effectiveOn: today, memo: 'x', payee: 'P (sample)', clearsOn: day(2), idempotencyKey: key() })), code('bad_clearing'));
+  await assert.rejects(w.db.admin.query(`update trust_transactions set clears_on = null where id = $1`, [bounced.id]), /cannot change|final/);
+});

@@ -18,6 +18,7 @@ export const integrations = () => ({
   payments: process.env.FIDO_PAYMENTS_MODE ?? 'mock',
   signing: process.env.FIDO_SIGNING_MODE ?? 'mock',
   ai: process.env.FIDO_AI_MODE ?? 'mock',
+  bank_feed: process.env.FIDO_BANK_FEED_MODE ?? 'mock',
   storage: storageKind() === 'pg' ? 'postgres-encrypted' : 'local-encrypted',
   runtime: process.env.VERCEL ? `vercel-${process.env.VERCEL_ENV ?? 'unknown'}` : 'node-server',
 });
@@ -128,6 +129,7 @@ export function preflight(env: NodeJS.ProcessEnv = process.env): string[] {
   }
   if (env.FIDO_SIGNING_MODE === 'live' && !env.DOCUSIGN_ACCESS_TOKEN) for (const v of ['DOCUSIGN_INTEGRATION_KEY', 'DOCUSIGN_USER_ID', 'DOCUSIGN_PRIVATE_KEY']) if (!env[v]) p.push(`${v} is required for the DocuSign JWT grant`);
   if (env.FIDO_PAYMENTS_MODE && env.FIDO_PAYMENTS_MODE !== 'mock') p.push('FIDO_PAYMENTS_MODE must stay mock: live client payments are disabled until a provider is certified');
+  if (env.FIDO_BANK_FEED_MODE && env.FIDO_BANK_FEED_MODE !== 'mock') p.push('FIDO_BANK_FEED_MODE must stay mock: no bank-feed provider is selected or certified');
   if (storageKind(env) === 'local' && !env.FIDO_STORAGE_DIR) p.push('FIDO_STORAGE_DIR must name persistent, encrypted, backed-up storage (or set FIDO_STORAGE=pg)');
   if (env.VERCEL && storageKind(env) !== 'pg') p.push('FIDO_STORAGE must be pg on Vercel (no persistent disk)');
   if (env.VERCEL && !env.CRON_SECRET) p.push('CRON_SECRET is required on Vercel (authenticates the worker cron)');

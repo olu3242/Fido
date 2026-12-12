@@ -18,6 +18,7 @@ A mock result or a redirect never counts as confirmation. Only a signed webhook 
 | Stripe | Fido's own SaaS subscriptions only. Never client funds. | `stripeSaas`, `applyStripeEvent` | Fake server + signed events | Sandbox-ready. Account and prices not created. |
 | DocuSign | E-signature envelopes | `docusign()` | Fake server, create→reconcile | Partial. The JWT grant (token minting) is not implemented, so a token must be supplied. |
 | LawPay | Client payments | none | none | `contract_unverified`. No public sandbox contract was available. Payments stay `mock`. |
+| Bank feed (none selected) | Trust bank activity between statements | `src/trust/feeds.ts` (`mockFeed` only) | Mock provider + injected failing providers (`tests/trust_feeds.test.ts`) | Provider not selected. `FIDO_BANK_FEED_MODE` must stay `mock` (preflight). Feed lines never post, clear funds or replace a statement. |
 | Anthropic | Agent drafting (agents propose; commands execute) | `src/agents/anthropic.ts` (official SDK) | Fake server: retry, fallback, refusal, empty output | Sandbox-ready. Needs a key and an approved evaluation. |
 
 ## Shared guarantees

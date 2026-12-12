@@ -9,6 +9,7 @@ Status: **development and controlled staging only.** No hosting target is approv
 | `GET /readyz` | Readiness | 503 with a code while startup is refused or failed (Vercel); otherwise 503 when the database fails, a migration file is not applied, or (with `FIDO_WORKER_EXPECTED=1`) no worker heartbeat in 120 s. Dead-letter count is informational. |
 | `GET /metrics` | Prometheus text | 404 unless `FIDO_METRICS_TOKEN` is set; then `Authorization: Bearer <token>`. Aggregate counts only: request classes, latency histogram, outbox, queued/dead jobs, security events, worker heartbeat age. |
 | `/app/platform/ops` | Platform administrators | Readiness, integration modes, background work, security events (24 h). No tenant content. |
+| `/app/platform/readiness` | Platform administrators | Go-live readiness: every item blocked on a credential, provider choice, legal review or certification, what it needs, and which settings are set (names only, never values). Changes nothing. |
 
 Alert on: `/readyz` 503 for 2 min; `fido_worker_heartbeat_age_seconds > 300`; `fido_jobs_dead` rising; `fido_security_events_last_hour` above baseline; 5xx rate. Tests: `tests/ops_readiness.test.ts`.
 

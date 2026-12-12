@@ -199,6 +199,45 @@ test('matter ledger: running balance, who may see it, reversal proposed by the l
   assert.match(csv, /M-1005,reversal,/);
 });
 
+test('deposit hold over HTTP: owner sets it, held funds cannot be paid out, an OFX statement match clears them', async () => {
+  const dana = await signIn('dana'), rosa = await signIn('rosa');
+  const today = new Date().toISOString().slice(0, 10), ymd = today.replace(/-/g, '');
+  const plus3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  assert.ok(isErr(await post('/app/trust/hold', { days: '3' }, rosa)), 'only an owner sets the hold');
+  assert.match(msgOf(await post('/app/trust/hold', { days: '31' }, dana)), /0 to 30/);
+  assert.match(msgOf(await post('/app/trust/hold', { days: '3' }, dana)), /Deposit hold updated/);
+  assert.match(await (await get('/app/trust', rosa)).text(), /Deposit hold: 3 days/);
+
+  const base = { account: bank, matter: M(), effective_on: today, payee: '', invoice: '', clears_on: '' };
+  await post('/app/trust/propose', { ...base, kind: 'deposit', amount: '100.00', memo: 'Check deposit (sample)', reference: 'DEP-601' }, rosa);
+  const dep = await lastTx();
+  assert.equal((await one(`select clears_on::text c from trust_transactions where id = $1`, [dep])).c, plus3, 'the policy hold applies');
+  await post('/app/trust/post', { tx: dep }, rosa);
+  const ml = await (await get(`/app/trust/matter/${M()}`, rosa)).text();
+  assert.match(ml, new RegExp(`Clears ${plus3}`));
+  assert.match(ml, /\$100\.00 still clearing/);
+  assert.match(await (await get('/app/trust', rosa)).text(), /\$100\.00 clearing/);
+
+  await post('/app/trust/propose', { ...base, kind: 'disbursement', amount: '3,300.00', memo: 'Distribution to client (sample)', payee: 'Patel (sample)', reference: 'CHK-301' }, dana);
+  const out = await lastTx();
+  await post('/app/trust/decide', { tx: out, decision: 'approve', hash: await hashOf(out) }, rosa);
+  assert.match(msgOf(await post('/app/trust/post', { tx: out }, rosa)), /uncleared funds/, 'the held 100.00 cannot leave yet');
+
+  // The December statement arrives as OFX; reconciling it matches DEP-601, so those funds have cleared.
+  const ofx = `OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD
+<BANKTRANLIST><DTSTART>20261201<DTEND>${ymd}
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>${ymd}<TRNAMT>100.00<FITID>OFX-601<REFNUM>DEP-601<NAME>Deposit (sample)</STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>3285.00<DTASOF>${ymd}</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n`;
+  const fields = { account: bank, period_end: today, closing: '3,285.00' };
+  assert.match(msgOf(await upload('/app/trust/statement', { ...fields, closing: '3,000.00' }, ofx, rosa)), /differs from the closing balance entered/);
+  assert.match(msgOf(await upload('/app/trust/statement', fields, ofx, rosa)), /Statement imported/);
+  const stmt = (await one(`select id from trust_bank_statements where period_end = $1`, [today])).id;
+  assert.equal((await one(`select external_ref from trust_statement_lines where statement_id = $1`, [stmt])).external_ref, 'DEP-601');
+  await post('/app/trust/reconcile', { statement: stmt }, rosa);
+  assert.match(msgOf(await post('/app/trust/post', { tx: out }, rosa)), /Posted/);
+  assert.match(await (await get(`/app/trust/matter/${M()}`, rosa)).text(), /all funds cleared/);
+});
+
 test('trust pages lay out without overlap, slivers or overflow (desktop and phone)', async () => {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const browser = await chromium.launch();

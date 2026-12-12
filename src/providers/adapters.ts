@@ -130,5 +130,6 @@ export async function probeProviders(env: Env = process.env, fetchImpl?: typeof 
     : { provider: 'docusign', mode: 'mock', ok: null, detail: 'mock envelopes; not probed' });
   out.push(live('FIDO_AI_MODE') && ai ? await timed('anthropic', ai) : { provider: 'anthropic', mode: 'mock', ok: null, detail: 'mock model; not probed' });
   out.push({ provider: 'lawpay', mode: 'unverified', ok: null, detail: 'contract unverified; client payments stay mock' });
+  out.push({ provider: 'bank_feed', mode: 'unverified', ok: null, detail: 'provider not selected; trust bank feeds run in mock mode with synthetic lines' });
   return out;
 }

@@ -10,7 +10,7 @@ export const usd = (c: number) => (c < 0 ? '−' : '') + '$' + (Math.abs(c) / 10
 const k = (csrf: string) => html`<input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="_idem" value="${randomUUID()}">`;
 const f = (action: string, csrf: string, body: Html, button: string, cls = 'inl', multipart = false) =>
   html`<form method="post" action="${action}" class="${cls}" ${multipart ? raw('enctype="multipart/form-data"') : ''}>${k(csrf)}${body}<button class="btn">${button}</button></form>`;
-const KIND: Record<string, string> = { deposit: 'Deposit', disbursement: 'Disbursement (expense)', earned_fee_transfer: 'Earned fee transfer', refund: 'Refund to client', reversal: 'Reversal' };
+const KIND: Record<string, string> = { deposit: 'Deposit', disbursement: 'Disbursement (expense)', earned_fee_transfer: 'Earned fee transfer', refund: 'Refund to client', reversal: 'Reversal', opening_balance: 'Opening balance' };
 const RECON_TONE: Record<string, Tone> = { balanced: 'ok', exceptions: 'bad' };
 const n = (xs: unknown[]) => html`<span class="hint">${xs.length}</span>`;
 const status = (msg?: string | null, err?: string | null) => html`${msg ? html`<p class="okmsg" role="status">${msg}</p>` : ''}${err ? html`<p class="err" role="alert">${err}</p>` : ''}`;
@@ -31,7 +31,7 @@ export function trustView(s: any, me: { id: string; roles: string[] }, csrf: str
   const awaiting = s.proposals.filter((p: any) => p.status === 'proposed').length, toPost = s.proposals.filter((p: any) => p.status === 'approved').length;
 
   const header = html`<header class="ph"><h1>Trust accounting</h1>
-    <p class="pa-meta">${tag('Synthetic funds only', 'warn')}${tag(s.policy.jurisdiction, 'info')}<span>Policy v${s.policy.policy_version}</span><span>Approvers: ${s.policy.approver_roles.join(', ')}</span></p>${SYNTH}</header>`;
+    <p class="pa-meta">${tag('Synthetic funds only', 'warn')}${tag(s.policy.jurisdiction, 'info')}<span>Deposit hold: ${s.policy.deposit_hold_days ? `${s.policy.deposit_hold_days} days` : 'none'}</span><span>Policy v${s.policy.policy_version}</span><span>Approvers: ${s.policy.approver_roles.join(', ')}</span></p>${SYNTH}</header>`;
   const kpis = kpiRow([
     kpi('Control ledger', usd(control), `${native.length} native account${native.length === 1 ? '' : 's'}`),
     kpi('Client ledgers', usd(clients), control === clients ? 'equals the control ledger' : 'differs from control', control === clients ? 'ok' : 'bad'),
@@ -41,8 +41,9 @@ export function trustView(s: any, me: { id: string; roles: string[] }, csrf: str
   ]);
 
   const ledgers = s.ledgers.map((l: any) => html`<section class="card">${head(`Client ledgers · ${acct(l.account)}`, n(l.clients))}
-    <table class="tbl rt"><thead><tr><th>Matter</th><th class="num">Balance</th></tr></thead><tbody>
-      ${l.clients.length ? l.clients.map((c: any) => html`<tr><td data-label="Matter"><a href="/app/trust/matter/${c.matterId}">${c.number}</a></td><td data-label="Balance" class="num">${usd(c.balanceCents)}</td></tr>`) : html`<tr><td colspan="2">No client ledgers yet.</td></tr>`}
+    <table class="tbl rt"><thead><tr><th>Matter</th><th class="num">Balance</th><th class="num">Available</th></tr></thead><tbody>
+      ${l.clients.length ? l.clients.map((c: any) => html`<tr><td data-label="Matter"><a href="/app/trust/matter/${c.matterId}">${c.number}</a></td><td data-label="Balance" class="num">${usd(c.balanceCents)}</td>
+        <td data-label="Available" class="num">${usd(c.availableCents)}${c.unclearedCents ? html`<small>${usd(c.unclearedCents)} clearing</small>` : ''}</td></tr>`) : html`<tr><td colspan="3">No client ledgers yet.</td></tr>`}
     </tbody></table>
     ${facts([['Sum of client ledgers', usd(l.clientSumCents)], ['Control (bank) ledger', usd(l.controlCents)]])}
     ${l.controlCents !== l.clientSumCents ? html`<p class="err" role="alert">Control ledger and client ledgers disagree.</p>` : html`<p class="hint">Control ledger equals the sum of client ledgers.</p>`}
@@ -63,6 +64,7 @@ export function trustView(s: any, me: { id: string; roles: string[] }, csrf: str
     <label>Matter <select name="matter" required>${s.matters.map((m: any) => html`<option value="${m.id}">${m.number} · ${m.title}</option>`)}</select></label>
     <label>Amount (USD) <input name="amount" required inputmode="decimal" pattern="[0-9,]+(\\.[0-9]{2})?" placeholder="1,000.00"></label>
     <label>Effective date <input name="effective_on" type="date" required></label>
+    <label>Funds clear on <small>deposits only; blank uses the firm's hold${s.policy?.deposit_hold_days ? ` (${s.policy.deposit_hold_days} days)` : ' (none)'}</small><input name="clears_on" type="date"></label>
     <label>Memo <input name="memo" required maxlength="200"></label>
     <label>Payee (outflows) <input name="payee" maxlength="120"></label>
     <label>Invoice (earned fees) <select name="invoice"><option value="">None</option>${s.invoices.map((i: any) => html`<option value="${i.id}">${i.number} · ${i.matter}</option>`)}</select></label>
@@ -76,13 +78,13 @@ export function trustView(s: any, me: { id: string; roles: string[] }, csrf: str
         <td data-label="Reconciliation">${r ? html`<a href="/app/trust/recon/${r.id}">${tag(r.status === 'balanced' ? 'Balanced' : `${r.open_exceptions} exception${r.open_exceptions === 1 ? '' : 's'}`, RECON_TONE[r.status])}</a>` : tag('Not reconciled', 'warn')}</td>
         <td data-label="Action">${r?.status === 'balanced' ? html`<span class="muted">—</span>` : f('/app/trust/reconcile', csrf, html`<input type="hidden" name="statement" value="${st.id}">`, r ? 'Reconcile again' : 'Reconcile')}</td></tr>`; })}
     </tbody></table>` : html`<p class="empty">No statements imported yet.</p>`}
-    ${native.length ? html`<details class="tr-import" ${s.statements.length ? '' : raw('open')}><summary>Import a bank statement (CSV)</summary>
+    ${native.length ? html`<details class="tr-import" ${s.statements.length ? '' : raw('open')}><summary>Import a bank statement (CSV, OFX/QFX or BAI2)</summary>
       ${f('/app/trust/statement', csrf, html`<label>Account <select name="account">${native.map((a: any) => html`<option value="${a.id}">${a.name}</option>`)}</select></label>
         <label>Period end <input name="period_end" type="date" required></label>
         <label>Closing balance on the statement (USD) <input name="closing" required inputmode="decimal" placeholder="12,500.00"></label>
-        <label>Statement file <input name="file" type="file" accept=".csv,text/csv"></label>
-        <label>or paste the CSV <textarea name="csv" rows="4" placeholder="Date,Description,Amount,Reference"></textarea></label>
-        <p class="hint">Needs Date, Description, and either Amount or Debit and Credit columns; Reference and Balance are optional. Every row must be exact to the cent, or the whole file is refused. If the file has a running balance, it must agree with the closing balance you enter.</p>`, 'Import statement', 'stack', true)}</details>` : ''}
+        <label>Statement file <input name="file" type="file" accept=".csv,.ofx,.qfx,.bai,.bai2,.txt,text/csv,text/plain,application/x-ofx"></label>
+        <label>or paste the file's text <textarea name="csv" rows="4" placeholder="Date,Description,Amount,Reference"></textarea></label>
+        <p class="hint">Needs Date, Description, and either Amount or Debit and Credit columns; Reference and Balance are optional. Every row must be exact to the cent, or the whole file is refused. If the file has a running balance, it must agree with the closing balance you enter. OFX/QFX bank statements (one account per file) are read the same way, using the ledger balance. BAI2 files are checked against their control totals and use the closing ledger balance (type 015).</p>`, 'Import statement', 'stack', true)}</details>` : ''}
     <p class="hint">Reconciliation matches bank lines to ledger entries (reference first, then equal amount within five days), then compares the adjusted bank balance, the control ledger and the sum of client ledgers.</p></section>`;
 
   const periods = html`<section class="card" id="periods">${head('Periods', n(s.periods))}${s.periods.length ? html`<table class="tbl rt"><thead><tr><th>Account</th><th>Period</th><th>Status</th><th>Action</th></tr></thead><tbody>
@@ -106,10 +108,49 @@ export function trustView(s: any, me: { id: string; roles: string[] }, csrf: str
   const accounts = html`<section class="card">${head('Bank accounts', n(s.accounts))}<table class="tbl rt"><thead><tr><th>Account</th><th>Authority</th><th>Funds</th><th>Export</th></tr></thead><tbody>
     ${s.accounts.map((a: any) => html`<tr><td data-label="Account">${a.name}<small>${a.institution_ref} · ${a.currency}</small></td>
       <td data-label="Authority">${a.authority === 'native' ? tag('Fido native ledger', 'info') : tag('External (snapshots only)', 'mute')}</td><td data-label="Funds">${tag(a.funds_mode, a.funds_mode === 'synthetic' ? 'warn' : 'bad')}</td>
-      <td data-label="Export">${a.authority === 'native' ? html`<a href="/app/trust/export.csv?account=${a.id}" download>Export CSV</a>` : html`<span class="muted">—</span>`}</td></tr>`)}</tbody></table></section>`;
+      <td data-label="Export">${a.authority === 'native' ? html`<a href="/app/trust/export.csv?account=${a.id}" download>Export CSV</a>` : html`<span class="muted">—</span>`}</td></tr>`)}</tbody></table>${me.roles.includes('owner') ? html`<details class="tr-import"><summary>Deposit hold</summary>${f('/app/trust/hold', csrf, html`<label>Days before deposited funds can be paid out <input name="days" type="number" min="0" max="30" step="1" required value="${s.policy.deposit_hold_days ?? 0}"></label>
+      <p class="hint">Funds also clear when a reconciliation matches the deposit to the bank statement. A bounced deposit is undone with a reversal.</p>`, 'Save hold', 'stack')}</details>` : ''}</section>`;
+
+  const op = s.openings ?? { posted: [], pending: [], closedAccounts: [], projects: [] };
+  const openings = native.length ? html`<section class="card" id="openings">${head('Opening balances', html`<span class="hint">moving from another system</span>`)}
+    <table class="tbl rt"><thead><tr><th>Account</th><th class="num">Posted</th><th class="num">Awaiting approval</th><th>Cutover</th></tr></thead><tbody>
+      ${native.map((a: any) => { const po = op.posted.find((x: any) => x.account === a.id), pe = op.pending.find((x: any) => x.account === a.id);
+        return html`<tr><td data-label="Account">${a.name}</td><td data-label="Posted" class="num">${po ? html`${usd(po.totalCents)}<small>${po.count} client ledger${po.count === 1 ? '' : 's'}</small>` : '—'}</td>
+          <td data-label="Awaiting approval" class="num">${pe ? html`${usd(pe.totalCents)}<small>${pe.count}</small>` : '—'}</td>
+          <td data-label="Cutover">${po ? po.cutover : op.closedAccounts.includes(a.id) ? tag('Closed period: no openings', 'mute') : tag('Not set', 'mute')}</td></tr>`; })}
+    </tbody></table>
+    <details class="tr-import"><summary>Propose an opening balance</summary>${f('/app/trust/opening', csrf, html`
+      <label>Account <select name="account">${native.map((a: any) => html`<option value="${a.id}">${a.name}</option>`)}</select></label>
+      <label>Matter <select name="matter" required>${s.matters.map((m: any) => html`<option value="${m.id}">${m.number} · ${m.title}</option>`)}</select></label>
+      <label>Client balance at cutover (USD) <input name="amount" required inputmode="decimal" pattern="[0-9,]+(\\.[0-9]{2})?" placeholder="1,000.00"></label>
+      <label>Cutover date <input name="effective_on" type="date" required></label>
+      <label>Source <small>prior system and its client ledger report</small><input name="reference" required minlength="3" maxlength="200" placeholder="PriorSystem client ledger report, 2026-11-30"></label>`, 'Propose opening balance', 'stack')}</details>
+    ${op.projects.length ? html`<details class="tr-import"><summary>Prefill from a migration project</summary>${f('/app/trust/opening/migration', csrf, html`
+      <label>Project <select name="project">${op.projects.map((p: any) => html`<option value="${p.id}">${p.name} · ${p.rows} balance${p.rows === 1 ? '' : 's'} · ${usd(p.totalCents)}</option>`)}</select></label>
+      <label>Account <select name="account">${native.map((a: any) => html`<option value="${a.id}">${a.name}</option>`)}</select></label>
+      <p class="hint">One proposal per source balance, dated its as-of day and citing the source row. Rows whose matter was not imported, with a zero or negative balance, or dated after the account's first activity are listed and skipped.</p>`, 'Prefill proposals', 'stack')}</details>` : ''}
+    <p class="hint">An opening balance carries a client's trust balance over from the firm's previous system. It always needs an approver other than the proposer, agents cannot propose one, and each client ledger has one. It is dated on or before the account's first other activity and before any closed period. The money was already in the bank, so reconciliation never lists it as outstanding; the first reconciliation shows whether the openings add up to the bank's balance.</p></section>` : '';
+
+  const feeds: any[] = s.feeds ?? [];
+  const unfed = native.filter((a: any) => !feeds.some(x => x.bankAccountId === a.id));
+  const feedCard = native.length ? html`<section class="card" id="feeds">${head('Bank feed', tag('Mock mode: synthetic lines', 'warn'))}
+    <p class="hint">Recent bank activity between statements, so unrecorded items show early. Feed lines are evidence only: they post nothing, never clear held deposits, and never replace a statement. Only an imported statement reconciles and closes a period. No live bank-feed provider is selected; this feed's lines are synthetic, not bank data.</p>
+    ${feeds.map(fd => html`<div class="tr-feed">
+      <p class="pa-meta">${tag(fd.account, 'info')}${tag(fd.status === 'active' ? 'Active' : 'Paused', fd.status === 'active' ? 'ok' : 'mute')}${fd.lastStatus ? tag(fd.lastStatus === 'ok' ? 'Last sync ok' : 'Last sync failed', fd.lastStatus === 'ok' ? 'ok' : 'bad') : tag('Never synced', 'mute')}
+        <span>${fd.lastSyncedAt ? `Synced ${new Date(fd.lastSyncedAt).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}</span>${fd.unrecorded ? tag(`${fd.unrecorded} not in the ledger`, 'warn') : ''}</p>
+      ${fd.lastStatus === 'failed' ? html`<p class="err" role="alert">The last sync failed and applied nothing: ${fd.lastError}</p>` : ''}
+      ${fd.lines.length ? html`<table class="tbl rt"><thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th><th>Ledger</th></tr></thead><tbody>
+        ${fd.lines.map((l: any) => html`<tr><td data-label="Date">${l.postedOn}</td><td data-label="Description">${l.description}${l.mode === 'mock' ? html`<small>mock line</small>` : ''}</td><td data-label="Amount" class="num">${usd(l.amountCents)}</td>
+          <td data-label="Ledger">${l.pending ? tag('Pending at bank', 'mute') : l.recorded ? tag(l.matter ? `Likely recorded · ${l.matter}` : 'Likely recorded', 'ok') : tag('Not in the ledger', 'warn')}</td></tr>`)}</tbody></table>`
+        : html`<p class="empty">No lines yet. Sync to pull recent activity.</p>`}
+      <div class="tr-acts">${fd.status === 'active' ? f('/app/trust/feed/sync', csrf, html`<input type="hidden" name="feed" value="${fd.id}">`, 'Sync now') : ''}
+        ${me.roles.includes('owner') ? f('/app/trust/feed/pause', csrf, html`<input type="hidden" name="feed" value="${fd.id}"><input type="hidden" name="paused" value="${fd.status === 'active' ? '1' : '0'}">`, fd.status === 'active' ? 'Pause feed' : 'Resume feed') : ''}</div></div>`)}
+    ${unfed.length && me.roles.includes('owner') ? f('/app/trust/feed/connect', csrf, html`<label>Account <select name="account">${unfed.map((a: any) => html`<option value="${a.id}">${a.name}</option>`)}</select></label>`, 'Connect a mock feed', 'stack') : ''}
+    <p class="hint">"Likely recorded" means a ledger entry of the same amount, by reference or within five days; it is a hint for review, not a match. Matches that count are made by reconciliation against a statement.</p></section>` : '';
 
   return html`${header}${status(msg, err)}${kpis}
     ${proposals}<div class="pa-grid tr-grid"><div class="tr-col">${ledgers}${accounts}</div><div class="tr-col">${proposeForm}</div></div>
+    ${feedCard}${openings}
     ${statements}${periods}`;
 }
 
@@ -157,15 +198,16 @@ export function reconView(d: any, csrf: string, msg?: string | null, err?: strin
 }
 
 export function matterLedgerView(d: any, csrf: string, msg?: string | null, err?: string | null): Html {
-  const total = d.accounts.reduce((a: number, x: any) => a + x.balanceCents, 0);
+  const total = d.accounts.reduce((a: number, x: any) => a + x.balanceCents, 0), uncl = d.accounts.reduce((a: number, x: any) => a + x.unclearedCents, 0);
   return html`<header class="ph"><p class="crumb"><a href="/app/matters/${d.matter.id}">${d.matter.number}</a>${d.trustStaff ? html` · <a href="/app/trust">Trust accounting</a>` : ''}</p>
     <h1 class="pa-title">Client trust ledger</h1><p class="pa-meta"><span>${d.matter.number} · ${d.matter.title}</span>${tag('Synthetic funds only', 'warn')}</p>${SYNTH}</header>
     ${status(msg, err)}
     ${kpiRow([kpi('Trust balance', usd(total), d.accounts.length ? `${d.accounts.length} account${d.accounts.length === 1 ? '' : 's'}` : 'no trust activity', total ? 'info' : undefined),
+      kpi('Available to pay out', usd(d.accounts.reduce((a: number, x: any) => a + x.availableCents, 0)), uncl ? `${usd(uncl)} still clearing` : 'all funds cleared', uncl ? 'warn' : undefined),
       kpi('Pending', d.pending.length, d.pending.length ? 'awaiting approval or posting' : 'nothing pending', d.pending.length ? 'warn' : undefined)])}
     ${d.accounts.length ? d.accounts.map((a: any) => html`<section class="card">${head(a.name, tag(`Balance ${usd(a.balanceCents)}`, 'info'))}
       <table class="tbl rt"><thead><tr><th>Date</th><th>Kind</th><th>Memo</th><th class="num">Change</th><th class="num">Balance</th><th>Correction</th></tr></thead><tbody>
-      ${a.entries.map((e: any) => html`<tr><td data-label="Date">${e.effectiveOn}</td><td data-label="Kind">${KIND[e.kind] ?? e.kind}</td>
+      ${a.entries.map((e: any) => html`<tr><td data-label="Date">${e.effectiveOn}</td><td data-label="Kind">${KIND[e.kind] ?? e.kind}${e.held ? html` ${tag(`Clears ${e.clearsOn}`, 'warn')}` : ''}</td>
         <td data-label="Memo">${e.memo}${e.payee || e.reference ? html`<small>${[e.payee ? `to ${e.payee}` : '', e.reference ? `ref ${e.reference}` : ''].filter(Boolean).join(' · ')}</small>` : ''}</td>
         <td data-label="Change" class="num">${usd(e.changeCents)}</td><td data-label="Balance" class="num">${usd(e.balanceCents)}</td>
         <td data-label="Correction">${e.reversed ? tag('Reversed', 'mute') : e.reversalPending ? tag('Reversal pending', 'warn') : e.reversible

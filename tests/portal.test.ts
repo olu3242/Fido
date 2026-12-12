@@ -116,7 +116,7 @@ test('who may grant: matter team only; restricted wall holds for owners and fina
   await assert.rejects(invite('m1004', 'x@example.test', ALL, 'rosa'), status(403));   // finance
   await assert.rejects(invite('m1004', 'x@example.test', ALL, 'jordan'), status(403)); // intake
   await assert.rejects(invite('m1004', 'not-an-email', ALL), status(400));
-  await assert.rejects(invite('m1004', 'x@example.test', ['trust']), status(400));
+  await assert.rejects(invite('m1004', 'x@example.test', ['audit']), status(400));   // unknown scopes are refused ('trust' is granted explicitly: portal_trust)
   // Scope limits: messages only → no documents, no invoices.
   const i = await invite('m1004', 'scoped.client@example.test', ['messages']);
   const c = await accept(i.token);

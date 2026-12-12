@@ -24,7 +24,7 @@ Standing rules: imported content is untrusted data. Passwords, MFA secrets and s
 | MIG16 | Idempotency | `migration_links` keyed by source and ID; a re-import creates nothing new | M "… idempotent import …" | verified | — |
 | MIG17 | Incremental sync | Changed source fields update unchanged records; Fido-side edits become conflicts | MO "incremental sync …" | verified | — |
 | MIG18 | Financial reconciliation | `reconcile` reports trust balance totals | M | partial | No invoice/AR history import or ledger-level parity |
-| MIG19 | Trust reconciliation | Source trust balances are **reported only** | M, trust | partial (by design) | Posting opening trust balances needs a lawyer-approved ledger entry outside migration |
+| MIG19 | Trust reconciliation | Source trust balances are reported by the migration, which never posts. A firm owner or manager who is a trust approver prefills one `opening_balance` proposal per source balance (`proposeOpeningsFromMigration`, migration 025); a different trust approver approves each, then it posts | M, trust, trust_opening | verified (synthetic) | Negative or zero source balances and rows whose matter was not imported are listed and skipped; real source exports untested |
 | MIG20 | Rollback and recovery | `migration_rollback()` removes exactly what was created and reverts updates; refused after activity | M "rollback …", MO | verified | — |
 | MIG21 | Cutover | Owner-only; needs clean reconciliation and empty quarantine; trust authority unchanged | M, MO | verified | — |
 | MIG22 | Audit | `migration_runs` per stage, dry run, approve, import, reconcile, rollback, cutover | M | verified | — |
