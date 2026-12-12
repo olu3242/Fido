@@ -65,6 +65,7 @@ Role colours mark *where you are*; they never carry status meaning. Use status b
   - *KPI tiles* show a small-caps label, a tabular figure and a one-line note; a 3px top rule takes the tone.
   - *Meter lists* use one hue: an Indigo fill on an Indigo-soft track, with the figure in text ink beside every bar. There are no categorical palettes on these pages.
   - Grids reflow by width and nothing is absolutely positioned over content. On phones, tables become labelled cards. `tests/platform_ui.test.ts` checks for overlap and squeezed text.
+  - *Money* (trust pages, `src/http/views_trust.ts`): right-aligned tabular figures, a true minus sign (−) for outflows, and a Navy rule over a reconciliation's total row. Every trust page says *synthetic funds only*. A queue that needs someone to act (awaiting approval or posting) spans the full width above the two columns, so its actions are never squeezed. `tests/trust_e2e.test.ts` checks the trust pages at 1360 and 390 px.
 
 ## Iconography
 - **Style:** 24×24, 2px stroke, round caps and joins, `currentColor`.

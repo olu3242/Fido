@@ -176,6 +176,13 @@ function invoiceTable(inv: any[], withMatter = false) {
   ${inv.map(i => html`<tr>${withMatter ? html`<td data-label="Matter"><a href="/app/matters/${i.matter_id}#billing">${i.matter_number}</a></td>` : ''}<td data-label="Invoice">${i.number}<small>${i.description}</small></td><td data-label="Amount" class="num">${money(i.amount_cents, i.currency)}</td>
     <td data-label="Status">${tag(i.status.replace(/_/g, ' '), INV_TONE[i.status] ?? 'info')}</td><td data-label="Payment">${i.payment_status ? html`${i.payment_status}<small>${i.payment_mode} provider · ${i.payment_mode === 'mock' ? 'not confirmation' : i.external_ref}</small>` : '—'}</td></tr>`)}</tbody></table>`;
 }
+/** Native ledger balance (synthetic funds). Links to the per-matter ledger, never to the firm trust page. */
+function trustLedgerBlock(w: any) {
+  const rows: any[] = w.trustLedger ?? [];
+  if (!rows.length) return '';
+  return html`<h3>Trust ledger (Fido, synthetic funds)</h3><ul class="list">${rows.map(r => html`<li>${r.name}: <b>${money(r.balance_cents)}</b>
+    <small>${r.lines} line${r.lines === 1 ? '' : 's'} · <a href="/app/trust/matter/${w.summary.id}">Matter ledger</a></small></li>`)}</ul>`;
+}
 function trustTable(t: any[]) {
   if (!t.length) return html`<p class="empty">No trust snapshots.</p>`;
   return html`<table class="tbl rt"><thead><tr><th>Matter</th><th>Authority</th><th>Balance</th><th>As of</th></tr></thead><tbody>
@@ -197,7 +204,7 @@ export function matterView(w: any, panel?: Html) {
     <p>${s.client} · ${stageBadge(s.stage)} <span class="pill">${BILLING[s.billing_state]}</span>${s.restricted ? html` <span class="pill lock">Restricted</span>` : ''}${m ? html` <span class="pill">${m.template_name} · v${m.template_version}</span>` : ''}</p></div></header>`;
   if (s.access === 'billing') {
     return html`${head}<p class="note">Billing access only. Matter detail, documents and history need an assignment or grant.</p>
-      <section class="card" id="billing"><h2>Billing</h2>${invoiceTable(w.invoices)}</section>
+      <section class="card" id="billing"><h2>Billing</h2>${invoiceTable(w.invoices)}${trustLedgerBlock(w)}</section>
       ${w.trust.length ? html`<section class="card"><h2>Trust (external authority)</h2>${trustTable(w.trust)}</section>` : ''}`;
   }
   const blocks = s.blockers;
@@ -230,7 +237,7 @@ export function matterView(w: any, panel?: Html) {
     <p class="hint">Stored encrypted in private storage. Downloads are checked against your access and recorded in the audit history.</p></section>
   ${w.conflicts.length ? html`<section class="card"><h2>Conflict review</h2>${w.conflicts.map((c: any) => html`<p>Party list: ${c.party_list.join(', ')} · <span class="pill s-${c.status}">${c.status.replace('_', ' ')}</span></p>
     <ul class="list">${(c.hits as any[]).map(h => html`<li>${h.party} ↔ ${h.matched}<small>${h.role} · ${h.matter}</small></li>`)}</ul>`)}</section>` : ''}
-  <section class="card" id="billing"><h2>Billing</h2>${invoiceTable(w.invoices)}${w.trust.length ? html`<h3>Trust (external authority)</h3>${trustTable(w.trust)}` : ''}</section>
+  <section class="card" id="billing"><h2>Billing</h2>${invoiceTable(w.invoices)}${trustLedgerBlock(w)}${w.trust.length ? html`<h3>Trust (external authority)</h3>${trustTable(w.trust)}` : ''}</section>
   <section class="card"><h2>Timeline</h2><ol class="tl">${w.timeline.map((e: any) => html`<li><time>${when(e.at)}</time><b>${e.action}</b> <span class="muted">by ${e.actor ?? 'system'}</span>${e.detail ? html`<small>${e.detail}</small>` : ''}</li>`)}</ol></section>`;
 }
 

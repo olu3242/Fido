@@ -86,6 +86,8 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
   const deadlines = by(await q.query(`select matter_id, title, due_on::text from deadlines where matter_id = any($1::uuid[]) and status = 'candidate'`, [ids]));
   const payments = by(await q.query(`select i.matter_id, i.number, p.status, p.mode from payments p join invoices i on i.id = p.invoice_id where i.matter_id = any($1::uuid[])`, [ids]));
   const trust = by(await q.query(`select distinct on (matter_id) matter_id, balance_cents, authority from trust_snapshots where matter_id = any($1::uuid[]) order by matter_id, as_of desc`, [ids]));
+  const native = by(await q.query(`select a.matter_id, (-coalesce(sum(l.amount_cents), 0))::bigint balance_cents from trust_ledger_accounts a
+    join trust_journal_lines l on l.account_id = a.id where a.kind = 'client' and a.matter_id = any($1::uuid[]) group by a.matter_id`, [ids]));
   const docs = new Map((await q.query(`select d.id, d.title, d.current_revision from documents d where d.matter_id = any($1::uuid[])`, [ids])).map(d => [d.id, d]));
   const latestDocs = by(await q.query(`select distinct on (matter_id) matter_id, title, current_revision from documents where matter_id = any($1::uuid[]) order by matter_id, created_at desc`, [ids]));
 
@@ -137,6 +139,8 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
     if (r.stage === 'closing') {
       const t = trust.get(r.id)?.[0];
       if (t && Number(t.balance_cents) !== 0) b.push({ code: 'trust_balance', severity: 'block', text: `${t.authority} reports a trust balance of ${fmtMoney(t.balance_cents)}`, clearedBy: 'Finance' });
+      const nt = native.get(r.id)?.[0];
+      if (nt && Number(nt.balance_cents) !== 0) b.push({ code: 'trust_ledger_balance', severity: 'block', text: `Fido trust ledger holds ${fmtMoney(nt.balance_cents)} for this matter`, clearedBy: 'Trust approver' });
       const open = openTasks.get(r.id)?.[0]?.n ?? 0;
       if (open) b.push({ code: 'open_tasks', severity: 'block', text: `${open} open task${open == 1 ? '' : 's'} before closure`, clearedBy: respName });
     }
@@ -248,7 +252,11 @@ export async function matterWorkspace(q: Q, matterId: string) {
   if (summary.access === 'billing') {
     const invoices = await q.query(`select i.*, p.status payment_status, p.mode payment_mode, p.external_ref from invoices i left join payments p on p.invoice_id = i.id where i.matter_id = $1`, [matterId]);
     const trust = await q.query(`select * from trust_snapshots where matter_id = $1 order by as_of desc`, [matterId]);
-    return { summary, matter: null, team: [], tasks: [], documents: [], deadlines: [], actions: [], conflicts: [], invoices, trust, timeline: [] };
+    const trustLedger = await q.query(`select b.id, b.name, (-coalesce(sum(l.amount_cents), 0))::bigint balance_cents, count(l.id)::int lines
+      from trust_ledger_accounts a join trust_bank_accounts b on b.id = a.bank_account_id
+      left join trust_journal_lines l on l.account_id = a.id
+     where a.kind = 'client' and a.matter_id = $1 group by b.id, b.name order by b.name`, [matterId]);
+    return { summary, matter: null, team: [], tasks: [], documents: [], deadlines: [], actions: [], conflicts: [], invoices, trust, trustLedger, timeline: [] };
   }
   const [m] = await q.query(`select m.*, t.name template_name, c.email client_email from matters m
       join practice_templates t on t.firm_id = m.firm_id and t.key = m.template_key and t.version = m.template_version
@@ -274,9 +282,13 @@ export async function matterWorkspace(q: Q, matterId: string) {
   const conflicts = await q.query(`select * from conflict_checks where matter_id = $1 order by created_at`, [matterId]);
   const invoices = await q.query(`select i.*, p.status payment_status, p.mode payment_mode, p.external_ref from invoices i left join payments p on p.invoice_id = i.id where i.matter_id = $1`, [matterId]);
   const trust = await q.query(`select * from trust_snapshots where matter_id = $1 order by as_of desc`, [matterId]);
+  const trustLedger = await q.query(`select b.id, b.name, (-coalesce(sum(l.amount_cents), 0))::bigint balance_cents, count(l.id)::int lines
+      from trust_ledger_accounts a join trust_bank_accounts b on b.id = a.bank_account_id
+      left join trust_journal_lines l on l.account_id = a.id
+     where a.kind = 'client' and a.matter_id = $1 group by b.id, b.name order by b.name`, [matterId]);
   const timeline = (await q.query(`select action, subject_type, actor_person, actor_agent, data, at from audit_events where matter_id = $1 order by at desc, id desc`, [matterId]))
     .map(e => ({ ...e, actor: e.actor_person ? nm.get(e.actor_person) ?? 'Former member' : e.actor_agent, detail: describe(e.data, docTitles) }) as Row);
-  return { summary, matter: m, team, tasks, documents, deadlines, actions, conflicts, invoices, trust, timeline };
+  return { summary, matter: m, team, tasks, documents, deadlines, actions, conflicts, invoices, trust, trustLedger, timeline };
 }
 
 /** Human-readable audit detail: document IDs become titles + revisions; no raw identifiers. */
