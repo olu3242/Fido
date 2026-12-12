@@ -113,7 +113,7 @@ export const verifyDocusignWebhook = (raw: string, headers: Record<string, any>,
 export const LAWPAY_STATUS = 'contract_unverified' as const;
 
 // ---------- health probes ----------
-export type Probe = { provider: string; mode: 'mock' | 'live' | 'unverified'; ok: boolean | null; ms?: number; detail: string };
+export type Probe = { provider: string; mode: 'mock' | 'live' | 'unverified' | 'off'; ok: boolean | null; ms?: number; detail: string };
 export async function probeProviders(env: Env = process.env, fetchImpl?: typeof fetch, ai?: () => Promise<string>): Promise<Probe[]> {
   const live = (k: string) => env[k] === 'live';
   const timed = async (provider: string, fn: () => Promise<string>): Promise<Probe> => {
@@ -128,7 +128,8 @@ export async function probeProviders(env: Env = process.env, fetchImpl?: typeof 
     : { provider: 'stripe', mode: 'mock', ok: null, detail: 'SaaS billing in mock mode; not probed' });
   out.push(live('FIDO_SIGNING_MODE') ? await timed('docusign', async () => { requireLive('docusign', ['DOCUSIGN_BASE_URI', 'DOCUSIGN_ACCOUNT_ID', 'DOCUSIGN_ACCESS_TOKEN'], env); await request(`${env.DOCUSIGN_BASE_URI}/restapi/v2.1/accounts/${env.DOCUSIGN_ACCOUNT_ID}`, { fetchImpl, retries: 0, headers: { authorization: `Bearer ${env.DOCUSIGN_ACCESS_TOKEN}` } }); return 'authenticated'; })
     : { provider: 'docusign', mode: 'mock', ok: null, detail: 'mock envelopes; not probed' });
-  out.push(live('FIDO_AI_MODE') && ai ? await timed('anthropic', ai) : { provider: 'anthropic', mode: 'mock', ok: null, detail: 'mock model; not probed' });
+  if (env.FIDO_AI_MODE === 'off') out.push({ provider: 'anthropic', mode: 'off', ok: null, detail: 'AI disabled; not probed' });
+  else out.push(live('FIDO_AI_MODE') && ai ? await timed('anthropic', ai) : { provider: 'anthropic', mode: 'mock', ok: null, detail: 'mock model; not probed' });
   out.push({ provider: 'lawpay', mode: 'unverified', ok: null, detail: 'contract unverified; client payments stay mock' });
   return out;
 }

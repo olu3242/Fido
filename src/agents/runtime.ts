@@ -19,6 +19,8 @@ import { AGENTS, EXECUTABLE, agentByKey, evalEvent, type AgentDef, type AgentEve
 import { costOf, model as defaultModel, type Model } from './model.ts';
 import type { Message } from '../platform/email.ts';
 
+const automationEnabled = () => process.env.FIDO_AI_MODE !== 'off';
+
 export class ToolDenied extends Error { status = 403; }
 const has = (a: Actor, ...r: string[]) => r.some(x => a.roles.includes(x as any));
 export const proposalHash = (agent: string, version: string, p: Pick<Proposal, 'kind' | 'matterId' | 'payload' | 'evidence'>) =>
@@ -33,6 +35,7 @@ export async function syncAgents(db: Db) {
 /** Runs every agent's evaluation cases against stub tools and records the results for the release gate. */
 export async function evaluateAll(db: Db, defs: AgentDef[] = AGENTS) {
   await syncAgents(db);
+  if (!automationEnabled()) return [];
   const out: { agent: string; case: string; passed: boolean }[] = [];
   for (const a of defs) for (const c of a.evals) {
     const calls: string[] = [];
@@ -62,6 +65,7 @@ export async function emitDaily(db: Db, date: string) {
     where f.status = 'active' and not exists (select 1 from outbox o where o.firm_id = f.id and o.topic = 'schedule.daily' and o.subject_id = $1)`, [date]);
 }
 export async function dispatch(db: Db, limit = 500) {
+  if (!automationEnabled()) return { events: 0, jobs: 0 };
   const gate = await releaseGate(db);
   // Firms whose plan does not include agents (or that are suspended) get no agent work.
   const events = await db.admin.query(`select o.*, m.restricted, exists (select 1 from firm_plan(o.firm_id) fp join firms f on f.id = o.firm_id where 'agents' = any(fp.entitlements)
@@ -201,7 +205,7 @@ export async function runOnce(db: Db, blobs: BlobStore, o: RunOpts & { batch?: n
   const d = await dispatch(db);
   let ran = 0;
   const seen: string[] = [];  // one attempt per job per tick: retries wait for the next tick
-  for (let i = 0; i < (o.batch ?? 20); i++) {
+  for (let i = 0; automationEnabled() && i < (o.batch ?? 20); i++) {
     const j = await lease(db, worker, o.leaseMs ?? 30_000, seen);
     if (!j) break;
     seen.push(j.id);
@@ -266,6 +270,7 @@ export async function decide(q: Q, a: Actor, blobs: BlobStore, proposalId: strin
     await audit(q, a, 'agent.proposal_rejected', 'agent_proposal', proposalId, p.matter_id, { agent: p.agent_key, kind: p.kind });
     return { receipt: { rejected: true } };
   }
+  if (!automationEnabled()) throw new Conflict('Agent execution is disabled. Continue the workflow manually.');
   const [f] = await q.query(`select agents_paused_at from firms where id = app_firm()`);
   if (f.agents_paused_at) throw new Conflict('Agents are paused for this firm. Resume them, or do the work manually.');
   const invalidate = async (why: string) => {

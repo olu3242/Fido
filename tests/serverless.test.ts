@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { openPg, migrate } from '../src/db/client.ts';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { dispatch, emitDaily, evaluateAll } from '../src/agents/runtime.ts';
+import { openPg, openPglite, migrate } from '../src/db/client.ts';
 import { pgEncryptedStore, openBlobStore, storageKind } from '../src/storage/blob.ts';
 import { seed } from '../src/seed/seed.ts';
 import { handler } from '../src/http/server.ts';
@@ -182,4 +186,61 @@ test('backup → restore → verify with documents in the database (Vercel stora
   const wrong = spawnSync('node', ['scripts/verify.ts'], { env: { ...env, DATABASE_URL: target, FIDO_STORAGE_KEY: Buffer.alloc(32, 7).toString('base64') }, encoding: 'utf8' });
   assert.notEqual(wrong.status, 0);
   await db.close();
+});
+
+test('persistent scheduler recovers an expired lease across restart and honors AI off', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'fido-restart-'));
+  const pgUrl = await freshUrl();
+  const connect = () => pgUrl ? openPg(pgUrl) : openPglite(dir);
+  const previous = { CRON_SECRET: process.env.CRON_SECRET, FIDO_AI_MODE: process.env.FIDO_AI_MODE };
+  const tick = (url: string) => fetch(url + '/cron/tick', {
+    headers: { authorization: 'Bearer ' + SECRET },
+  });
+  let db = await connect();
+  let server: Awaited<ReturnType<typeof serve>> | undefined;
+  try {
+    process.env.CRON_SECRET = SECRET;
+    process.env.FIDO_AI_MODE = 'mock';
+    await migrate(db);
+    await seed(db, pgEncryptedStore(db));
+    assert.ok((await evaluateAll(db)).every(result => result.passed));
+    await emitDaily(db, '2026-01-01');
+    assert.ok((await dispatch(db)).jobs > 0);
+    const [job] = await db.admin.query(
+      `update jobs set status = 'running', attempts = 1, lease_owner = 'stopped-worker',
+          locked_until = now() - interval '1 second'
+        where id = (select id from jobs where status = 'queued' order by created_at, id limit 1)
+        returning id`,
+    );
+    assert.ok(job?.id);
+    await db.close();
+
+    db = await connect();
+    assert.deepEqual(await migrate(db), [], 'the replacement instance sees the applied migrations');
+    server = await serve(db, pgEncryptedStore(db));
+    process.env.FIDO_AI_MODE = 'off';
+    assert.equal((await tick(server.base)).status, 200);
+    assert.deepEqual((await db.admin.query('select status, attempts from jobs where id = $1', [job.id]))[0], { status: 'running', attempts: 1 });
+    assert.equal((await db.admin.query('select count(*)::int n from agent_runs'))[0].n, 0);
+
+    // Exercise recovery with deterministic fixtures on the isolated database only.
+    process.env.FIDO_AI_MODE = 'mock';
+    const responses = await Promise.all([tick(server.base), tick(server.base)]);
+    assert.ok(responses.every(response => response.status === 200));
+    const [recovered] = await db.admin.query('select status, attempts from jobs where id = $1', [job.id]);
+    assert.equal(recovered.status, 'succeeded');
+    assert.equal(recovered.attempts, 2);
+    const [runs] = await db.admin.query(`select count(*)::int n from agent_runs where job_id = $1 and outcome = 'ok'`, [job.id]);
+    assert.equal(runs.n, 1);
+    const [history] = await db.admin.query(`select count(*)::int n from worker_runs where trigger = 'cron' and ok`);
+    assert.equal(history.n, 3);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await server?.close();
+    await db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
