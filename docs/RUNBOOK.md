@@ -98,3 +98,15 @@ Documents carry retention dates and legal holds (B04): purge is refused under ho
 
 ## Landing release
 `npm run build:landing` copies `landing/` to `dist/landing` with `SHA256SUMS` and refuses archives or master images. The visual archive (`var/`) and masters (`assets/fido/masters/`) are never served (tested).
+
+### Protected staging automation certification
+
+Use persistent PostgreSQL with a separate request login, encrypted database document storage, and synthetic data. Keep `FIDO_AI_MODE=off` so the scheduler runs its operational checks and records heartbeats without dispatching agent proposals or executing existing agent approvals. Pending events and jobs are preserved for review before any later activation. Keep all live provider modes disabled.
+
+Vercel Cron runs against production deployments. For a protected Preview, use an approved scheduler that can authenticate to both Vercel Deployment Protection and `/cron/tick`. Use a cadence comfortably inside the 120-second heartbeat threshold when `FIDO_WORKER_EXPECTED=1`. A manual authenticated tick proves the endpoint, not recurring delivery. Set `FIDO_KICK=off` during the scheduler test so a write-triggered worker cannot satisfy the check.
+
+1. Verify the deployment SHA, Preview protection, `/healthz`, and the readiness checks for PostgreSQL, migrations, and the separate app role.
+2. Observe at least two distinct scheduled, successful `worker_runs` rows and a fresh heartbeat without application traffic. Check an incorrect scheduler token is refused.
+3. Exercise expired-lease recovery in an isolated synthetic database, with mock fixtures only. Across a database restart and overlapping scheduler requests, confirm one recovered success and one effect per idempotency key. Run the focused restart regression in `tests/serverless.test.ts`.
+4. Run the synthetic intake → routing → conflict clearance → current signing evidence → independent approval → opening workflow in the hosted UI with agents off. Verify stale evidence, unauthorized review, duplicate submissions and execution, and the resulting audit trail.
+5. Record verified internal opening separately from an official external matter reference. This release does not include a staff-verified external reference handoff. Preserve signing evidence as simulated during this rehearsal.
