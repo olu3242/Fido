@@ -261,3 +261,12 @@ fieldset{min-width:0;display:grid;gap:6px}
 .cl-chat b{font-size:12px;color:var(--muted);font-weight:600}.cl-chat p{margin:2px 0;overflow-wrap:anywhere}.cl-chat time{font-size:11px;color:var(--muted)}
 @media (max-width:720px){.cl-m{grid-template-columns:1fr}.cl-s{justify-content:flex-start}.cl-chat li{max-width:100%}}
 .cl-grid td[data-label=Invoice]{white-space:nowrap}
+/* trust accounting */
+.tr-col{display:grid;gap:16px;align-content:start;min-width:0}.tr-col>.card{margin:0}
+.tr-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.tr-acts form{margin:0}
+.tr-import,.tr-rev{margin-top:12px}.tr-import>summary,.tr-rev>summary{cursor:pointer;color:var(--indigo);font-weight:600;min-height:44px;display:flex;align-items:center}
+.tr-import textarea{width:100%;min-height:120px;font:13px/1.4 ui-monospace,Menlo,monospace}
+.tr-three td.num,.tr-three th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tr-three .tr-total td{font-weight:700;border-top:2px solid var(--navy)}
+.tr-ex li{display:grid;gap:6px}.tr-ex-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.tr-ex form{display:flex;flex-wrap:wrap;gap:8px}.tr-ex input[name=note]{flex:1 1 200px;min-width:0}

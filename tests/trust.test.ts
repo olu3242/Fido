@@ -156,8 +156,17 @@ test('posted entries, lines and proposals are immutable; corrections are reversa
   const rev = await approvedOutflow(w, 'm1004', 400_00, 'reversal', { reversesEntryId: outEntry, memo: 'Reverse mistaken fee (sample)' });
   const { entryId: revEntry } = await as(w, 'rosa', (q, a) => T.post(q, a, rev));
   assert.equal(await balanceOf(w, 'M-1004'), 1000_00, 'reversal restores the balance');
-  const again = await approvedOutflow(w, 'm1004', 400_00, 'reversal', { reversesEntryId: outEntry, memo: 'Second reversal (sample)' });
-  await assert.rejects(as(w, 'rosa', (q, a) => T.post(q, a, again)), /reverses_entry_id|duplicate key|unique/i, 'an entry is reversed at most once');
+  await assert.rejects(approvedOutflow(w, 'm1004', 400_00, 'reversal', { reversesEntryId: outEntry, memo: 'Second reversal (sample)' }), code('already_reversed'), 'an entry is reversed at most once');
+  const [uq] = await w.db.admin.query(`select count(*)::int n from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+                                         where c.conrelid = 'trust_journal_entries'::regclass and c.contype = 'u' and a.attname = 'reverses_entry_id'`);
+  assert.equal(uq.n, 1, 'and the database refuses a second reversing entry regardless of the app');
+  // A pending reversal blocks a second proposal; replaying the same request returns the first one.
+  const { entryId: dep2 } = await deposit(w, 'm1004', 50_00);
+  const k = key();
+  const r1 = await as(w, 'dana', (q, a) => T.proposeReversal(q, { person: a }, dep2, 'Wrong matter (sample)', k));
+  const r2 = await as(w, 'dana', (q, a) => T.proposeReversal(q, { person: a }, dep2, 'Wrong matter (sample)', k));
+  assert.equal(r2.id, r1.id); assert.equal(r2.duplicate, true);
+  await assert.rejects(as(w, 'dana', (q, a) => T.proposeReversal(q, { person: a }, dep2, 'Again (sample)', key())), code('already_reversed'));
   await assert.rejects(as(w, 'dana', (q, a) => T.propose(q, { person: a }, { bankAccountId: w.bank, kind: 'reversal', matterId: matter('m1004'), amountCents: 400_00, effectiveOn: '2026-11-21', memo: 'x', idempotencyKey: key(), reversesEntryId: revEntry })), code('bad_reversal'));
   await assert.rejects(as(w, 'dana', (q, a) => T.propose(q, { person: a }, { bankAccountId: w.bank, kind: 'reversal', matterId: matter('m1004'), amountCents: 1_00, effectiveOn: '2026-11-21', memo: 'x', idempotencyKey: key(), reversesEntryId: entryId })), code('bad_reversal'));
 });

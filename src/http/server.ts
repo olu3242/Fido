@@ -515,7 +515,7 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
     if (err && !err.status) throw err;
     const u = new URL(to, 'http://x');
     if (err) u.searchParams.set('err', err.message); else if (ok) u.searchParams.set('ok', ok);
-    return redirect(res, u.pathname + u.search);
+    return redirect(res, u.pathname + u.search + u.hash);
   };
   const run = async (to: string, ok: string, fn: (q: any) => Promise<unknown>) => {
     try { await R.inSession(c.db, session, fn); return back(to, undefined, ok); } catch (e) { return back(to, e); }

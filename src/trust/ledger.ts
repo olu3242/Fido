@@ -6,6 +6,7 @@
 import type { Q } from '../db/client.ts';
 import { actionHash, canonical, newId, sha256 } from '../core/ids.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
+import { parseStatementCsv, StatementError, type StatementLine } from './statements.ts';
 
 export class TrustError extends Error {
   status = 409;
@@ -127,6 +128,13 @@ export async function propose(q: Q, by: By, i: ProposeInput) {
     if (prior.tx_hash !== txHash) throw new TrustError('idempotency_conflict', 'This idempotency key was already used for a different transaction');
     return { id: prior.id as string, txHash, duplicate: true };
   }
+  if (i.kind === 'reversal') {
+    // The unique reverses_entry_id on journal entries stops a second posting; this stops a second live proposal
+    // (checked after the idempotency lookup, so a replay of the same request still returns the first proposal).
+    const [dup] = await q.query(`select 1 from trust_journal_entries where reverses_entry_id = $1
+                                 union all select 1 from trust_transactions where reverses_entry_id = $1 and status in ('proposed','approved') limit 1`, [i.reversesEntryId]);
+    if (dup) throw new TrustError('already_reversed', 'This entry is already reversed or has a reversal awaiting approval');
+  }
   const id = newId();
   const person = 'person' in by ? by.person.id : null, agent = 'agent' in by ? by.agent : null;
   const acceptedBy = 'agent' in by ? by.acceptedBy?.id ?? null : null;
@@ -230,22 +238,48 @@ export async function ledgerReport(q: Q, actor: Actor, bankAccountId: string) {
 
 // ---------- statements, reconciliation, periods ----------
 export async function importStatement(q: Q, actor: Actor, s: { bankAccountId: string; periodEnd: string; closingBalanceCents: number;
-  lines: { postedOn: string; amountCents: number; description: string; externalRef?: string }[] }) {
+  lines: StatementLine[] }) {
   await requireStaff(q, actor);
   if (!DATE.test(s.periodEnd) || s.lines.some(l => !DATE.test(l.postedOn) || l.postedOn > s.periodEnd)) throw new TrustError('bad_date', 'Statement dates are invalid');
+  const [b] = await q.query(`select authority from trust_bank_accounts where id = $1`, [s.bankAccountId]);
+  if (!b) throw new TrustError('no_account', 'Trust bank account not found');
+  if (b.authority !== 'native') throw new TrustError('authority', 'This account is held by an external authority; it is reconciled there, not in Fido');
+  const source = sha256(canonical(s));
+  // One statement per account and period end. Re-sending the same statement is a no-op; a different one is refused.
+  const [prior] = await q.query(`select id, source_sha256 from trust_bank_statements where bank_account_id = $1 and period_end = $2`, [s.bankAccountId, s.periodEnd]);
+  if (prior) {
+    if (prior.source_sha256 !== source) throw new TrustError('statement_exists', `A different statement for the period ending ${s.periodEnd} is already imported`);
+    return prior.id as string;
+  }
   const id = newId();
   await q.query(`insert into trust_bank_statements(id, firm_id, bank_account_id, period_end, closing_balance_cents, source_sha256, imported_by)
-                 values ($1, app_firm(), $2, $3, $4, $5, $6)`, [id, s.bankAccountId, s.periodEnd, cents(s.closingBalanceCents), sha256(canonical(s)), actor.id]);
+                 values ($1, app_firm(), $2, $3, $4, $5, $6)`, [id, s.bankAccountId, s.periodEnd, cents(s.closingBalanceCents), source, actor.id]);
   for (const l of s.lines) {
     await q.query(`insert into trust_statement_lines(id, firm_id, statement_id, posted_on, amount_cents, description, external_ref) values ($1, app_firm(), $2, $3, $4, $5, $6)`,
       [newId(), id, l.postedOn, cents(l.amountCents), l.description, l.externalRef ?? null]);
   }
-  await audit(q, { person: actor.id }, 'trust.statement_imported', id, null, { period_end: s.periodEnd, lines: s.lines.length });
+  await audit(q, { person: actor.id }, 'trust.statement_imported', id, null, { period_end: s.periodEnd, lines: s.lines.length, source_sha256: source });
   return id;
+}
+
+/** A bank statement file (CSV). The closing balance is entered by the person and, where the file carries a
+ *  running balance, must agree with it: a typed figure never silently overrides the bank's own. */
+export async function importStatementCsv(q: Q, actor: Actor, s: { bankAccountId: string; periodEnd: string; closingBalanceCents: number; csv: string }) {
+  await requireStaff(q, actor);
+  let parsed;
+  try { parsed = parseStatementCsv(s.csv); } catch (e) { if (e instanceof StatementError) throw new TrustError('bad_statement', e.message); throw e; }
+  const closing = cents(s.closingBalanceCents);
+  if (parsed.fileClosingCents !== null && parsed.fileClosingCents !== closing)
+    throw new TrustError('closing_mismatch', `The file's ending balance (${(parsed.fileClosingCents / 100).toFixed(2)}) differs from the closing balance entered (${(closing / 100).toFixed(2)})`);
+  const late = parsed.lines.find(l => l.postedOn > s.periodEnd);
+  if (late) throw new TrustError('bad_date', `A line dated ${late.postedOn} falls after the period end ${s.periodEnd}`);
+  const id = await importStatement(q, actor, { bankAccountId: s.bankAccountId, periodEnd: s.periodEnd, closingBalanceCents: closing, lines: parsed.lines });
+  return { id, lines: parsed.lines.length, columns: parsed.columns };
 }
 
 export async function reconciliation(q: Q, id: string) {
   const [r] = await q.query(`select * from trust_reconciliations where id = $1`, [id]);
+  if (!r) throw new Forbidden('Reconciliation not found or not accessible.');
   const exceptions = await q.query(`select id, kind, amount_cents, detail, resolution from trust_recon_exceptions where reconciliation_id = $1 order by kind, detail`, [id]);
   return {
     id, status: r.status as 'balanced' | 'exceptions', statementCents: cents(r.statement_balance_cents), outstandingNetCents: cents(r.outstanding_net_cents),
@@ -276,8 +310,14 @@ export async function resolveException(q: Q, actor: Actor, exceptionId: string, 
 
 export async function openPeriod(q: Q, actor: Actor, p: { bankAccountId: string; startsOn: string; endsOn: string }) {
   await requireStaff(q, actor);
+  if (!DATE.test(p.startsOn) || !DATE.test(p.endsOn) || p.endsOn < p.startsOn) throw new TrustError('bad_date', 'A period needs a start and an end on or after it');
+  const [b] = await q.query(`select authority from trust_bank_accounts where id = $1`, [p.bankAccountId]);
+  if (!b || b.authority !== 'native') throw new TrustError('no_account', 'Periods are kept for native trust accounts only');
+  const [overlap] = await q.query(`select starts_on::text s, ends_on::text e from trust_periods where bank_account_id = $1 and starts_on <= $3 and ends_on >= $2`, [p.bankAccountId, p.startsOn, p.endsOn]);
+  if (overlap) throw new TrustError('period_overlap', `Overlaps the period ${overlap.s} – ${overlap.e}`);
   const id = newId();
   await q.query(`insert into trust_periods(id, firm_id, bank_account_id, starts_on, ends_on) values ($1, app_firm(), $2, $3, $4)`, [id, p.bankAccountId, p.startsOn, p.endsOn]);
+  await audit(q, { person: actor.id }, 'trust.period_opened', id, null, { starts_on: p.startsOn, ends_on: p.endsOn });
   return id;
 }
 
@@ -314,23 +354,96 @@ export async function applyReopen(q: Q, actor: Actor, reopeningId: string) {
   await audit(q, { person: actor.id }, 'trust.period_reopened', reopeningId, null, {});
 }
 
+// ---------- end-to-end views: reconciliation detail, matter journal, reversal ----------
+/** The three-way picture behind one reconciliation. Outstanding book items are listed only for matters the caller
+ *  can open; the reconciliation's own totals already include the rest, so any remainder is shown as a sum, not rows. */
+export async function reconciliationDetail(q: Q, actor: Actor, id: string) {
+  await requireStaff(q, actor);
+  const base = await reconciliation(q, id);
+  const [r] = await q.query(`select r.bank_account_id, r.as_of::text as_of, r.performed_at, p.display_name performed_by, b.name account,
+      s.id statement_id, s.period_end::text period_end, s.closing_balance_cents, s.source_sha256, (select count(*) from trust_statement_lines where statement_id = s.id)::int lines,
+      (select count(*) from trust_recon_matches where reconciliation_id = r.id)::int matched
+      from trust_reconciliations r join trust_bank_statements s on s.id = r.statement_id join trust_bank_accounts b on b.id = r.bank_account_id
+      join persons p on p.id = r.performed_by where r.id = $1`, [id]);
+  const outstanding = await q.query(`select e.id, e.effective_on::text effective_on, e.kind, e.memo, m.number, l.amount_cents::bigint amount_cents
+      from trust_journal_entries e join trust_journal_lines l on l.entry_id = e.id join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'bank'
+      join matters m on m.id = e.matter_id
+     where e.bank_account_id = $1 and e.effective_on <= $2 and e.id not in (
+       select mm.entry_id from trust_recon_matches mm join trust_reconciliations r2 on r2.id = mm.reconciliation_id
+        where r2.bank_account_id = $1 and r2.performed_at <= $3)
+     order by e.effective_on, e.id`, [r.bank_account_id, r.as_of, r.performed_at]);
+  const items = outstanding.map(o => ({ id: o.id as string, effectiveOn: o.effective_on as string, kind: o.kind as string, memo: o.memo as string, matter: o.number as string, amountCents: cents(o.amount_cents) }));
+  const visibleNet = items.reduce((a, o) => a + o.amountCents, 0);
+  const bankErrorCents = base.exceptions.filter(e => e.resolution === 'bank_error').reduce((a, e) => a + e.amountCents, 0);
+  const [latest] = await q.query(`select id from trust_reconciliations where statement_id = $1 order by performed_at desc, id desc limit 1`, [r.statement_id]);
+  return {
+    ...base, account: r.account as string, bankAccountId: r.bank_account_id as string, asOf: r.as_of as string, performedBy: r.performed_by as string, performedAt: r.performed_at,
+    statement: { id: r.statement_id as string, periodEnd: r.period_end as string, closingCents: cents(r.closing_balance_cents), lines: r.lines as number, matched: r.matched as number, sha256: r.source_sha256 as string },
+    bankErrorCents, adjustedBankCents: base.statementCents - bankErrorCents + base.outstandingNetCents,
+    outstanding: items, hiddenOutstandingCents: base.outstandingNetCents - visibleNet, superseded: latest?.id !== id,
+  };
+}
+
+/** One matter's client trust ledger, per bank account, with running balances. Visible to whoever may bill the
+ *  matter (the database enforces it); pending proposals are listed so nobody double-proposes. */
+export async function matterLedger(q: Q, actor: Actor, matterId: string) {
+  const [m] = await q.query(`select id, number, title, stage from matters where id = $1`, [matterId]);
+  if (!m) throw new Forbidden('Matter not found or not accessible.');
+  const rows = await q.query(`select e.id, e.bank_account_id, b.name account, e.kind, e.effective_on::text effective_on, e.memo, e.posted_at, e.reverses_entry_id,
+      (-l.amount_cents)::bigint change_cents, e.provenance->>'payee' payee, e.provenance->>'reference' reference,
+      exists (select 1 from trust_journal_entries r where r.reverses_entry_id = e.id) reversed,
+      exists (select 1 from trust_transactions t where t.reverses_entry_id = e.id and t.status in ('proposed','approved')) reversal_pending
+      from trust_journal_entries e join trust_journal_lines l on l.entry_id = e.id
+      join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'client' join trust_bank_accounts b on b.id = e.bank_account_id
+     where e.matter_id = $1 order by b.name, e.effective_on, e.posted_at, e.id`, [matterId]);
+  const pending = await q.query(`select t.id, t.kind, t.amount_cents::bigint amount_cents, t.effective_on::text effective_on, t.memo, t.status, b.name account
+      from trust_transactions t join trust_bank_accounts b on b.id = t.bank_account_id where t.matter_id = $1 and t.status in ('proposed','approved') order by t.created_at`, [matterId]);
+  const accounts = new Map<string, { id: string; name: string; balanceCents: number; entries: Record<string, unknown>[] }>();
+  for (const r of rows) {
+    const acc = accounts.get(r.bank_account_id) ?? { id: r.bank_account_id as string, name: r.account as string, balanceCents: 0, entries: [] as Record<string, unknown>[] };
+    acc.balanceCents += cents(r.change_cents);
+    acc.entries.push({ id: r.id as string, kind: r.kind as string, effectiveOn: r.effective_on as string, memo: r.memo as string, payee: r.payee as string | null,
+      reference: r.reference as string | null, changeCents: cents(r.change_cents), balanceCents: acc.balanceCents, reversesEntryId: r.reverses_entry_id as string | null,
+      reversible: r.kind !== 'reversal' && !r.reversed && !r.reversal_pending, reversed: !!r.reversed, reversalPending: !!r.reversal_pending });
+    accounts.set(r.bank_account_id, acc);
+  }
+  return { matter: { id: m.id as string, number: m.number as string, title: m.title as string, stage: m.stage as string }, accounts: [...accounts.values()],
+    pending: pending.map(p => ({ ...p, amount_cents: cents(p.amount_cents) })), trustStaff: await isStaff(q, actor.id) };
+}
+
+/** Proposes the reversal of a posted entry. Amount, matter and account come from the entry itself, never the form. */
+export async function proposeReversal(q: Q, by: By, entryId: string, memo: string, idempotencyKey: string) {
+  const [e] = await q.query(`select e.id, e.matter_id, e.bank_account_id, e.kind, e.effective_on::text effective_on, (select abs(l.amount_cents) from trust_journal_lines l
+      join trust_ledger_accounts a on a.id = l.account_id and a.kind = 'bank' where l.entry_id = e.id)::bigint amount from trust_journal_entries e where e.id = $1`, [entryId]);
+  if (!e) throw new Forbidden('Entry not found or not accessible.');
+  if (!memo.trim()) throw new TrustError('memo_required', 'Say why the entry is reversed');
+  const today = new Date().toISOString().slice(0, 10);
+  return propose(q, by, { bankAccountId: e.bank_account_id, kind: 'reversal', matterId: e.matter_id, amountCents: cents(e.amount),
+    effectiveOn: today, memo: memo.trim().slice(0, 200), reversesEntryId: e.id, idempotencyKey });
+}
+
 // ---------- workspace reads ----------
 export async function trustState(q: Q, actor: Actor) {
   await requireStaff(q, actor);
   const [pol] = await q.query(`select jurisdiction, approver_roles, independent_approval_kinds, policy_version from trust_policies where firm_id = app_firm()`);
   const accounts = await q.query(`select id, name, institution_ref, currency, authority, funds_mode from trust_bank_accounts order by created_at`);
-  const proposals = await q.query(`select t.id, t.kind, t.amount_cents::bigint amount_cents, t.effective_on::text effective_on, t.memo, t.payee, t.status, t.tx_hash, t.bank_account_id,
+  const proposals = await q.query(`select t.id, t.matter_id, t.kind, t.amount_cents::bigint amount_cents, t.effective_on::text effective_on, t.memo, t.payee, t.status, t.tx_hash, t.bank_account_id,
       t.proposed_by, t.proposed_by_agent, m.number, p.display_name proposer from trust_transactions t join matters m on m.id = t.matter_id
       left join persons p on p.id = t.proposed_by where t.status in ('proposed','approved') order by t.created_at`);
   const periods = await q.query(`select id, bank_account_id, starts_on::text starts_on, ends_on::text ends_on, closed_at, reconciliation_id from trust_periods order by starts_on`);
   const reopenings = await q.query(`select r.id, r.period_id, r.reason, r.status, r.requested_by, rp.display_name requester, dp.display_name decider, r.requested_at
       from trust_period_reopenings r join persons rp on rp.id = r.requested_by left join persons dp on dp.id = r.decided_by order by r.requested_at`);
-  const recons = await q.query(`select id, bank_account_id, as_of::text as_of, status from trust_reconciliations order by as_of desc`);
+  const recons = await q.query(`select r.id, r.bank_account_id, r.as_of::text as_of, r.status, r.statement_id, r.performed_at,
+      (select count(*) from trust_recon_exceptions x where x.reconciliation_id = r.id and x.resolved_at is null)::int open_exceptions
+      from trust_reconciliations r order by r.as_of desc, r.performed_at desc`);
+  const statements = await q.query(`select s.id, s.bank_account_id, s.period_end::text period_end, s.closing_balance_cents::bigint closing_cents, s.imported_at,
+      (select count(*) from trust_statement_lines l where l.statement_id = s.id)::int lines from trust_bank_statements s order by s.period_end desc`);
   const matters = await q.query(`select id, number, title from matters where stage in ('active','closing','reopened','engagement') order by number`);
   const invoices = await q.query(`select i.id, i.number, m.number matter from invoices i join matters m on m.id = i.matter_id where i.status in ('sent','paid') order by i.number`);
   const ledgers = [];
   for (const a of accounts.filter(a => a.authority === 'native')) ledgers.push({ account: a.id as string, ...(await ledgerReport(q, actor, a.id)) });
-  return { policy: pol ?? null, accounts, proposals: proposals.map(p => ({ ...p, amount_cents: cents(p.amount_cents) })), periods, reopenings, recons, matters, invoices, ledgers };
+  return { policy: pol ?? null, accounts, proposals: proposals.map(p => ({ ...p, amount_cents: cents(p.amount_cents) })), periods, reopenings, recons, matters, invoices, ledgers,
+    statements: statements.map(x => ({ ...x, closing_cents: cents(x.closing_cents) })) };
 }
 
 const csvCell = (v: unknown) => { const s = String(v ?? ''); const t = /^-?\d+$/.test(s) ? s : /^[=+\-@\t\r]/.test(s) ? "'" + s : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };

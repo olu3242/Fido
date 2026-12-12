@@ -5,7 +5,7 @@ import * as R from '../workspaces/read.ts';
 import * as W from '../workflow/commands.ts';
 import * as VW from './views_workflow.ts';
 import * as T from '../trust/ledger.ts';
-import { trustView } from './views_trust.ts';
+import { trustView, reconView, matterLedgerView } from './views_trust.ts';
 import * as M from '../migrate/service.ts';
 import { migrateView } from './views_migrate.ts';
 import { send } from './server.ts';
@@ -31,6 +31,8 @@ export function dollars(s: string | null): number {
   const [d, c = '00'] = t.split('.');
   return Number(d) * 100 + Number(c);
 }
+/** Like dollars(), but a statement balance may be negative ("-12.00"); still exact cents or refused. */
+function signedDollars(s: string | null): number { const t = (s ?? '').trim(); return t.startsWith('-') ? -dollars(t.slice(1)) : dollars(t); }
 const list = (s: string | null) => (s ?? '').split(/[,\n]/).map(x => x.trim()).filter(Boolean);
 
 /** Data for the matter's command panel (RLS-scoped; the commands re-check everything). */
@@ -72,6 +74,20 @@ export const extraRoutes = {
         const st = await R.inSession(c.db, auth.session, q => T.trustState(q, auth.actor));
         view('Trust accounting', trustView(st, auth.actor, auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'trust');
       } catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>Trust accounting is limited to the firm's trust approvers.</p></header>`, undefined, 403); }
+      return true;
+    }
+    const tr = path.match(/^\/app\/trust\/(recon|matter)\/([0-9a-f-]{36})$/);
+    if (tr && UUID.test(tr[2])) {
+      const ok = c.url.searchParams.get('ok'), err = c.url.searchParams.get('err');
+      try {
+        if (tr[1] === 'recon') {
+          const d = await R.inSession(c.db, auth.session, q => T.reconciliationDetail(q, auth.actor, tr[2]));
+          view('Reconciliation', reconView(d, auth.csrf, ok, err), 'trust');
+        } else {
+          const d = await R.inSession(c.db, auth.session, q => T.matterLedger(q, auth.actor, tr[2]));
+          view(`Trust ledger · ${d.matter.number}`, matterLedgerView(d, auth.csrf, ok, err), d.trustStaff ? 'trust' : undefined);
+        }
+      } catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>This trust record is not available to you.</p></header>`, undefined, 403); }
       return true;
     }
     if (path === '/app/billing' || path === '/app/billing/mock-checkout') {
@@ -234,11 +250,13 @@ export const extraRoutes = {
     }
     if (path.startsWith('/app/trust/')) {
       const to = '/app/trust';
-      const tx = async (ok: string, cmd: string, fn: (q: Q) => Promise<unknown>) => {
-        try { await R.inSession(c.db, session, q => W.once(q, idem ? `${cmd}:${idem}` : null, cmd, actor.id, () => fn(q))); back(to, undefined, ok); }
-        catch (e) { back(to, e); }
+      // `dest` picks where to land from the command's result (e.g. the new reconciliation); errors land on `errTo`.
+      const tx = async (ok: string, cmd: string, fn: (q: Q) => Promise<unknown>, dest?: (r: any) => string, errTo = to) => {
+        try { const r = await R.inSession(c.db, session, q => W.once(q, idem ? `${cmd}:${idem}` : null, cmd, actor.id, () => fn(q))); back(dest ? dest(r) : to, undefined, ok); }
+        catch (e) { back(errTo, e); }
         return true;
       };
+      const upload = () => { const file = ((c as any).files ?? []).find((x: any) => x.field === 'file' && x.bytes.length); return file ? file.bytes.toString('utf8') : (f.get('csv') ?? ''); };
       switch (path) {
         case '/app/trust/configure': return tx('Trust accounting configured on synthetic funds.', 'trust.configure', async q => {
           await T.configureTrust(q, actor, { jurisdiction: (f.get('jurisdiction') ?? '').trim().slice(0, 120) });
@@ -254,6 +272,23 @@ export const extraRoutes = {
         case '/app/trust/period/reopen': return tx('Reopening requested. A different owner must approve.', 'trust.period.reopen', q => T.requestReopen(q, actor, f.get('period') ?? '', f.get('reason') ?? ''));
         case '/app/trust/period/decide': return tx('Reopening decision recorded.', 'trust.period.decide', q => T.decideReopen(q, actor, f.get('reopening') ?? '', f.get('decision') as any, f.get('note') ?? ''));
         case '/app/trust/period/apply': return tx('Period reopened.', 'trust.period.apply', q => T.applyReopen(q, actor, f.get('reopening') ?? ''));
+        case '/app/trust/period/open': return tx('Period opened.', 'trust.period.open', q => T.openPeriod(q, actor, { bankAccountId: f.get('account') ?? '', startsOn: f.get('starts_on') ?? '', endsOn: f.get('ends_on') ?? '' }), () => `${to}#periods`);
+        case '/app/trust/statement': return tx('Statement imported. Reconcile it next.', 'trust.statement', q => T.importStatementCsv(q, actor, {
+          bankAccountId: f.get('account') ?? '', periodEnd: f.get('period_end') ?? '', closingBalanceCents: signedDollars(f.get('closing')), csv: upload() }), () => `${to}#statements`, `${to}#statements`);
+        case '/app/trust/reconcile': {
+          const stmt = f.get('statement') ?? '';
+          return tx('Reconciled.', 'trust.reconcile', q => T.reconcile(q, actor, stmt), r => `/app/trust/recon/${r.id}`, `${to}#statements`);
+        }
+        case '/app/trust/exception': {
+          const recon = f.get('recon') ?? '';
+          const back2 = UUID.test(recon) ? `/app/trust/recon/${recon}` : to;
+          return tx('Explained as a bank error.', 'trust.exception', q => T.resolveException(q, actor, f.get('exception') ?? '', (f.get('note') ?? '').slice(0, 300)), () => back2, back2);
+        }
+        case '/app/trust/reverse': {
+          const m = f.get('matter') ?? '';
+          const back2 = UUID.test(m) ? `/app/trust/matter/${m}` : to;
+          return tx('Reversal proposed. A trust approver approves and posts it.', 'trust.reverse', q => T.proposeReversal(q, { person: actor }, f.get('entry') ?? '', f.get('memo') ?? '', `ui:${idem ?? ''}`), () => back2, back2);
+        }
       }
       return false;
     }
