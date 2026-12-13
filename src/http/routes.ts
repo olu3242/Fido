@@ -2,6 +2,7 @@
 import * as WT from '../workflow/templates.ts';
 import type { Q } from '../db/client.ts';
 import * as R from '../workspaces/read.ts';
+import * as VIEWS from './views.ts';
 import * as W from '../workflow/commands.ts';
 import * as VW from './views_workflow.ts';
 import * as T from '../trust/ledger.ts';
@@ -71,6 +72,11 @@ export async function opsContext(q: Q, matterId: string): Promise<OpsCtx> {
 export const extraRoutes = {
   async get(c: any, auth: any, view: View): Promise<boolean> {
     const path: string = c.url.pathname;
+    if (path === '/app/notifications') {
+      const items = await R.inSession(c.db, auth.session, q => R.inbox(q, auth.actor));
+      view('Notifications', VIEWS.inboxView(items, auth.csrf, c.url.searchParams.get('ok') ?? undefined), 'notifications');
+      return true;
+    }
     if (path === '/app/portal') {
       try { view('Client portal', VP.firmPortalView(await R.inSession(c.db, auth.session, q => P.firmPortal(q, auth.actor)), auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'portal'); }
       catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>Client portal access is managed by the matter team.</p></header>`, undefined, 403); }
@@ -254,6 +260,9 @@ export const extraRoutes = {
         case '/app/billing/refund/approve': return go('Refund submitted to the provider (mock). It completes when the provider confirms.', 'billing.refund.approve', q => B.approveRefund(q, actor, f.get('refund') ?? ''));
       }
       return false;
+    }
+    if (path === '/app/notifications/read') {
+      return run('/app/notifications', 'Marked read.', 'notifications.read', q => R.markInboxRead(q, actor, f.get('id') || undefined));
     }
     if (path === '/app/portal/account') {
       const acct = f.get('account') ?? '';

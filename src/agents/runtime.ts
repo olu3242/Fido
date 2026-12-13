@@ -117,8 +117,12 @@ function toolImpls(db: Db, blobs: BlobStore, firmId: string): Record<string, (..
       const [r] = await q.query(`select (select count(*)::int from tasks where matter_id = $1 and status = 'open' and not is_next) tasks,
         (select count(*)::int from deadlines where matter_id = $1 and status in ('candidate','verified')) deadlines,
         (select count(*)::int from invoices where matter_id = $1 and status in ('draft','approved','sent','partially_paid','disputed')) invoices,
-        (select count(*)::int from payments p join invoices i on i.id = p.invoice_id where i.matter_id = $1 and p.status = 'reported') payments`, [id]);
-      return [r.tasks && `${r.tasks} open task(s)`, r.deadlines && `${r.deadlines} open deadline(s)`, r.invoices && `${r.invoices} unpaid or disputed invoice(s)`, r.payments && `${r.payments} unverified payment(s)`].filter(Boolean);
+        (select count(*)::int from payments p join invoices i on i.id = p.invoice_id where i.matter_id = $1 and p.status = 'reported') payments,
+        ((select count(*) from portal_messages where matter_id = $1 and direction = 'from_client' and read_at is null)
+          + (select count(*) from portal_uploads where matter_id = $1 and status = 'received')
+          + (select count(*) from portal_appointments where matter_id = $1 and status = 'requested'))::int client`, [id]);
+      return [r.tasks && `${r.tasks} open task(s)`, r.deadlines && `${r.deadlines} open deadline(s)`, r.invoices && `${r.invoices} unpaid or disputed invoice(s)`, r.payments && `${r.payments} unverified payment(s)`,
+        r.client && `${r.client} client portal item(s) waiting on the firm`].filter(Boolean);
     }),
     'migration.read': (id: string) => t(async q => (await q.query(`select max(entity) entity, count(*)::int rows, count(*) filter (where cardinality(errors) > 0)::int error_rows,
         (array_agg(errors[1]) filter (where cardinality(errors) > 0))[1:3] sample_errors from migration_rows where project_id = $1`, [id]))[0]),

@@ -4,7 +4,7 @@ import type { Db, Q } from '../db/client.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
 import { Invalid, audit } from '../admin/firm.ts';
 
-export const TRIGGERS = ['approval_pending', 'deadline_unverified', 'task_overdue'] as const;
+export const TRIGGERS = ['approval_pending', 'deadline_unverified', 'task_overdue', 'client_waiting'] as const;
 export const NOTIFY = ['owner', 'manager', 'responsible_lawyer'] as const;
 const admin = (a: Actor) => { if (!a.roles.some(r => r === 'owner' || r === 'manager')) throw new Forbidden('Owners and practice managers set escalation policies.'); };
 

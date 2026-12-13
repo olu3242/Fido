@@ -16,6 +16,8 @@ export const inSession = <T>(db: Db, s: Session, fn: (q: Q) => Promise<T>) =>
 export type Actor = {
   id: string; name: string; title: string | null; firmId: string; firmName: string; environment: string;
   agentsPaused: boolean; roles: Role[]; workspaces: Workspace[]; notifications: string;
+  /** unread in-app notifications for this person (RLS: recipient only) */
+  unread?: number;
 };
 
 export async function loadActor(q: Q, personId: string): Promise<Actor | null> {
@@ -28,9 +30,10 @@ export async function loadActor(q: Q, personId: string): Promise<Actor | null> {
      where p.id = $1`, [personId]);
   if (!p) return null;
   const roles = (await q.query<{ role: Role }>(`select role from role_grants where person_id = $1 and revoked_at is null order by role`, [personId])).map(r => r.role);
+  const [{ n: unread }] = await q.query<{ n: number }>(`select count(*)::int n from notifications where recipient_id = $1 and status = 'pending'`, [personId]);
   return {
     id: p.id, name: p.display_name, title: p.title, firmId: p.firm_id, firmName: p.firm_name, environment: p.environment,
-    agentsPaused: !!p.agents_paused_at, roles, workspaces: workspacesFor(roles), notifications: p.routine_notifications ?? 'digest',
+    agentsPaused: !!p.agents_paused_at, roles, workspaces: workspacesFor(roles), notifications: p.routine_notifications ?? 'digest', unread: Number(unread),
   };
 }
 
@@ -54,7 +57,25 @@ export type MatterSummary = {
   owner: { id: string; name: string; kind: 'responsible' | 'intake' } | null;
   next: { title: string; due_on: string | null; assignee: string | null; overdue: boolean } | null;
   blockers: Blocker[]; evidence: string[];
+  /** client portal items waiting on the firm (full access only) */
+  portal: ClientWaiting | null;
 };
+export type ClientWaiting = { unread: number; uploads: number; appointments: number };
+export const waitingTotal = (c: ClientWaiting | null) => c ? c.unread + c.uploads + c.appointments : 0;
+export const waitingText = (c: ClientWaiting) => [
+  c.unread && `${c.unread} unread message${c.unread == 1 ? '' : 's'}`,
+  c.uploads && `${c.uploads} file${c.uploads == 1 ? '' : 's'} to review`,
+  c.appointments && `${c.appointments} appointment request${c.appointments == 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+
+/** What clients are waiting on, per matter, from the portal tables. RLS limits rows to matters the caller can see. */
+export async function clientWaiting(q: Q, ids: string[]): Promise<Map<string, ClientWaiting>> {
+  const rows = await q.query(`select m.id,
+      (select count(*)::int from portal_messages x where x.matter_id = m.id and x.direction = 'from_client' and x.read_at is null) unread,
+      (select count(*)::int from portal_uploads u where u.matter_id = m.id and u.status = 'received') uploads,
+      (select count(*)::int from portal_appointments p where p.matter_id = m.id and p.status = 'requested') appointments
+    from matters m where m.id = any($1::uuid[]) and can_see_matter(m.id)`, [ids]);
+  return new Map(rows.map(r => [r.id, { unread: Number(r.unread), uploads: Number(r.uploads), appointments: Number(r.appointments) }]));
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 const fmtMoney = (c: number | string) => `$${(Number(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
@@ -89,6 +110,7 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
   const native = by(await q.query(`select a.matter_id, (-coalesce(sum(l.amount_cents), 0))::bigint balance_cents from trust_ledger_accounts a
     join trust_journal_lines l on l.account_id = a.id where a.kind = 'client' and a.matter_id = any($1::uuid[]) group by a.matter_id`, [ids]));
   const docs = new Map((await q.query(`select d.id, d.title, d.current_revision from documents d where d.matter_id = any($1::uuid[])`, [ids])).map(d => [d.id, d]));
+  const waiting = await clientWaiting(q, ids);
   const latestDocs = by(await q.query(`select distinct on (matter_id) matter_id, title, current_revision from documents where matter_id = any($1::uuid[]) order by matter_id, created_at desc`, [ids]));
 
   return rows.map(r => {
@@ -98,7 +120,7 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
         if (p.status === 'reported') b.push({ code: 'payment_unverified', severity: 'block', text: `Payment for ${p.number} reported, not verified by finance`, clearedBy: 'Finance' });
         if (p.status === 'simulated') b.push({ code: 'payment_simulated', severity: r.environment === 'demo' ? 'warn' : 'block', text: `Payment for ${p.number} verified only in mock mode; not provider confirmation`, clearedBy: 'Finance (live provider)' });
       }
-      return { id: r.id, number: r.number, title: r.title, client: r.client, stage: r.stage, billing_state: r.billing_state, restricted: r.restricted, access: 'billing' as const, owner: null, next: null, blockers: b, evidence: [] };
+      return { id: r.id, number: r.number, title: r.title, client: r.client, stage: r.stage, billing_state: r.billing_state, restricted: r.restricted, access: 'billing' as const, owner: null, next: null, blockers: b, evidence: [], portal: null };
     }
     const a = assigns.get(r.id) ?? [];
     const cur = a.filter(x => !x.ended_at);
@@ -144,11 +166,18 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
       const open = openTasks.get(r.id)?.[0]?.n ?? 0;
       if (open) b.push({ code: 'open_tasks', severity: 'block', text: `${open} open task${open == 1 ? '' : 's'} before closure`, clearedBy: respName });
     }
+    const cw = waiting.get(r.id) ?? null;
+    if (waitingTotal(cw)) b.push(r.stage === 'closing'
+      ? { code: 'client_waiting', severity: 'block', text: `Client portal before closure: ${waitingText(cw!)}`, clearedBy: respName }
+      : { code: 'client_waiting', severity: 'warn', text: `Client portal: ${waitingText(cw!)}`, clearedBy: respName });
     if (r.hold) b.push({ code: 'hold', severity: 'block', text: `Hold: ${r.hold}`, clearedBy: respName });
     if (next?.overdue) b.push({ code: 'overdue', severity: 'warn', text: `Next action overdue since ${next.due_on}`, clearedBy: next.assignee ?? respName });
-    return { id: r.id, number: r.number, title: r.title, client: r.client, stage: r.stage, billing_state: r.billing_state, restricted: r.restricted, access: 'full' as const, owner, next, blockers: b, evidence };
+    return { id: r.id, number: r.number, title: r.title, client: r.client, stage: r.stage, billing_state: r.billing_state, restricted: r.restricted, access: 'full' as const, owner, next, blockers: b, evidence, portal: cw };
   });
 }
+
+/** Matters where a client is waiting on the firm in the portal, most items first. */
+export const waitingOn = (ms: MatterSummary[]) => ms.filter(m => waitingTotal(m.portal)).sort((a, b) => waitingTotal(b.portal) - waitingTotal(a.portal));
 
 /** BR1: no open matter without an owner and a next action. */
 export const br1Violations = (ms: MatterSummary[]) =>
@@ -165,7 +194,7 @@ export async function ownerDashboard(q: Q, actor: Actor) {
   const [{ n: restrictedHidden }] = await q.query<{ n: number }>('select restricted_hidden_count() n');
   const [{ n: staleCaught }] = await q.query<{ n: number }>(`select count(*)::int n from approvals where superseded_at is not null`);
   const [{ n: agentProposals }] = await q.query<{ n: number }>(`select count(*)::int n from actions where status = 'proposed' and proposed_by_agent is not null`);
-  return { matters: ms, stages, restrictedHidden, staleCaught, agentProposals, br1: br1Violations(ms), blocked: ms.filter(m => m.blockers.some(b => b.severity === 'block')) };
+  return { matters: ms, stages, restrictedHidden, staleCaught, agentProposals, br1: br1Violations(ms), blocked: ms.filter(m => m.blockers.some(b => b.severity === 'block')), clients: waitingOn(ms) };
 }
 
 export async function managerDashboard(q: Q, actor: Actor) {
@@ -186,7 +215,7 @@ export async function managerDashboard(q: Q, actor: Actor) {
   return {
     routing: ms.filter(m => m.blockers.some(b => b.code === 'needs_routing' || b.code === 'no_owner')),
     overdue: ms.filter(m => m.next?.overdue),
-    staffing, restrictedHidden, br1: br1Violations(ms), matters: ms,
+    staffing, restrictedHidden, br1: br1Violations(ms), matters: ms, clients: waitingOn(ms),
   };
 }
 
@@ -202,7 +231,7 @@ export async function lawyerWorkspace(q: Q, actor: Actor) {
       from deadlines d join matters m on m.id = d.matter_id left join documents doc on doc.id = d.source_document_id
      where d.status = 'candidate' order by d.due_on`)).filter(d => kinds.has(d.matter_id));
   const tasks = await myTasks(q, actor.id);
-  return { matters: ms.map(m => ({ ...m, myRoles: kinds.get(m.id) ?? [] })), reviews, deadlines, tasks };
+  return { matters: ms.map(m => ({ ...m, myRoles: kinds.get(m.id) ?? [] })), reviews, deadlines, tasks, clients: waitingOn(ms) };
 }
 
 /** Proposed actions this person is eligible to decide (independence by person ID). */
@@ -229,7 +258,8 @@ export async function intakeQueue(q: Q, actor: Actor) {
 
 export async function paralegalWorkspace(q: Q, actor: Actor) {
   requireRole(actor, 'paralegal');
-  return { tasks: await myTasks(q, actor.id) };
+  const mine = await q.query<{ matter_id: string }>(`select distinct matter_id from matter_assignments where person_id = $1 and ended_at is null`, [actor.id]);
+  return { tasks: await myTasks(q, actor.id), clients: waitingOn(await matterSummaries(q, { ids: mine.map(m => m.matter_id) })) };
 }
 
 export async function financeQueue(q: Q, actor: Actor) {
@@ -301,6 +331,20 @@ function describe(data: Record<string, unknown> | null, docTitles: Map<string, s
     if (k.endsWith('_id') || k === 'document_id') return null;
     return `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : String(v)}`;
   }).filter(Boolean).join(' · ');
+}
+
+// ---------- in-app notifications ----------
+/** The caller's own notifications (RLS policy 'recipient'); restricted matters stay hidden if access ended since. */
+export async function inbox(q: Q, actor: Actor) {
+  return q.query(`select n.id, n.body, n.urgent, n.status, n.created_at, n.matter_id, m.number
+      from notifications n left join matters m on m.id = n.matter_id
+     where n.recipient_id = $1 and (n.matter_id is null or can_see_matter(n.matter_id)) order by n.status = 'pending' desc, n.created_at desc limit 50`, [actor.id]);
+}
+/** Marks the caller's pending notifications read (one, or all). Returns how many changed. */
+export async function markInboxRead(q: Q, actor: Actor, id?: string) {
+  const r = await q.query(`update notifications set status = 'delivered', delivered_at = now(), status_reason = 'read in app'
+     where recipient_id = $1 and status = 'pending' and ($2::uuid is null or id = $2::uuid) returning id`, [actor.id, id ?? null]);
+  return r.length;
 }
 
 // ---------- search + downloads ----------

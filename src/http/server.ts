@@ -400,7 +400,8 @@ async function mfaRoutes(c: Ctx) {
 
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
   const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }, { href: '/app/platform/ops', label: 'Operations', key: 'ops' }, { href: '/app/platform/readiness', label: 'Go-live readiness', key: 'readiness' }]
-    : [...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }, { href: '/app/intake/public', label: 'Public intake', key: 'intake-public' }] : []),
+    : [{ href: '/app/notifications', label: a.actor.unread ? `Notifications (${a.actor.unread} unread)` : 'Notifications', key: 'notifications' },
+       ...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }, { href: '/app/intake/public', label: 'Public intake', key: 'intake-public' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
        { href: '/app/agents', label: 'Agents', key: 'agents' },
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }, { href: '/app/admin/workflows', label: 'Workflow templates', key: 'workflows' }, { href: '/app/admin/policies', label: 'Policies', key: 'policies' }] : []),
