@@ -27,15 +27,20 @@ const TYPES: Record<string, (b: Buffer) => boolean> = {
   'text/plain': b => !b.includes(0),
 };
 export type Upload = { filename: string; contentType: string; bytes: Buffer };
+/** Allowed type, size and content signature; returns the normalized content type. */
+export function checkUpload(f: Upload) {
+  const type = f.contentType.split(';')[0].trim().toLowerCase();
+  if (!TYPES[type]) throw new Invalid('Allowed types: PDF, Word (.docx), PNG, JPEG, plain text.');
+  if (!f.bytes.length || f.bytes.length > UPLOAD_MAX) throw new Invalid('Files must be between 1 byte and 5 MB.');
+  if (!TYPES[type](f.bytes)) throw new Invalid('The file content does not match its type.');
+  return type;
+}
 
 /** New document or a new revision of one. A new revision invalidates actions bound to older revisions. */
 export async function uploadDocument(q: Q, blobs: BlobStore, a: Actor, matterId: string, f: Upload, o: { documentId?: string | null; title?: string; kind?: string; note?: string }) {
   const m = await onTeam(q, a, matterId);
   if (['closed', 'retention', 'declined'].includes(m.stage)) throw new Conflict('Reopen the matter to add documents.');
-  const type = f.contentType.split(';')[0].trim().toLowerCase();
-  if (!TYPES[type]) throw new Invalid('Allowed types: PDF, Word (.docx), PNG, JPEG, plain text.');
-  if (!f.bytes.length || f.bytes.length > UPLOAD_MAX) throw new Invalid('Files must be between 1 byte and 5 MB.');
-  if (!TYPES[type](f.bytes)) throw new Invalid('The file content does not match its type.');
+  const type = checkUpload(f);
   let d: any;
   if (o.documentId) {
     [d] = await q.query(`select id, kind, current_revision, purged_at from documents where id = $1 and matter_id = $2 for update`, [o.documentId, matterId]);
