@@ -2,8 +2,10 @@
 // binding, same-origin check on every POST. Every page and action re-checks the grant in SQL.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { html, type Html } from './html.ts';
-import { clientHome, clientMatter } from './views_client.ts';
+import { html, raw, type Html } from './html.ts';
+import { clientAccount, clientHome, clientMatter, portalShell, type Shell } from './views_client.ts';
+import { readMultipart, type FilePart } from './multipart.ts';
+import { UPLOAD_MAX } from '../workflow/ops.ts';
 import * as P from '../portal/portal.ts';
 import * as B from '../billing/billing.ts';
 import { deliver } from '../platform/email.ts';
@@ -71,29 +73,37 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
   }
   const csrf = h.csrfFor('portal:' + s.sid);
   const k = html`<input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="_idem" value="${randomUUID()}">`;
-  const form = (action: string, body: Html | string, button: string, cls = 'inl') => html`<form method="post" action="${action}" class="${cls}">${k}${body}<button class="btn">${button}</button></form>`;
+  const form = (action: string, body: Html | string, button: string, cls = 'inl', multipart = false) => html`<form method="post" action="${action}" class="${cls}" ${multipart ? raw('enctype="multipart/form-data"') : ''}>${k}${body}<button class="btn">${button}</button></form>`;
   const back = (to: string, e?: unknown, ok?: string) => {
     const err = e as Error & { status?: number };
     if (err && !err.status) throw err;
     const u = new URL(to, 'http://x');
     if (err) u.searchParams.set('err', err.message); else if (ok) u.searchParams.set('ok', ok);
-    h.redirect(res, u.pathname + u.search);
+    h.redirect(res, u.pathname + u.search + u.hash);
   };
-  let f: URLSearchParams | null = null;
+  let f: URLSearchParams | null = null, files: FilePart[] = [];
   if (isPost) {
-    f = await h.readForm(req, 20_000);
+    if (/^multipart\/form-data/i.test(req.headers['content-type'] ?? '')) ({ fields: f, files } = await readMultipart(req, UPLOAD_MAX + 64 * 1024));
+    else f = await h.readForm(req, 20_000);
     if (!safeEqual(f.get('_csrf') ?? '', csrf)) { h.send(res, 403, 'Form expired. Go back, reload and try again.', 'text/plain'); return true; }
   }
 
   if (path === '/portal/sign-out' && isPost) { await P.signOut(db, s.sid); h.redirect(res, '/portal', { 'set-cookie': cookie('', h.secure(req), 0) }); return true; }
   if (path === '/portal/consent' && isPost) {
     await P.inPortal(db, s, q => P.setConsent(q, f!.get('granted') === '1'));
-    back('/portal', undefined, f!.get('granted') === '1' ? 'Email notices turned on.' : 'Email notices withdrawn. Messages stay in the portal.');
+    back('/portal/account', undefined, f!.get('granted') === '1' ? 'Email notices turned on.' : 'Email notices withdrawn. Messages stay in the portal.');
     return true;
   }
+  const shell = async (): Promise<Shell> => P.inPortal(db, s, P.shellInfo);
+  const app = async (title: string, active: 'home' | 'matter' | 'account', body: Html, status = 200) => page(title, portalShell(await shell(), active, body, form), status);
   if (path === '/portal' && !isPost) {
     const d = await P.inPortal(db, s, q => P.home(q));
-    page('Your matters', clientHome(d, form, msg));
+    await app('Overview', 'home', clientHome(d, form, msg));
+    return true;
+  }
+  if (path === '/portal/account' && !isPost) {
+    const d = await P.inPortal(db, s, q => P.home(q));
+    await app('Your account', 'account', clientAccount(d, form, msg));
     return true;
   }
   const doc = path.match(/^\/portal\/doc\/([0-9a-f-]{36})$/);
@@ -120,7 +130,7 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
     } catch (e) { back('/portal', e); }
     return true;
   }
-  const mm = path.match(/^\/portal\/matters\/([0-9a-f-]{36})(?:\/(message|task|appointment|sign|pay))?$/);
+  const mm = path.match(/^\/portal\/matters\/([0-9a-f-]{36})(?:\/(message|task|appointment|cancel|upload|sign|pay))?$/);
   if (!mm || !UUID.test(mm[1])) { page('Not found', html`<section class="card"><h1>Not found</h1></section>`, 404); return true; }
   const id = mm[1], to = `/portal/matters/${id}`;
   if (isPost) {
@@ -128,7 +138,14 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
       switch (mm[2]) {
         case 'message': await P.inPortal(db, s, q => P.clientMessage(q, id, f!.get('body') ?? '')); return back(to, undefined, 'Message sent.'), true;
         case 'task': await P.inPortal(db, s, q => P.clientCompleteTask(q, f!.get('task') ?? '')); return back(to, undefined, 'Marked done.'), true;
-        case 'appointment': await P.inPortal(db, s, q => P.requestAppointment(q, id, f!.get('at') ?? '', f!.get('note') ?? '')); return back(to, undefined, 'Request sent. The firm will confirm.'), true;
+        case 'appointment': await P.inPortal(db, s, q => P.requestAppointment(q, id, f!.get('at') ?? '', f!.get('note') ?? '')); return back(to + '#appointments', undefined, 'Request sent. The firm will confirm.'), true;
+        case 'cancel': await P.inPortal(db, s, q => P.cancelAppointment(q, f!.get('appointment') ?? '')); return back(to + '#appointments', undefined, 'Request withdrawn.'), true;
+        case 'upload': {
+          const file = files.find(x => x.field === 'file');
+          if (!file) throw Object.assign(new Error('Choose a file to send.'), { status: 400 });
+          await P.inPortal(db, s, q => P.clientUpload(q, c.blobs, s, id, file, f!.get('note') ?? ''));
+          return back(to + '#files', undefined, 'Sent. Your firm reviews it before it is added to your matter.'), true;
+        }
         case 'sign': await P.clientSign(db, s, f!.get('envelope') ?? ''); return back(to, undefined, 'Signed (simulated signing provider).'), true;
         case 'pay': { const i = await P.clientPay(db, s, f!.get('invoice') ?? '', dollars(f!.get('amount')), f!.get('_idem') ?? ''); h.redirect(res, `/portal/checkout?ref=${i.providerRef}`); return true; }
       }
@@ -137,7 +154,8 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
   }
   let v: Awaited<ReturnType<typeof P.matterView>>;
   try { v = await P.inPortal(db, s, q => P.matterView(q, id)); }
-  catch (e) { if ((e as any).status !== 403) throw e; page('Not available', html`<section class="card"><h1>Not available</h1><p>This matter is not shared with you.</p><p><a href="/portal">Your matters</a></p></section>`, 403); return true; }
-  page(v.matter.number, clientMatter(v, to, form, msg));
+  catch (e) { if ((e as any).status !== 403) throw e; await app('Not available', 'matter', html`<section class="card"><h1>Not available</h1><p>This matter is not shared with you, or access has ended.</p><p><a href="/portal">Back to overview</a></p></section>`, 403); return true; }
+  await app(v.matter.number, 'matter', clientMatter(v, to, form, msg));
+  await P.inPortal(db, s, q => P.markRead(q, id));  // after rendering, so new messages show as new once
   return true;
 }

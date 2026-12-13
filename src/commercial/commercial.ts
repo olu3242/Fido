@@ -50,6 +50,7 @@ export async function exportFirm(q: Q, blobs: BlobStore, a: Actor) {
     time_entries: await q.query(`select * from time_entries`),
     expenses: await q.query(`select * from expenses`),
     portal_accounts: await q.query(`select id, client_id, email, display_name, status, created_at from portal_accounts`),
+    portal_uploads: await q.query(`select id, matter_id, account_id, filename, content_type, size_bytes, sha256, status, reason, document_id, revision, created_at, decided_at from portal_uploads`),
     audit: await q.query(`select id, actor_person, actor_agent, action, subject_type, subject_id, matter_id, data, at from audit_events order by id`),
   };
   const revisions = await q.query(`select r.document_id, r.revision, r.storage_key, r.sha256, r.content_type from document_revisions r join documents d on d.id = r.document_id where d.purged_at is null`);

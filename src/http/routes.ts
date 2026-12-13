@@ -19,6 +19,7 @@ import { billingView, mockCheckout } from './views_billing.ts';
 import { mockPayments, paymentProvider, signWebhook } from '../billing/provider.ts';
 import { deliver } from '../platform/email.ts';
 import * as P from '../portal/portal.ts';
+import * as VP from './views_portal.ts';
 import * as AR from '../agents/runtime.ts';
 import { agentsView } from './views_agents.ts';
 
@@ -70,6 +71,11 @@ export async function opsContext(q: Q, matterId: string): Promise<OpsCtx> {
 export const extraRoutes = {
   async get(c: any, auth: any, view: View): Promise<boolean> {
     const path: string = c.url.pathname;
+    if (path === '/app/portal') {
+      try { view('Client portal', VP.firmPortalView(await R.inSession(c.db, auth.session, q => P.firmPortal(q, auth.actor)), auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'portal'); }
+      catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>Client portal access is managed by the matter team.</p></header>`, undefined, 403); }
+      return true;
+    }
     if (path === '/app/trust') {
       try {
         const st = await R.inSession(c.db, auth.session, async q => ({ ...(await T.trustState(q, auth.actor)), feeds: await TF.feedState(q, auth.actor) }));
@@ -249,6 +255,12 @@ export const extraRoutes = {
       }
       return false;
     }
+    if (path === '/app/portal/account') {
+      const acct = f.get('account') ?? '';
+      return f.get('action') === 'enable'
+        ? run('/app/portal', 'Account re-enabled. Its grants apply again; the client signs in with a new link.', 'portal.enable', q => P.enableAccount(q, actor, acct))
+        : run('/app/portal', 'Account disabled. Its sessions ended and every grant stops working.', 'portal.disable', q => P.disableAccount(q, actor, acct));
+    }
     if (path.startsWith('/app/trust/')) {
       const to = '/app/trust';
       // `dest` picks where to land from the command's result (e.g. the new reconciliation); errors land on `errTo`.
@@ -329,6 +341,9 @@ export const extraRoutes = {
         case 'message': return mail('Message sent.', 'portal.message', q => P.messageClient(q, actor, id, f.get('account') ?? '', f.get('body') ?? ''));
         case 'task': return run(to, 'To-do added.', 'portal.task', q => P.addClientTask(q, actor, id, f.get('account') ?? '', f.get('title') ?? '', f.get('due') || null));
         case 'appointment': return run(to, 'Recorded.', 'portal.appointment', q => P.decideAppointment(q, actor, f.get('appointment') ?? '', f.get('decision') as any));
+        case 'accept': return run(to, 'Added to the matter documents. The client sees it as added.', 'portal.accept', q => P.acceptUpload(q, c.blobs, actor, f.get('upload') ?? '', f.get('title') ?? ''));
+        case 'reject': return run(to, 'Returned to the client with your reason.', 'portal.reject', q => P.rejectUpload(q, actor, f.get('upload') ?? '', f.get('reason') ?? ''));
+        case 'read': return run(to, 'Client messages marked read.', 'portal.read', q => P.markClientRead(q, actor, id));
       }
       return false;
     }

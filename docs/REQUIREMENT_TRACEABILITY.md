@@ -5,7 +5,7 @@
 - **partial:** some criteria are tested.
 - **missing:** nothing is built.
 
-Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `tests/trust.test.ts`, `LP` = `tests/landing.test.mjs`, `ID` = `tests/identity.test.ts`, `WF` = `tests/workflow.test.ts`, `MG` = `tests/migrate*.test.ts`, `OP` = `tests/ops.test.ts`, `BI` = `tests/billing.test.ts`, `PO` = `tests/portal.test.ts`, `AG` = `tests/agents.test.ts`, `CM` = `tests/commercial.test.ts`, `RD` = `tests/ops_readiness.test.ts`, `AX` = `tests/app_a11y.test.ts`, `E2E` = `tests/e2e.test.ts`.`MG` = `tests/migrate.test.ts`.
+Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `tests/trust.test.ts`, `LP` = `tests/landing.test.mjs`, `ID` = `tests/identity.test.ts`, `WF` = `tests/workflow.test.ts`, `MG` = `tests/migrate*.test.ts`, `OP` = `tests/ops.test.ts`, `BI` = `tests/billing.test.ts`, `PO` = `tests/portal.test.ts`, `PV` = `tests/portal_v2.test.ts`, `AG` = `tests/agents.test.ts`, `CM` = `tests/commercial.test.ts`, `RD` = `tests/ops_readiness.test.ts`, `AX` = `tests/app_a11y.test.ts`, `E2E` = `tests/e2e.test.ts`.`MG` = `tests/migrate.test.ts`.
 
 | Req | Acceptance (PRD §5) | Code | Tests | Status |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@ Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `t
 | R05–R09 | Replay creates one inquiry; added party blocks engagement | `workflow/commands.ts` | WF GOLDEN-02, added party; E2E | verified |
 | R10–R14 | Old envelope cannot clear opening | approvals by revision; opening command | WS PRD §7; WF GOLDEN-03/09 | verified (mock signing) |
 | R15–R17, R40 | Unverified date stays candidate | `deadlines`, verification command | WS; WF; OP deadline flow | verified |
-| R18–R20 | Two-client isolation; revoked grant denies | `009_portal.sql`, `src/portal` | PO GOLDEN-11 | verified |
+| R18–R20 | Two-client isolation; revoked grant denies | `009_portal.sql`, `024_portal_trust.sql`, `027_portal_v2.sql`, `src/portal` | PO GOLDEN-11, PV (5) | verified |
 | R22–R24, R41 | Payment matched to account, amount, currency, invoice | `008_billing.sql`, `src/billing` | BI GOLDEN-10/12, webhook safety; E2E | verified (mock provider) |
 | R25–R26 | Operating and trust balances never mixed | `trust_snapshots`, `002_trust.sql`, `src/trust/ledger.ts` | TR 1–12 | partial: native foundation verified on synthetic data. External import missing. |
 | R31–R39 | Dry-run import reconciles counts | `src/migrate` | MG (10) | verified (universal CSV); Clio blocked |
@@ -70,6 +70,7 @@ G01–G40 and GOLDEN-01–15 statuses are in GAP_REGISTER.md with their tests.
 | B03 trust workspace, reopening, export | `005_trust_ops.sql`, `src/trust/ledger.ts`, `views_trust.ts` | TR 13–15, WF HTTP trust | verified (synthetic) |
 | B04 matter operations | `007_matter_ops.sql`, `src/workflow` | OP (6) | verified (synthetic) |
 | B05 portal | `009_portal.sql`, `src/portal` | PO (4), AX portal | verified (synthetic) |
+| Portal v2 (shell, action centre, client files, read state, firm page) | `027_portal_v2.sql`, `src/portal`, `docs/PORTAL_DESIGN.md` | PV (5) | verified (synthetic) |
 | B06 billing/payments | `008_billing.sql`, `src/billing` | BI (8), E2E | verified (mock provider) |
 | B07 agents | `010_agents.sql`, `src/agents` | AG (8) | verified (mock model) |
 | B08 commercial | `011_commercial.sql`, `src/commercial` | CM (5) | verified (synthetic) |

@@ -8,8 +8,11 @@ import { Forbidden, type Actor } from '../workspaces/read.ts';
 import { Conflict, Invalid, Stale, audit, matterRow } from '../workflow/commands.ts';
 import type { Message } from '../platform/email.ts';
 import * as B from '../billing/billing.ts';
+import { checkUpload, uploadDocument, type Upload } from '../workflow/ops.ts';
+import type { BlobStore } from '../storage/blob.ts';
+import { createHash } from 'node:crypto';
 
-export const SCOPES = ['progress', 'messages', 'documents', 'tasks', 'invoices', 'signatures', 'scheduling', 'trust'] as const;
+export const SCOPES = ['progress', 'messages', 'documents', 'tasks', 'invoices', 'signatures', 'scheduling', 'trust', 'uploads'] as const;
 export type Scope = typeof SCOPES[number];
 export type PortalSession = { firmId: string; accountId: string; sid: string };
 const INVITE_HOURS = 72, LINK_MINUTES = 30, SESSION_HOURS = 12;
@@ -130,11 +133,65 @@ export async function staffPortal(q: Q, matterId: string) {
   return {
     grants: await q.query(`select g.id, g.scopes, g.granted_at, g.revoked_at, a.id account_id, a.email, a.status from portal_grants g join portal_accounts a on a.id = g.account_id where g.matter_id = $1 order by g.granted_at desc`, [matterId]),
     shares: await q.query(`select s.id, s.revision, s.revoked_at, d.title, a.email from portal_document_shares s join documents d on d.id = s.document_id join portal_accounts a on a.id = s.account_id where s.matter_id = $1 order by s.shared_at desc`, [matterId]),
-    messages: await q.query(`select m.direction, m.body, m.created_at, p.display_name author from portal_messages m left join persons p on p.id = m.author_person where m.matter_id = $1 order by m.created_at desc limit 50`, [matterId]),
+    messages: await q.query(`select m.direction, m.body, m.created_at, m.read_at, p.display_name author from portal_messages m left join persons p on p.id = m.author_person where m.matter_id = $1 order by m.created_at desc limit 50`, [matterId]),
+    uploads: await q.query(`select u.id, u.filename, u.size_bytes, u.content_type, u.note, u.status, u.reason, u.created_at, u.document_id, a.email from portal_uploads u join portal_accounts a on a.id = u.account_id where u.matter_id = $1 order by u.created_at desc limit 50`, [matterId]),
     tasks: await q.query(`select title, status, due_on::text due_on from portal_client_tasks where matter_id = $1 order by status, due_on`, [matterId]),
     appointments: await q.query(`select id, requested_for, note, status from portal_appointments where matter_id = $1 order by requested_for`, [matterId]),
     documents: await q.query(`select id, title, current_revision from documents where matter_id = $1 and current_revision > 0 and purged_at is null order by title`, [matterId]),
   };
+}
+/** Re-enables a disabled account (owner). An account that never accepted its invitation goes back to invited. */
+export async function enableAccount(q: Q, a: Actor, accountId: string) {
+  if (!has(a, 'owner')) throw new Forbidden('Owners re-enable portal accounts.');
+  const [r] = await q.query(`update portal_accounts p set status = case when portal_accepted(p.id) then 'active' else 'invited' end,
+    disabled_at = null where p.id = $1 and p.status = 'disabled' returning p.id, p.status`, [accountId]);
+  if (!r) throw new Conflict('That account is not disabled.');
+  await audit(q, a, 'portal.account_enabled', 'portal_account', accountId, null, { status: r.status });
+}
+/** A file the client sent becomes a matter document only when a member of the team accepts it. */
+export async function acceptUpload(q: Q, blobs: BlobStore, a: Actor, uploadId: string, title?: string) {
+  const [u] = await q.query(`select * from portal_uploads where id = $1 for update`, [uploadId]);
+  if (!u) throw new Forbidden('Upload not available.');
+  await staffOn(q, a, u.matter_id);
+  if (u.status !== 'received') throw new Conflict('Already decided.');
+  const bytes = await blobs.get(a.firmId, u.storage_key);
+  if (createHash('sha256').update(bytes).digest('hex') !== u.sha256) throw new Conflict('The stored file failed its integrity check. Ask the client to send it again.');
+  const d = await uploadDocument(q, blobs, a, u.matter_id, { filename: u.filename, contentType: u.content_type, bytes }, { title: (title?.trim() || u.filename), kind: 'client_upload', note: `Sent by the client through the portal (${u.filename})` });
+  await q.query(`update portal_uploads set status = 'accepted', decided_by = $2, decided_at = now(), document_id = $3, revision = $4 where id = $1`, [uploadId, a.id, d.documentId, d.revision]);
+  await audit(q, a, 'portal.upload_accepted', 'portal_upload', uploadId, u.matter_id, { document: d.documentId, revision: d.revision, sha256: u.sha256 });
+  return d;
+}
+export async function rejectUpload(q: Q, a: Actor, uploadId: string, reason: string) {
+  const [u] = await q.query(`select * from portal_uploads where id = $1 for update`, [uploadId]);
+  if (!u) throw new Forbidden('Upload not available.');
+  await staffOn(q, a, u.matter_id);
+  if (u.status !== 'received') throw new Conflict('Already decided.');
+  const why = reason.trim();
+  if (why.length < 3 || why.length > 500) throw new Invalid('Tell the client why (3–500 characters). They will see it.');
+  await q.query(`update portal_uploads set status = 'rejected', decided_by = $2, decided_at = now(), reason = $3 where id = $1`, [uploadId, a.id, why]);
+  await audit(q, a, 'portal.upload_rejected', 'portal_upload', uploadId, u.matter_id, {});
+}
+export async function markClientRead(q: Q, a: Actor, matterId: string) {
+  await staffOn(q, a, matterId);
+  const [{ n }] = await q.query(`select portal_staff_mark_read($1) n`, [matterId]);
+  return Number(n);
+}
+/** Firm-wide portal view: what clients are waiting on and what they sent, on matters the person can see. */
+export async function firmPortal(q: Q, a: Actor) {
+  if (!has(a, 'lawyer', 'paralegal', 'owner', 'manager')) throw new Forbidden('Client portal access is managed by the matter team.');
+  const grants = await q.query(`select g.id, g.scopes, g.granted_at, m.id matter_id, m.number, m.title, a.id account_id, a.email, a.status, a.last_sign_in_at,
+      (select count(*)::int from portal_messages x where x.matter_id = m.id and x.account_id = a.id and x.direction = 'from_client' and x.read_at is null) unread,
+      (select count(*)::int from portal_uploads u where u.matter_id = m.id and u.account_id = a.id and u.status = 'received') uploads,
+      (select count(*)::int from portal_appointments p where p.matter_id = m.id and p.account_id = a.id and p.status = 'requested') appointments,
+      (select count(*)::int from portal_client_tasks t where t.matter_id = m.id and t.account_id = a.id and t.status = 'open') open_tasks
+    from portal_grants g join matters m on m.id = g.matter_id join portal_accounts a on a.id = g.account_id
+    where g.revoked_at is null order by m.number, a.email`);
+  const accounts = await q.query(`select a.id, a.email, a.display_name, a.status, a.last_sign_in_at, a.disabled_at,
+      count(g.id) filter (where g.revoked_at is null)::int active_grants from portal_accounts a join portal_grants g on g.account_id = a.id
+    group by a.id order by a.email`);
+  const uploads = await q.query(`select u.id, u.filename, u.size_bytes, u.created_at, m.id matter_id, m.number, a.email from portal_uploads u join matters m on m.id = u.matter_id
+    join portal_accounts a on a.id = u.account_id where u.status = 'received' order by u.created_at`);
+  return { grants, accounts, uploads, canDisable: has(a, 'owner') };
 }
 
 // ---------- client side ----------
@@ -153,6 +210,7 @@ export async function acceptToken(db: Db, t: string, consent: boolean): Promise<
     }
     const sid = token();
     await q.query(`insert into portal_sessions(token_hash, firm_id, account_id, expires_at) values ($1, app_firm(), $2, now() + make_interval(hours => $3))`, [hashToken(sid), row.account_id, SESSION_HOURS]);
+    await q.query(`update portal_accounts set last_sign_in_at = now() where id = $1`, [row.account_id]);
     await audit(q, null, 'portal.signed_in', 'portal_account', row.account_id, null, { purpose: row.purpose }, 'client-portal');
     return { sid };
   });
@@ -179,11 +237,45 @@ export async function loadSession(db: Db, sid: string | undefined): Promise<Port
 export const signOut = (db: Db, sid: string) => db.admin.query(`update portal_sessions set revoked_at = now() where token_hash = $1`, [hashToken(sid)]);
 export const inPortal = <T>(db: Db, s: PortalSession, fn: (q: Q) => Promise<T>) => db.tx({ firmId: s.firmId, portal: s.accountId }, fn);
 
+/** Header data for every signed-in portal page: firm, client name, and matters for the switcher. */
+export async function shellInfo(q: Q) {
+  const [me] = await q.query(`select display_name, email from portal_accounts where id = app_portal()`);
+  const [{ firm }] = await q.query(`select portal_firm() firm`);
+  const matters = await q.query(`select id, number, title from portal_matters()`);
+  return { firm: (firm ?? null) as string | null, name: (me?.display_name ?? '') as string, email: (me?.email ?? '') as string, matters: matters as { id: string; number: string; title: string }[] };
+}
+/** What is waiting for the client on one matter, under the scopes they were granted. */
+async function pending(q: Q, m: any) {
+  const can = (x: Scope) => m.scopes.includes(x);
+  return {
+    tasks: can('tasks') ? await q.query(`select id, title, due_on::text due_on from portal_client_tasks where matter_id = $1 and account_id = app_portal() and status = 'open' order by due_on nulls last, title`, [m.id]) : [],
+    toSign: can('signatures') ? (await q.query(`select * from portal_envelopes($1)`, [m.id])).filter((e: any) => e.status === 'sent' && !e.signed) : [],
+    payable: can('invoices') ? await q.query(`select id, number, amount_cents::bigint amount_cents, due_on::text due_on from portal_invoices($1) where status in ('sent','partially_paid')`, [m.id]) : [],
+    unread: can('messages') ? Number((await q.query(`select count(*)::int n from portal_messages where matter_id = $1 and account_id = app_portal() and direction = 'to_client' and read_at is null`, [m.id]))[0].n) : 0,
+  };
+}
+export type Need = { matterId: string; number: string; kind: 'message' | 'task' | 'sign' | 'pay'; label: string; due: string | null; href: string };
+function needsOf(m: any, p: Awaited<ReturnType<typeof pending>>): Need[] {
+  const at = (h: string) => `/portal/matters/${m.id}#${h}`;
+  return [
+    ...(p.unread ? [{ matterId: m.id, number: m.number, kind: 'message' as const, label: p.unread === 1 ? '1 new message from your firm' : `${p.unread} new messages from your firm`, due: null, href: at('messages') }] : []),
+    ...p.toSign.map((e: any) => ({ matterId: m.id, number: m.number, kind: 'sign' as const, label: `Sign ${e.title}`, due: null, href: at('signing') })),
+    ...p.payable.map((i: any) => ({ matterId: m.id, number: m.number, kind: 'pay' as const, label: `Pay invoice ${i.number}`, due: i.due_on, href: at('invoices') })),
+    ...p.tasks.map((t: any) => ({ matterId: m.id, number: m.number, kind: 'task' as const, label: t.title, due: t.due_on, href: at('todos') })),
+  ];
+}
 export async function home(q: Q) {
   const [me] = await q.query(`select id, display_name, email from portal_accounts where id = app_portal()`);
-  return { me, matters: await q.query(`select * from portal_matters()`), consent: me ? await consented(q, me.id) : false };
+  const [{ firm }] = await q.query(`select portal_firm() firm`);
+  const matters = await q.query(`select * from portal_matters()`);
+  const needs: Need[] = [];
+  for (const m of matters) { const n = needsOf(m, await pending(q, m)); m.needs = n.length; needs.push(...n); }
+  needs.sort((x, y) => (x.due ?? '9999') < (y.due ?? '9999') ? -1 : (x.due ?? '9999') > (y.due ?? '9999') ? 1 : 0);
+  return { me, firm: firm as string | null, matters, needs, consent: me ? await consented(q, me.id) : false };
 }
 export const CLIENT_STAGE: Record<string, string> = { inquiry: 'Received', triage: 'Being reviewed', conflict_review: 'Being reviewed', engagement: 'Engagement', opening: 'Opening', active: 'In progress', closing: 'Wrapping up', closed: 'Closed', reopened: 'In progress', retention: 'Closed', declined: 'Closed' };
+/** The client-facing progress steps, in order. Internal stages map onto these; nothing internal is shown. */
+export const CLIENT_STEPS = ['Received', 'Being reviewed', 'Engagement', 'Opening', 'In progress', 'Wrapping up', 'Closed'] as const;
 /** The client's own trust ledger on this matter, per account, with a running balance and what is still clearing. */
 function trustStatement(rows: any[]) {
   const accounts = new Map<string, { name: string; balanceCents: number; clearingCents: number; entries: any[] }>();
@@ -201,16 +293,63 @@ export async function matterView(q: Q, matterId: string) {
   const [m] = await q.query(`select * from portal_matters() where id = $1`, [matterId]);
   if (!m) throw new Forbidden('Not available.');
   const can = (s: Scope) => m.scopes.includes(s);
-  return {
-    matter: { id: m.id, number: m.number, title: m.title, stage: can('progress') ? CLIENT_STAGE[m.stage] ?? 'In progress' : null }, scopes: m.scopes as string[],
-    messages: can('messages') ? await q.query(`select direction, body, created_at from portal_messages where matter_id = $1 order by created_at`, [matterId]) : [],
+  const [{ firm }] = await q.query(`select portal_firm() firm`);
+  const stage = can('progress') ? CLIENT_STAGE[m.stage] ?? 'In progress' : null;
+  const v = {
+    firm: firm as string | null,
+    matter: { id: m.id, number: m.number, title: m.title, stage, declined: m.stage === 'declined' }, scopes: m.scopes as string[],
+    messages: can('messages') ? await q.query(`select direction, body, created_at, read_at from portal_messages where matter_id = $1 order by created_at`, [matterId]) : [],
     documents: can('documents') ? await q.query(`select * from portal_documents($1)`, [matterId]) : [],
-    tasks: can('tasks') ? await q.query(`select id, title, due_on::text due_on, status from portal_client_tasks where matter_id = $1 order by status, due_on`, [matterId]) : [],
+    tasks: can('tasks') ? await q.query(`select id, title, due_on::text due_on, status, completed_at from portal_client_tasks where matter_id = $1 order by status, due_on`, [matterId]) : [],
     invoices: can('invoices') ? await q.query(`select id, number, status, amount_cents::bigint amount_cents, due_on::text due_on from portal_invoices($1)`, [matterId]) : [],
     envelopes: can('signatures') ? await q.query(`select * from portal_envelopes($1)`, [matterId]) : [],
-    appointments: can('scheduling') ? await q.query(`select requested_for, note, status from portal_appointments where matter_id = $1 order by requested_for`, [matterId]) : [],
+    appointments: can('scheduling') ? await q.query(`select id, requested_for, note, status, created_at from portal_appointments where matter_id = $1 order by requested_for`, [matterId]) : [],
     trust: can('trust') ? trustStatement(await q.query(`select account, effective_on::text effective_on, kind, memo, payee, change_cents::bigint change_cents, clears_on::text clears_on, held from portal_trust_ledger($1)`, [matterId])) : null,
+    uploads: can('uploads') ? await q.query(`select id, filename, size_bytes, status, reason, created_at, decided_at from portal_uploads where matter_id = $1 and account_id = app_portal() order by created_at desc`, [matterId]) : [],
+    needs: needsOf(m, await pending(q, m)),
+    activity: [] as { at: string; text: string }[],
   };
+  // Recent activity, built only from what this client can already see on this page.
+  const iso = (d: any) => new Date(d).toISOString();
+  const act: { at: string; text: string }[] = [
+    ...v.messages.map((x: any) => ({ at: iso(x.created_at), text: x.direction === 'to_client' ? 'Your firm sent a message' : 'You sent a message' })),
+    ...v.documents.map((x: any) => ({ at: iso(x.shared_at), text: `Your firm shared ${x.title} (revision ${x.revision})` })),
+    ...v.tasks.filter((x: any) => x.completed_at).map((x: any) => ({ at: iso(x.completed_at), text: `You completed: ${x.title}` })),
+    ...v.uploads.map((x: any) => ({ at: iso(x.created_at), text: `You sent ${x.filename}` })),
+    ...v.uploads.filter((x: any) => x.decided_at).map((x: any) => ({ at: iso(x.decided_at), text: `Your firm ${x.status === 'accepted' ? 'added' : 'returned'} ${x.filename}` })),
+    ...v.appointments.map((x: any) => ({ at: iso(x.created_at), text: 'You asked for an appointment' })),
+  ];
+  v.activity = act.sort((x, y) => y.at.localeCompare(x.at)).slice(0, 8);
+  return v;
+}
+export const STEP_INDEX = (stage: string | null) => stage ? CLIENT_STEPS.indexOf(stage as any) : -1;
+/** Firm messages on this matter count as read once the client has opened it. */
+export async function markRead(q: Q, matterId: string) {
+  const [{ n }] = await q.query(`select portal_mark_read($1) n`, [matterId]);
+  return Number(n);
+}
+export const PENDING_UPLOADS_MAX = 10;
+/** A file for the firm. It waits for review; it is not part of the matter until a team member accepts it. */
+export async function clientUpload(q: Q, blobs: BlobStore, s: PortalSession, matterId: string, f: Upload, note: string) {
+  const [{ ok }] = await q.query(`select portal_can(app_portal(), $1, 'uploads') ok`, [matterId]);
+  if (!ok) throw new Forbidden('Not available.');
+  const type = checkUpload(f);
+  const [{ n }] = await q.query(`select count(*)::int n from portal_uploads where matter_id = $1 and account_id = app_portal() and status = 'received'`, [matterId]);
+  if (n >= PENDING_UPLOADS_MAX) throw new Conflict(`You have ${n} files waiting for your firm to review. Wait for them to be reviewed before sending more.`);
+  const [{ allowed }] = await q.query(`select rate_hit($1, 3600, 30) allowed`, ['portal:upload:' + s.accountId]);
+  if (!allowed) throw new Conflict('Too many files in the last hour. Try again later.');
+  const id = randomUUID();
+  const stored = await blobs.put(s.firmId, `portal-upload/${id}`, f.bytes);
+  const name = f.filename.trim().slice(0, 160) || 'file';
+  await q.query(`insert into portal_uploads(id, firm_id, matter_id, account_id, filename, content_type, size_bytes, sha256, storage_key, note) values ($1, app_firm(), $2, app_portal(), $3, $4, $5, $6, $7, $8)`,
+    [id, matterId, name, type, stored.size, stored.sha256, stored.storageKey, note.trim().slice(0, 500) || null]);
+  await q.query(`insert into audit_events(firm_id, actor_agent, action, subject_type, subject_id, matter_id, data) values (app_firm(), 'client-portal', 'portal.upload_received', 'portal_upload', $1, $2, $3)`,
+    [id, matterId, JSON.stringify({ size: stored.size, type, sha256: stored.sha256 })]);
+  return id;
+}
+export async function cancelAppointment(q: Q, appointmentId: string) {
+  const r = await q.query(`update portal_appointments set status = 'cancelled' where id = $1 and account_id = app_portal() and status = 'requested' returning id`, [appointmentId]);
+  if (!r.length) throw new Conflict('That request is not waiting any more.');
 }
 export async function clientMessage(q: Q, matterId: string, body: string) {
   const text = body.trim();

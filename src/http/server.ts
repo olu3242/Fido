@@ -405,6 +405,7 @@ function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, sta
        { href: '/app/agents', label: 'Agents', key: 'agents' },
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }, { href: '/app/admin/workflows', label: 'Workflow templates', key: 'workflows' }, { href: '/app/admin/policies', label: 'Policies', key: 'policies' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'finance') ? [{ href: '/app/trust', label: 'Trust accounting', key: 'trust' }] : []),
+       ...(a.actor.roles.some(r => ['owner', 'manager', 'lawyer', 'paralegal'].includes(r)) ? [{ href: '/app/portal', label: 'Client portal', key: 'portal' }] : []),
        { href: '/app/documents', label: 'Documents', key: 'documents' },
        { href: '/app/reports', label: 'Reports', key: 'reports' },
        ...(a.actor.roles.some(r => ['owner', 'manager', 'lawyer', 'paralegal'].includes(r)) ? [{ href: '/app/admin/clauses', label: 'Clause library', key: 'clauses' }] : []),
