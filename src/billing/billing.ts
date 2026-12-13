@@ -144,8 +144,12 @@ export async function sendInvoice(q: Q, a: Actor, invoiceId: string, dueOn: stri
   await q.query(`update invoices set status = 'sent', sent_at = now(), due_on = $2 where id = $1`, [invoiceId, dueOn]);
   await syncMatter(q, invoiceId);
   await audit(q, a, 'invoice.sent', 'invoice', invoiceId, inv.matter_id, { due_on: dueOn, version: inv.version, has_email: !!inv.email });
-  return inv.email ? { to: inv.email, kind: 'client_invoice', idempotencyKey: `invoice:${invoiceId}:v${inv.version}`, subject: `Invoice ${inv.number}`,
-    text: `Invoice ${inv.number} for ${(num(inv.amount_cents) / 100).toFixed(2)} USD is ready. Sign in to your client portal to view it. (Synthetic demo; mock email.)` } : null;
+  if (!inv.email) return null;
+  // Point to the portal only when this client can actually see the invoice there (active grant with 'invoices').
+  const [{ portal }] = await q.query(`select portal_shows_invoices($1) portal`, [inv.matter_id]);
+  return { to: inv.email, kind: 'client_invoice', idempotencyKey: `invoice:${invoiceId}:v${inv.version}`, subject: `Invoice ${inv.number}`,
+    text: `Invoice ${inv.number} for ${(num(inv.amount_cents) / 100).toFixed(2)} USD is ready. ` + (portal
+      ? 'Sign in to your client portal to view and pay it.' : 'Your firm will send payment instructions.') + ' (Synthetic demo; mock email.)' };
 }
 export async function balance(q: Q, invoiceId: string) {
   const [r] = await q.query(`select i.amount_cents::bigint total,

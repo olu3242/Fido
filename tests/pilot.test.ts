@@ -187,6 +187,9 @@ test('PILOT: inquiry to retention on a published workflow, 13 agents on real eve
   }
   const blockers = await run(RESP, q => W.closeoutBlockers(q, id));
   for (const b of blockers) assert.doesNotMatch(b, /task/i, `remaining blocker: ${b}`);
+  // The client's portal message is still unread: closure waits until the team has read it.
+  assert.ok(blockers.some(b => /client portal: 1 unread client message/.test(b)), 'unread client message blocks closure');
+  await run(RESP, (q, a) => P.markClientRead(q, a, id));
   // Candidate deadlines block closure until a lawyer on the matter verifies or rejects each one.
   for (const d of await w.db.admin.query(`select id, source_revision from deadlines where matter_id = $1 and status = 'candidate'`, [id]))
     await run(RESP, (q, a) => W.confirmDeadline(q, a, d.id, 'rejected', d.source_revision));

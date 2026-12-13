@@ -1,7 +1,7 @@
 // Server-rendered workspace views. No client JS required; all data is already authorized.
 import { html, raw, type Html } from './html.ts';
 import { WORKSPACES, type Workspace } from '../domain/policy.ts';
-import type { Actor, Blocker, MatterSummary } from '../workspaces/read.ts';
+import { waitingText, waitingTotal, type Actor, type Blocker, type MatterSummary } from '../workspaces/read.ts';
 import { head, kpi, kpiRow, meters, tag } from './ui.ts';
 
 const STAGE: Record<string, string> = {
@@ -94,6 +94,16 @@ function tasksList(tasks: any[], empty = 'No open tasks.') {
   if (!tasks.length) return html`<p class="empty">${empty}</p>`;
   return html`<ul class="list">${tasks.map(t => html`<li><a href="/app/matters/${t.matter_id}">${t.number}</a> ${t.title}<small class="${t.overdue ? 'late' : ''}">${t.due_on ? 'Due ' + t.due_on : 'No due date'}${t.overdue ? ' · overdue' : ''}</small></li>`)}</ul>`;
 }
+/** Matters where a client is waiting on the firm in the portal. Links go to the matter's portal panel. */
+function clientsList(ms: MatterSummary[], empty = 'No client is waiting on the firm.') {
+  if (!ms.length) return html`<p class="empty">${empty}</p>`;
+  return html`<ul class="list">${ms.map(m => html`<li><a href="/app/matters/${m.id}#portal">${m.number}</a> ${m.title}
+    <small>${tag(waitingText(m.portal!), m.stage === 'closing' ? 'bad' : 'warn')} ${m.portal!.uploads ? 'Files stay out of the matter until someone accepts them.' : ''}</small></li>`)}</ul>`;
+}
+const clientsCard = (ms: MatterSummary[], title = 'Clients waiting in the portal', empty?: string) =>
+  html`<section class="card" id="clients">${head(title, html`<span class="hint">${ms.length}</span>`)}${clientsList(ms, empty)}<p class="hint"><a href="/app/portal">Open the client portal page</a></p></section>`;
+const waitingKpi = (ms: MatterSummary[], sub = 'matters with client items') => { const n = ms.reduce((t, m) => t + waitingTotal(m.portal), 0);
+  return kpi('Client items waiting', n, n ? `${ms.length} ${sub}` : 'none', n ? 'warn' : 'ok'); };
 function reviewList(rs: any[]) {
   if (!rs.length) return html`<p class="empty">Nothing awaiting your decision.</p>`;
   return html`<ul class="list">${rs.map(r => html`<li><a href="/app/matters/${r.matter_id}#actions">${r.number}</a> ${r.kind.replace(/_/g, ' ')}
@@ -111,7 +121,7 @@ export function ownerView(d: any) {
   return page('Owner dashboard', 'Firm policy, AI controls and authorized reporting.', html`
   ${kpiRow([kpi('Open matters', d.matters.length, 'you can see'), kpi('Restricted matters (no access)', d.restrictedHidden, 'counted, not shown', 'info'),
     kpi('Stale approvals', d.staleCaught, 'caught after evidence changed', d.staleCaught ? 'warn' : undefined), kpi('Agent proposals', d.agentProposals, 'awaiting review', d.agentProposals ? 'info' : undefined),
-    kpi('Missing owner or next action', d.br1.length, d.br1.length ? 'needs attention' : 'none', tone(d.br1.length))])}
+    kpi('Missing owner or next action', d.br1.length, d.br1.length ? 'needs attention' : 'none', tone(d.br1.length)), waitingKpi(d.clients)])}
   <p class="hint">Restricted matters are counted, not shown. Owners open them only with an explicit grant.</p>
   <div class="pa-grid">
     <section class="card">${head('By stage', html`<span class="hint">${open} open</span>`)}${meters(stages.map(([s, v]) => ({ label: STAGE[s] ?? s, n: v })), open, 'Open matters by stage', 'No open matters.')}</section>
@@ -124,9 +134,10 @@ export function managerView(d: any) {
   const max = Math.max(1, ...d.staffing.map((s: any) => s.responsible + s.reviewing + s.assigned));
   return page('Practice manager dashboard', 'Staffing, routing, coverage and escalation.', html`
   ${kpiRow([kpi('Awaiting routing', d.routing.length, 'inquiries without a lawyer', d.routing.length ? 'warn' : 'ok'), kpi('Overdue next actions', d.overdue.length, d.overdue.length ? 'past due' : 'none', tone(d.overdue.length)),
-    kpi('Missing owner or next action', d.br1.length, d.br1.length ? 'needs attention' : 'none', tone(d.br1.length)), kpi('Restricted matters (no access)', d.restrictedHidden, 'counted, not shown', 'info')])}
+    kpi('Missing owner or next action', d.br1.length, d.br1.length ? 'needs attention' : 'none', tone(d.br1.length)), kpi('Restricted matters (no access)', d.restrictedHidden, 'counted, not shown', 'info'), waitingKpi(d.clients)])}
   <section class="card">${head('Route intake', n(d.routing))}${matterTable(d.routing, 'Every inquiry has a responsible lawyer.')}</section>
   <section class="card">${head('Overdue next actions', n(d.overdue))}${matterTable(d.overdue, 'Nothing overdue.')}</section>
+  ${clientsCard(d.clients)}
   <section class="card">${head('Lawyer coverage', html`<span class="hint">Assignments per lawyer</span>`)}
     <div class="m-notes">${meters(d.staffing.map((s: any) => ({ label: s.name, n: s.responsible + s.reviewing + s.assigned, figure: String(s.responsible + s.reviewing + s.assigned),
       note: `${s.responsible} responsible · ${s.reviewing} reviewing · ${s.assigned} assigned` })), max, 'Assignments per lawyer', 'No lawyers yet.')}</div>
@@ -135,7 +146,8 @@ export function managerView(d: any) {
 export function lawyerView(d: any) {
   return page('Lawyer workspace', 'Your matters, reviews and deadlines to confirm.', html`
   ${kpiRow([kpi('Reviews', d.reviews.length, 'awaiting your decision', d.reviews.length ? 'info' : undefined), kpi('Candidate deadlines', d.deadlines.length, 'unverified until you confirm', d.deadlines.length ? 'warn' : 'ok'),
-    kpi('My matters', d.matters.length, 'current assignments'), kpi('Overdue tasks', late(d.tasks), `of ${d.tasks.length} open`, tone(late(d.tasks)))])}
+    kpi('My matters', d.matters.length, 'current assignments'), kpi('Overdue tasks', late(d.tasks), `of ${d.tasks.length} open`, tone(late(d.tasks))), waitingKpi(d.clients, 'of your matters')])}
+  ${d.clients.length ? clientsCard(d.clients, 'Clients waiting on you') : ''}
   <div class="pa-grid"><section class="card">${head('Review queue', n(d.reviews))}${reviewList(d.reviews)}</section>
   <section class="card">${head('Candidate deadlines to confirm', n(d.deadlines))}${d.deadlines.length ? html`<ul class="list">${d.deadlines.map((x: any) => html`<li><a href="/app/matters/${x.matter_id}#deadlines">${x.number}</a> ${x.title} · <b>${x.due_on}</b>
     <small>${tag('Candidate · unverified', 'warn')} ${x.doc_title} r${x.source_revision}, ${x.source_location}</small></li>`)}</ul>` : html`<p class="empty">No candidate deadlines.</p>`}</section></div>
@@ -153,8 +165,9 @@ export function intakeView(d: any) {
 export function paralegalView(d: any) {
   const due = d.tasks.filter((t: any) => t.due_on).length;
   return page('Paralegal tasks', 'Work assigned to you across your matters.', html`
-  ${kpiRow([kpi('Open tasks', d.tasks.length, 'assigned to you'), kpi('Overdue', late(d.tasks), late(d.tasks) ? 'past due' : 'none', tone(late(d.tasks))), kpi('With a due date', due, `${d.tasks.length - due} without`)])}
-  <section class="card">${head('My tasks', n(d.tasks))}${tasksList(d.tasks)}</section>`);
+  ${kpiRow([kpi('Open tasks', d.tasks.length, 'assigned to you'), kpi('Overdue', late(d.tasks), late(d.tasks) ? 'past due' : 'none', tone(late(d.tasks))), kpi('With a due date', due, `${d.tasks.length - due} without`), waitingKpi(d.clients, 'of your matters')])}
+  <section class="card">${head('My tasks', n(d.tasks))}${tasksList(d.tasks)}</section>
+  ${clientsCard(d.clients, 'Clients waiting on your matters')}`);
 }
 export function financeView(d: any) {
   const unpaid = d.invoices.filter((i: any) => !['paid', 'void', 'refunded'].includes(i.status));
@@ -241,5 +254,16 @@ export function matterView(w: any, panel?: Html) {
   <section class="card"><h2>Timeline</h2><ol class="tl">${w.timeline.map((e: any) => html`<li><time>${when(e.at)}</time><b>${e.action}</b> <span class="muted">by ${e.actor ?? 'system'}</span>${e.detail ? html`<small>${e.detail}</small>` : ''}</li>`)}</ol></section>`;
 }
 
+export function inboxView(items: any[], csrf: string, ok?: string) {
+  const pending = items.filter(i => i.status === 'pending').length;
+  const markAll = html`<form method="post" action="/app/notifications/read"><input type="hidden" name="_csrf" value="${csrf}"><button class="btn sm">Mark all read</button></form>`;
+  return page('Notifications', 'Client portal activity, reminders and escalations for you. Only matters you can see appear here.', html`
+  ${ok ? html`<p class="ok" role="status">${ok}</p>` : ''}
+  <section class="card">${head('Inbox', html`${pending ? tag(`${pending} unread`, 'warn') : tag('All read', 'ok')} ${pending ? markAll : ''}`)}
+  ${items.length ? html`<ul class="list inbox">${items.map(i => html`<li class="${i.status === 'pending' ? 'unread' : ''}">${i.urgent ? tag('Urgent', 'bad') : ''}
+    ${i.matter_id ? html`<a href="/app/matters/${i.matter_id}${/^Client portal/.test(i.body) ? '#portal' : ''}">${i.body}</a>` : i.body}
+    <small>${new Date(i.created_at).toISOString().slice(0, 16).replace('T', ' ')} UTC${i.status === 'pending' ? ' · unread' : ''}</small></li>`)}</ul>` : html`<p class="empty">No notifications.</p>`}
+  </section>`);
+}
 export const notFoundView = () => page('Not found', 'This matter does not exist or you do not have access to it.', html`<p><a href="/app">Back to your workspace</a></p>`);
 export const forbiddenView = (msg: string) => page('Not available', msg, html`<p><a href="/app">Back to your workspace</a></p>`);

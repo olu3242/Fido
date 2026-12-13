@@ -74,12 +74,32 @@ Brand tokens from `docs/BRAND.md`: navy #13233F, indigo #3447AA, amber #E9AD49, 
 - **Motion and contrast:** `prefers-reduced-motion` and `forced-colors` are respected.
 - **Layout audit:** in Chromium at 1360 px and 390 px, no overlap, no squeezed text, no unlabelled pill and no page overflow, on all five pages (`portal_v2`).
 
-## 7. Still out of scope or blocked
+## 7. Integration map: portal → Fido (migration 028, `tests/portal_wiring.test.ts`)
+Every client action lands in a portal table, writes an audit event (which the outbox picks up for agents), and reaches the matter team through the surfaces below. Nothing a client sends changes a matter record on its own: files become documents only when a team member accepts them, and agents only propose.
+
+| Client action (portal) | Record and audit event | Team notification (in-app) | Workspace and matter surface | Escalation (`client_waiting`) | Closeout | Agent |
+|---|---|---|---|---|---|---|
+| Sends a message | `portal_messages` (`from_client`), `portal.message_received` | "Client portal: new client message on M-…" to current team members who can see the matter (responsible, assigned, team, backup) | `client_waiting` warn blocker on the matter; "Clients waiting" card and KPI for lawyer, paralegal, manager, owner; `/app/portal` queue | Unread longer than the policy's hours → urgent notice to the chosen role, once per item and recipient | Unread client messages block closure | Communication agent drafts a reply for staff to send (proposal only) |
+| Sends a file | `portal_uploads` (`received`), `portal.upload_received` | "…client file to review…" | Same; "Files stay out of the matter until someone accepts them" | Pending longer than the policy's hours | Unreviewed files block closure | None until accepted; accepted file is a normal document upload (`document.uploaded`) → deadline and document agents |
+| Requests an appointment | `portal_appointments` (`requested`) | "…appointment request…" | Same | Unanswered longer than the policy's hours | Unanswered requests block closure | None |
+| Pays an invoice | Payment intent through billing (`portal:<account>:<key>`) | Finance queue (existing) | Payment blocker until finance verifies; mock never counts as confirmation | Existing payment rules | Existing payment blockers | Trust agent (existing, on `invoice.sent`) |
+| Signs (mock) | `signing_envelopes` completed, `envelope.completed` (simulated) | None | Matter timeline | None | None | None |
+
+Rules the wiring keeps:
+- **Walls:** notifications and escalations go only to people for whom `can_see_matter()` is true. Owners and managers get no automatic access to restricted matters; their dashboards count only matters they can see.
+- **No client content in notices:** the notice names the kind of item and the matter number, never the message or file name.
+- **No floods:** a new notice of the same kind is not added while an earlier one is unread.
+- **Inbox:** `/app/notifications` lists the person's own notices (RLS policy `recipient`). The navigation shows the unread count. Marking read changes only the status.
+- **Finance:** finance sees billing only. The invoice email points to the portal only when `portal_shows_invoices()` is true: an active grant with the `invoices` scope for that client's account. Otherwise it says the firm will send payment instructions. Finance never reads grant rows.
+- **Compliance agent:** its closeout read counts client items waiting. In 028, `portal_appointments` gained the same system read clause `portal_messages` got in 019.
+
+## 8. Still out of scope or blocked
 - **Not built:**
   - malware scanning of client files (accept is a human step; types are checked by content);
   - live email (Resend domain) and live payments and signing (G13, G06);
   - multi-language portal text;
   - client-chosen notification frequency;
+  - email or push delivery of staff notifications (in-app inbox only; `routine_notifications` digest preference is stored but not delivered);
   - a client-side search;
   - SMS.
 - **Firm and legal decisions:** portal terms text (`CONSENT_VERSION` is a draft pending firm and legal approval).

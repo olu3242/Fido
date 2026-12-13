@@ -444,6 +444,12 @@ export async function closeoutBlockers(q: Q, matterId: string): Promise<string[]
   if (snap && Number(snap.balance_cents) !== 0) out.push(`external trust balance (${snap.authority}) is not zero`);
   const [led] = await q.query(`select coalesce(sum(-l.amount_cents), 0)::bigint bal from trust_journal_lines l join trust_ledger_accounts la on la.id = l.account_id where la.kind = 'client' and la.matter_id = $1`, [matterId]);
   if (Number(led?.bal ?? 0) !== 0) out.push('native trust ledger balance is not zero');
+  const [cw] = await q.query(`select (select count(*) from portal_messages where matter_id = $1 and direction = 'from_client' and read_at is null)::int unread,
+      (select count(*) from portal_uploads where matter_id = $1 and status = 'received')::int uploads,
+      (select count(*) from portal_appointments where matter_id = $1 and status = 'requested')::int appointments`, [matterId]);
+  const waiting = [cw.unread && `${cw.unread} unread client message${cw.unread === 1 ? '' : 's'}`, cw.uploads && `${cw.uploads} client file${cw.uploads === 1 ? '' : 's'} not reviewed`,
+    cw.appointments && `${cw.appointments} appointment request${cw.appointments === 1 ? '' : 's'} not answered`].filter(Boolean);
+  if (waiting.length) out.push('client portal: ' + waiting.join(', '));
   return out;
 }
 export async function beginClosing(q: Q, a: Actor, matterId: string) {

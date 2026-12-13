@@ -319,3 +319,7 @@ fieldset{min-width:0;display:grid;gap:6px}
   .pt-steps li::before{display:none}.pt-needs a{grid-template-columns:auto minmax(0,1fr)}.pt-needs time{grid-column:2}}
 @media (prefers-reduced-motion:reduce){.pt-mcard,.pt-needs a{transition:none}.pt-mcard:hover{transform:none}}
 @media (forced-colors:active){.pt-bar-p{border:1px solid CanvasText}.pt-bar-p i,.pt-steps li.done i,.pt-steps li.now i{background:Highlight;forced-color-adjust:none}}
+
+/* staff inbox (portal wiring) */
+.inbox li.unread>a{font-weight:600}
+.inbox li.unread{box-shadow:inset 3px 0 0 #E9AD49;padding-left:10px}
