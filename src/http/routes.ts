@@ -10,7 +10,7 @@ import * as TF from '../trust/feeds.ts';
 import { trustView, reconView, matterLedgerView } from './views_trust.ts';
 import * as M from '../migrate/service.ts';
 import { migrateView } from './views_migrate.ts';
-import { send } from './server.ts';
+import { demoOpen, send } from './server.ts';
 import * as O from '../workflow/ops.ts';
 import type { OpsCtx } from './views_ops.ts';
 import { eligibleReviewers } from '../domain/policy.ts';
@@ -78,7 +78,7 @@ export const extraRoutes = {
       return true;
     }
     if (path === '/app/portal') {
-      try { view('Client portal', VP.firmPortalView(await R.inSession(c.db, auth.session, q => P.firmPortal(q, auth.actor)), auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'portal'); }
+      try { view('Client portal', VP.firmPortalView({ ...(await R.inSession(c.db, auth.session, q => P.firmPortal(q, auth.actor))), demo: demoOpen(auth) }, auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'portal'); }
       catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>Client portal access is managed by the matter team.</p></header>`, undefined, 403); }
       return true;
     }
@@ -328,7 +328,7 @@ export const extraRoutes = {
       }
       return false;
     }
-    const pt = path.match(/^\/app\/matters\/([0-9a-f-]{36})\/portal\/([a-z]+)$/);
+    const pt = path.match(/^\/app\/matters\/([0-9a-f-]{36})\/portal\/([a-z]+(?:-[a-z]+)?)$/);
     if (pt && UUID.test(pt[1])) {
       const id = pt[1], to = `/app/matters/${id}#portal`;
       const mail = async (ok: string, cmd: string, fn: (q: Q) => Promise<any>) => {
@@ -353,6 +353,15 @@ export const extraRoutes = {
         case 'accept': return run(to, 'Added to the matter documents. The client sees it as added.', 'portal.accept', q => P.acceptUpload(q, c.blobs, actor, f.get('upload') ?? '', f.get('title') ?? ''));
         case 'reject': return run(to, 'Returned to the client with your reason.', 'portal.reject', q => P.rejectUpload(q, actor, f.get('upload') ?? '', f.get('reason') ?? ''));
         case 'read': return run(to, 'Client messages marked read.', 'portal.read', q => P.markClientRead(q, actor, id));
+        case 'demo-open': {
+          // Demo only (see P.demoOpenAsClient). The one-time link goes straight to this browser and is never stored.
+          try {
+            const t = await W.inCommand(c.db, session, q => P.demoOpenAsClient(q, actor, auth.method, id, f.get('account') ?? ''));
+            c.res.writeHead(303, { location: `/portal/accept?token=${encodeURIComponent(t)}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+            c.res.end();
+          } catch (e) { back(to, e); }
+          return true;
+        }
       }
       return false;
     }

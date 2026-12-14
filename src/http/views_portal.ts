@@ -16,7 +16,10 @@ const UPL: Record<string, [string, Tone]> = { received: ['To review', 'warn'], a
 const ACCT: Record<string, Tone> = { active: 'ok', invited: 'info', disabled: 'bad' };
 const hidden = (name: string, value: string) => html`<input type="hidden" name="${name}" value="${value}">`;
 
-export function portalPanel(s: any, matterId: string, csrf: string): Html {
+const demoBtn = (base: string, csrf: string, accountId: string) =>
+  html`<form method="post" action="${base}/demo-open" class="inl" target="_blank" rel="noopener">${k(csrf)}${hidden('account', accountId)}<button class="btn sm">Open as client (demo)</button></form>`;
+
+export function portalPanel(s: any, matterId: string, csrf: string, demo = false): Html {
   const base = `/app/matters/${matterId}/portal`;
   const active = s.grants.filter((g: any) => !g.revoked_at && g.status !== 'disabled');
   const unread = s.messages.filter((m: any) => m.direction === 'from_client' && !m.read_at);
@@ -36,7 +39,8 @@ export function portalPanel(s: any, matterId: string, csrf: string): Html {
     </div>` : ''}
     <h3>Access</h3>
     ${s.grants.length ? html`<div class="scroll"><table class="tbl"><thead><tr><th>Client</th><th>Shared</th><th>Status</th><th></th></tr></thead><tbody>${s.grants.map((g: any) => html`<tr><td class="pa-mail">${g.email}</td><td>${g.scopes.map((x: string) => LABEL[x] ?? x).join(', ')}</td>
-      <td>${g.revoked_at ? tag('Revoked', 'mute') : tag(g.status, ACCT[g.status] ?? 'info')}</td><td>${g.revoked_at ? '' : f(`${base}/revoke`, csrf, hidden('grant', g.id), 'Revoke')}</td></tr>`)}</tbody></table></div>` : html`<p class="empty">No portal access yet.</p>`}
+      <td>${g.revoked_at ? tag('Revoked', 'mute') : tag(g.status, ACCT[g.status] ?? 'info')}</td><td><span class="cl-acts">${g.revoked_at ? '' : f(`${base}/revoke`, csrf, hidden('grant', g.id), 'Revoke')}${demo && !g.revoked_at && g.status !== 'disabled' ? demoBtn(base, csrf, g.account_id) : ''}</span></td></tr>`)}</tbody></table></div>
+    ${demo && active.length ? html`<p class="hint">${tag('Demo', 'info')} “Open as client” signs this browser in to the portal as that client with a one-time link, so you can see their side. Sample firms only; off in production. Recorded in the matter history.</p>` : ''}` : html`<p class="empty">No portal access yet.</p>`}
     <details class="pp-more"${s.grants.length ? '' : raw(' open')}><summary>Grant access or change what is shared</summary>
     ${f(`${base}/invite`, csrf, html`<label>Client email <input type="email" name="email" required></label>
       <fieldset class="pa-checks"><legend>Share</legend>${Object.entries(LABEL).map(([v, l]) => html`<label class="ck"><input type="checkbox" name="scope" value="${v}" ${DEFAULT.includes(v) ? 'checked' : ''}> ${l}</label>`)}</fieldset>
@@ -69,9 +73,10 @@ export function firmPortalView(d: any, csrf: string, ok: string | null, err: str
       : html`<p class="empty">Nothing is waiting on the firm.</p>`}</section>
   ${d.uploads.length ? html`<section class="card">${head('Files to review', tag(String(d.uploads.length), 'warn'))}<ul class="list">${d.uploads.map((u: any) => html`<li class="cl-row"><span>${u.filename}<small>${u.number} · ${u.email} · ${kb(u.size_bytes)} · ${when(u.created_at)}</small></span><a href="/app/matters/${u.matter_id}#portal">Review</a></li>`)}</ul></section>` : ''}
   <section class="card">${head('Access by matter', html`<span class="hint">${d.grants.length}</span>`)}
-    ${d.grants.length ? html`<div class="scroll"><table class="tbl rt"><thead><tr><th>Matter</th><th>Client</th><th>Shared</th><th>Last sign-in</th></tr></thead><tbody>
+    ${d.grants.length ? html`<div class="scroll"><table class="tbl rt"><thead><tr><th>Matter</th><th>Client</th><th>Shared</th><th>Last sign-in</th>${d.demo ? html`<th></th>` : ''}</tr></thead><tbody>
       ${d.grants.map((g: any) => html`<tr><td data-label="Matter"><a href="/app/matters/${g.matter_id}#portal">${g.number}</a><small>${g.title}</small></td><td data-label="Client" class="pa-mail">${g.email}</td>
-        <td data-label="Shared">${g.scopes.map((x: string) => LABEL[x] ?? x).join(', ')}</td><td data-label="Last sign-in">${g.last_sign_in_at ? when(g.last_sign_in_at) : html`<span class="muted">never</span>`}</td></tr>`)}</tbody></table></div>`
+        <td data-label="Shared">${g.scopes.map((x: string) => LABEL[x] ?? x).join(', ')}</td><td data-label="Last sign-in">${g.last_sign_in_at ? when(g.last_sign_in_at) : html`<span class="muted">never</span>`}</td>${d.demo ? html`<td data-label="">${g.status !== 'disabled' ? demoBtn(`/app/matters/${g.matter_id}/portal`, csrf, g.account_id) : ''}</td>` : ''}</tr>`)}</tbody></table></div>
+      ${d.demo ? html`<p class="hint">${tag('Demo', 'info')} “Open as client” opens the portal in a new tab as that client, with a one-time link. Sample firms only; off in production.</p>` : ''}`
       : html`<p class="empty">No client has portal access on matters you can see. Grant access from a matter's Client portal panel.</p>`}</section>
   <section class="card">${head('Accounts')}
     ${d.accounts.length ? html`<div class="scroll"><table class="tbl rt"><thead><tr><th>Client</th><th>Status</th><th class="num">Active grants</th><th>Last sign-in</th>${d.canDisable ? html`<th></th>` : ''}</tr></thead><tbody>

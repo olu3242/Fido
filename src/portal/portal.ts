@@ -140,6 +140,26 @@ export async function staffPortal(q: Q, matterId: string) {
     documents: await q.query(`select id, title, current_revision from documents where matter_id = $1 and current_revision > 0 and purged_at is null order by title`, [matterId]),
   };
 }
+/** Demo only: lets a staff member on the matter open the portal as a client who has access to it, so the
+ * client side can be seen without a real inbox. Refused unless all hold: not a production deployment, the
+ * staff session is a demo-persona session, the firm is a seeded demo firm, the person manages the portal on
+ * this matter (matter walls apply), and the account has an active grant here and is not disabled. Issues the
+ * same single-use link an email would carry (5 minutes) and records who opened it. */
+export const DEMO_LINK_MINUTES = 5;
+export async function demoOpenAsClient(q: Q, a: Actor, method: string, matterId: string, accountId: string) {
+  if (process.env.FIDO_ENV === 'production') throw new Forbidden('Opening the portal as a client is a demo feature and is off in production.');
+  if (method !== 'demo') throw new Forbidden('Opening the portal as a client is only for demo persona sessions.');
+  await staffOn(q, a, matterId);
+  const [f] = await q.query(`select environment from firms where id = app_firm()`);
+  if (f?.environment !== 'demo') throw new Forbidden('Opening the portal as a client is only for sample demo firms.');
+  const [g] = await q.query(`select a.id, a.status from portal_grants g join portal_accounts a on a.id = g.account_id
+     where g.matter_id = $1 and g.account_id = $2 and g.revoked_at is null`, [matterId, accountId]);
+  if (!g) throw new Conflict('That client has no active access to this matter.');
+  if (g.status === 'disabled') throw new Conflict('That portal account is disabled.');
+  const t = await issueToken(q, accountId, g.status === 'invited' ? 'invitation' : 'sign_in', DEMO_LINK_MINUTES);
+  await audit(q, a, 'portal.demo_opened', 'portal_account', accountId, matterId, { demo: true });
+  return t;
+}
 /** Re-enables a disabled account (owner). An account that never accepted its invitation goes back to invited. */
 export async function enableAccount(q: Q, a: Actor, accountId: string) {
   if (!has(a, 'owner')) throw new Forbidden('Owners re-enable portal accounts.');

@@ -323,3 +323,4 @@ fieldset{min-width:0;display:grid;gap:6px}
 /* staff inbox (portal wiring) */
 .inbox li.unread>a{font-weight:600}
 .inbox li.unread{box-shadow:inset 3px 0 0 #E9AD49;padding-left:10px}
+.btn.sm{padding:5px 10px;font-size:.82rem;white-space:nowrap}
