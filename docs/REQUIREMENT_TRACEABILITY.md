@@ -5,7 +5,7 @@
 - **partial:** some criteria are tested.
 - **missing:** nothing is built.
 
-Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `tests/trust.test.ts`, `LP` = `tests/landing.test.mjs`, `ID` = `tests/identity.test.ts`, `WF` = `tests/workflow.test.ts`, `MG` = `tests/migrate*.test.ts`, `OP` = `tests/ops.test.ts`, `BI` = `tests/billing.test.ts`, `PO` = `tests/portal.test.ts`, `PV` = `tests/portal_v2.test.ts`, `PW` = `tests/portal_wiring.test.ts`, `AG` = `tests/agents.test.ts`, `CM` = `tests/commercial.test.ts`, `RD` = `tests/ops_readiness.test.ts`, `AX` = `tests/app_a11y.test.ts`, `E2E` = `tests/e2e.test.ts`.`MG` = `tests/migrate.test.ts`.
+Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `tests/trust.test.ts`, `LP` = `tests/landing.test.mjs`, `ID` = `tests/identity.test.ts`, `WF` = `tests/workflow.test.ts`, `MG` = `tests/migrate*.test.ts`, `OP` = `tests/ops.test.ts`, `BI` = `tests/billing.test.ts`, `PO` = `tests/portal.test.ts`, `PV` = `tests/portal_v2.test.ts`, `PW` = `tests/portal_wiring.test.ts`, `PD` = `tests/portal_demo.test.ts`, `AG` = `tests/agents.test.ts`, `CM` = `tests/commercial.test.ts`, `RD` = `tests/ops_readiness.test.ts`, `AX` = `tests/app_a11y.test.ts`, `E2E` = `tests/e2e.test.ts`.`MG` = `tests/migrate.test.ts`.
 
 | Req | Acceptance (PRD §5) | Code | Tests | Status |
 |---|---|---|---|---|
@@ -72,6 +72,7 @@ G01–G40 and GOLDEN-01–15 statuses are in GAP_REGISTER.md with their tests.
 | B05 portal | `009_portal.sql`, `src/portal` | PO (4), AX portal | verified (synthetic) |
 | Portal v2 (shell, action centre, client files, read state, firm page) | `027_portal_v2.sql`, `src/portal`, `docs/PORTAL_DESIGN.md` | PV (5) | verified (synthetic) |
 | Portal wired into Fido: team notifications, inbox, workspace cards and matter blocker, closeout, `client_waiting` escalation, compliance read, invoice email truth | `028_portal_wiring.sql`, `src/workspaces/read.ts`, `src/workflow/commands.ts`, `src/billing/billing.ts`, `src/agents/runtime.ts`, `docs/PORTAL_DESIGN.md` §7 | PW (5), PL | verified (synthetic) |
+| Demo: open the portal as a client (sample firms only; refused in production, for non-demo sessions, off the wall, without an active grant) | `src/portal/portal.ts` `demoOpenAsClient`, `src/http/routes.ts`, `views_portal.ts` | PD (2) | verified (synthetic) |
 | B06 billing/payments | `008_billing.sql`, `src/billing` | BI (8), E2E | verified (mock provider) |
 | B07 agents | `010_agents.sql`, `src/agents` | AG (8) | verified (mock model) |
 | B08 commercial | `011_commercial.sql`, `src/commercial` | CM (5) | verified (synthetic) |

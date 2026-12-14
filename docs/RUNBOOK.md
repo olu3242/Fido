@@ -11,7 +11,7 @@ Status: **development and controlled staging only.** No hosting target is approv
 | `/app/platform/ops` | Platform administrators | Readiness, integration modes, background work, security events (24 h). No tenant content. |
 | `/app/platform/readiness` | Platform administrators | Go-live readiness: every item blocked on a credential, provider choice, legal review or certification, what it needs, and which settings are set (names only, never values). Changes nothing. |
 | `/app/notifications` | Every staff member | Their own in-app notifications: client portal activity on their matters, reminders, escalations. Restricted matters they can no longer see drop out. Mark one or all read. |
-| `/app/portal` | Lawyers, paralegals, managers, owners | Client portal across visible matters: unread client messages, files waiting for review, appointment requests, access by matter with last sign-in, accounts. Owner only: disable (ends sessions at once) and re-enable. |
+| `/app/portal` | Lawyers, paralegals, managers, owners | Client portal across visible matters: unread client messages, files waiting for review, appointment requests, access by matter with last sign-in, accounts. Owner only: disable (ends sessions at once) and re-enable. Sample demo firms only: "Open as client (demo)" opens the portal as that client in a new tab with a one-time link; never available in production. |
 
 Alert on: `/readyz` 503 for 2 min; `fido_worker_heartbeat_age_seconds > 300`; `fido_jobs_dead` rising; `fido_security_events_last_hour` above baseline; 5xx rate. Tests: `tests/ops_readiness.test.ts`.
 

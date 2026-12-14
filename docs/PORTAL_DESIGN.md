@@ -93,6 +93,12 @@ Rules the wiring keeps:
 - **Finance:** finance sees billing only. The invoice email points to the portal only when `portal_shows_invoices()` is true: an active grant with the `invoices` scope for that client's account. Otherwise it says the firm will send payment instructions. Finance never reads grant rows.
 - **Compliance agent:** its closeout read counts client items waiting. In 028, `portal_appointments` gained the same system read clause `portal_messages` got in 019.
 
+### Demo: open as client
+On sample demo firms, a staff member who manages the portal on a matter can open the portal as a client who has access to it, using "Open as client (demo)" on the matter's Client portal panel or on `/app/portal`. It shows the client side without a real inbox.
+- **How:** it issues the same single-use link an invitation or sign-in email would carry (5 minutes; an invited account still agrees to the terms first) and opens it in a new tab. The link is never stored or logged; the redirect carries `Referrer-Policy: no-referrer`.
+- **Refused unless all hold:** not a production deployment (`FIDO_ENV`); a demo persona session; a seeded demo firm; the person manages the portal on that matter (matter walls apply); the account has an active grant on the matter and is not disabled.
+- **Recorded:** `portal.demo_opened` in the matter history, by person. Tests: `tests/portal_demo.test.ts`.
+
 ## 8. Still out of scope or blocked
 - **Not built:**
   - malware scanning of client files (accept is a human step; types are checked by content);

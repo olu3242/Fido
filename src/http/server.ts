@@ -52,6 +52,8 @@ export const SECURITY_HEADERS = {
 };
 
 export type Ctx = { req: IncomingMessage; res: ServerResponse; url: URL; db: Db; blobs: BlobStore };
+/** The demo "Open as client" control shows only where the server would allow it (P.demoOpenAsClient re-checks). */
+export const demoOpen = (a: { method: string; actor: { environment: string } }) => process.env.FIDO_ENV !== 'production' && a.method === 'demo' && a.actor.environment === 'demo';
 export type Auth = { sessionId: string; session: R.Session; actor: R.Actor; method: S.Method; platform: boolean; csrf: string; onboarding?: boolean };
 
 export function send(res: ServerResponse, status: number, body: string | Buffer, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}) {
@@ -488,7 +490,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
   if (m) {
     const ws = UUID.test(m[1]) ? await R.inSession(c.db, session, q => R.matterWorkspace(q, m[1])) : null;
     if (!ws) return view('Not found', V.notFoundView(), undefined, 404);
-    const panel = ws.summary.access === 'full' ? await R.inSession(c.db, session, async q => html`${VW.workflowPanel(await workflowContext(q, actor, m[1], ws), auth.csrf, msg, err)}${VO.opsPanel(await opsContext(q, m[1]), auth.csrf)}${actor.roles.some(r => ['lawyer', 'paralegal', 'owner', 'manager'].includes(r)) ? VP.portalPanel(await P.staffPortal(q, m[1]), m[1], auth.csrf) : ''}`) : undefined;
+    const panel = ws.summary.access === 'full' ? await R.inSession(c.db, session, async q => html`${VW.workflowPanel(await workflowContext(q, actor, m[1], ws), auth.csrf, msg, err)}${VO.opsPanel(await opsContext(q, m[1]), auth.csrf)}${actor.roles.some(r => ['lawyer', 'paralegal', 'owner', 'manager'].includes(r)) ? VP.portalPanel(await P.staffPortal(q, m[1]), m[1], auth.csrf, demoOpen(auth)) : ''}`) : undefined;
     return view(ws.summary.number, V.matterView(ws, panel), 'matters');
   }
   if (path === '/app/search') {
