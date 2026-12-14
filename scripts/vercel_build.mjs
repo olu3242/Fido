@@ -24,7 +24,7 @@ cpSync(join(ROOT, 'landing/assets'), join(OUT, 'static/assets'), { recursive: tr
 cpSync(join(ROOT, 'app'), join(OUT, 'static/app/static'), { recursive: true });
 
 // Function source.
-for (const d of ['src', 'fixtures', 'db/migrations', 'app']) cpSync(join(ROOT, d), join(FN, d), { recursive: true });
+for (const d of ['src', 'fixtures', 'db/migrations', 'app', 'docs/center']) cpSync(join(ROOT, d), join(FN, d), { recursive: true });
 mkdirSync(join(FN, 'landing'), { recursive: true });
 cpSync(join(ROOT, 'landing/index.html'), join(FN, 'landing/index.html'));
 writeFileSync(join(FN, 'package.json'), JSON.stringify({ type: 'module', private: true }));

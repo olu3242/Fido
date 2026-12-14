@@ -97,7 +97,7 @@ Rules the wiring keeps:
 On sample demo firms, a staff member who manages the portal on a matter can open the portal as a client who has access to it, using "Open as client (demo)" on the matter's Client portal panel or on `/app/portal`. It shows the client side without a real inbox.
 - **How:** it issues the same single-use link an invitation or sign-in email would carry (5 minutes; an invited account still agrees to the terms first) and opens it in a new tab. The link is never stored or logged; the redirect carries `Referrer-Policy: no-referrer`.
 - **Refused unless all hold:** not a production deployment (`FIDO_ENV`); a demo persona session; a seeded demo firm; the person manages the portal on that matter (matter walls apply); the account has an active grant on the matter and is not disabled.
-- **Recorded:** `portal.demo_opened` in the matter history, by person. Tests: `tests/portal_demo.test.ts`.
+- **Recorded:** `portal.demo_opened` in the matter history, by person, naming the client email, the link kind (invitation or sign-in) and its lifetime. The client's own sign-in (`portal.signed_in`, a firm-level event) also appears on the timeline of each matter where that account held an active grant at that moment; sign-ins before a grant or after its revocation do not. Tests: `tests/portal_demo.test.ts`.
 
 ## 8. Still out of scope or blocked
 - **Not built:**

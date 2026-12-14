@@ -40,6 +40,7 @@ import * as P from '../portal/portal.ts';
 import * as VW from './views_workflow.ts';
 import * as VO from './views_ops.ts';
 import { opsContext } from './routes.ts';
+import { docsRoutes, docsTopbar } from './routes_docs.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.js': 'text/javascript' };
@@ -327,6 +328,17 @@ async function route(c: Ctx) {
     }
   }
 
+  // ----- documentation center (public, staff and platform articles; existing sessions only) -----
+  if (path === '/docs' || path.startsWith('/docs/')) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, HEAD' });
+    const a = await authenticate(c);
+    const auth = a && typeof a === 'object' ? a : null;
+    return docsRoutes(c, auth ? (auth.platform ? { kind: 'platform' } : { kind: 'staff', roles: auth.actor.roles }) : { kind: 'anon' },
+      (title, body, status = 200) => auth ? render(c, auth, title, body, 'docs', status)
+        : send(res, status, V.layout({ title, body: html`${docsTopbar}${body}` })),
+      (status, body, type, extra) => send(res, status, body, type, extra));
+  }
+
   if (!path.startsWith('/app')) return send(res, 404, 'Not found', 'text/plain');
 
   // ----- MFA gate (identity-provider sessions) -----
@@ -401,7 +413,7 @@ async function mfaRoutes(c: Ctx) {
 }
 
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
-  const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }, { href: '/app/platform/ops', label: 'Operations', key: 'ops' }, { href: '/app/platform/readiness', label: 'Go-live readiness', key: 'readiness' }]
+  const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }, { href: '/app/platform/ops', label: 'Operations', key: 'ops' }, { href: '/app/platform/readiness', label: 'Go-live readiness', key: 'readiness' }, { href: '/docs', label: 'Documentation', key: 'docs' }]
     : [{ href: '/app/notifications', label: a.actor.unread ? `Notifications (${a.actor.unread} unread)` : 'Notifications', key: 'notifications' },
        ...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }, { href: '/app/intake/public', label: 'Public intake', key: 'intake-public' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
@@ -412,7 +424,8 @@ function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, sta
        { href: '/app/documents', label: 'Documents', key: 'documents' },
        { href: '/app/reports', label: 'Reports', key: 'reports' },
        ...(a.actor.roles.some(r => ['owner', 'manager', 'lawyer', 'paralegal'].includes(r)) ? [{ href: '/app/admin/clauses', label: 'Clause library', key: 'clauses' }] : []),
-       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/workload', label: 'Workload', key: 'workload' }, { href: '/app/migrate', label: 'Migration', key: 'migrate' }, { href: '/app/admin', label: 'Administration', key: 'admin' }] : [])];
+       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/workload', label: 'Workload', key: 'workload' }, { href: '/app/migrate', label: 'Migration', key: 'migrate' }, { href: '/app/admin', label: 'Administration', key: 'admin' }] : []),
+       { href: '/docs', label: 'Documentation', key: 'docs' }];
   const badge = a.method === 'demo' ? 'Demo persona · synthetic data' : a.method === 'mock_idp' ? 'Test identity (mock) · staging' : a.actor.environment === 'production' ? 'Signed in' : 'Signed in · staging';
   return send(c.res, status, V.layout({ title, actor: a.actor, active, body, q, nav, badge, noSearch: a.platform }));
 }
