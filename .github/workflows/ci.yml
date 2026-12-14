@@ -27,10 +27,13 @@ jobs:
       FIDO_TEST_PG_ADMIN_URL: postgres://fido_owner:ci-only-password@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # docs validation checks that release notes name real commits
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx tsc -p .
+      - name: Documentation validation (links, images, visibility, release states)
+        run: npm run docs:check
       - name: Test roles (owner may create databases and the request login role)
         run: psql "postgres://postgres:ci-only-password@localhost:5432/postgres" -c "create role fido_owner login password 'ci-only-password' createdb createrole"
       - name: Browser for landing and accessibility tests
