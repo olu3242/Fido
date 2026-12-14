@@ -316,8 +316,18 @@ export async function matterWorkspace(q: Q, matterId: string) {
       from trust_ledger_accounts a join trust_bank_accounts b on b.id = a.bank_account_id
       left join trust_journal_lines l on l.account_id = a.id
      where a.kind = 'client' and a.matter_id = $1 group by b.id, b.name order by b.name`, [matterId]);
-  const timeline = (await q.query(`select action, subject_type, actor_person, actor_agent, data, at from audit_events where matter_id = $1 order by at desc, id desc`, [matterId]))
-    .map(e => ({ ...e, actor: e.actor_person ? nm.get(e.actor_person) ?? 'Former member' : e.actor_agent, detail: describe(e.data, docTitles) }) as Row);
+  // Matter events, plus client portal sign-ins (firm-level events) by accounts that held an active grant on
+  // this matter at that moment: a sign-in before the grant or after its revocation is not shown here.
+  const timeline = (await q.query(`select * from (
+      select id, action, subject_type, actor_person, actor_agent, data, at from audit_events where matter_id = $1
+      union all
+      select e.id, e.action, e.subject_type, e.actor_person, e.actor_agent, e.data || jsonb_build_object('client', a.email), e.at
+        from audit_events e join portal_accounts a on a.id::text = e.subject_id
+       where e.matter_id is null and e.action = 'portal.signed_in' and e.subject_type = 'portal_account'
+         and exists (select 1 from portal_grants g where g.account_id = a.id and g.matter_id = $1
+                      and g.granted_at <= e.at and (g.revoked_at is null or g.revoked_at > e.at))) t
+     order by at desc, id desc`, [matterId]))
+    .map(e => ({ ...e, actor: e.actor_person ? nm.get(e.actor_person) ?? 'Former member' : e.action === 'portal.signed_in' ? 'the client (portal)' : e.actor_agent, detail: describe(e.data, docTitles) }) as Row);
   return { summary, matter: m, team, tasks, documents, deadlines, actions, conflicts, invoices, trust, trustLedger, timeline };
 }
 

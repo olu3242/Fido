@@ -152,12 +152,14 @@ export async function demoOpenAsClient(q: Q, a: Actor, method: string, matterId:
   await staffOn(q, a, matterId);
   const [f] = await q.query(`select environment from firms where id = app_firm()`);
   if (f?.environment !== 'demo') throw new Forbidden('Opening the portal as a client is only for sample demo firms.');
-  const [g] = await q.query(`select a.id, a.status from portal_grants g join portal_accounts a on a.id = g.account_id
+  const [g] = await q.query(`select a.id, a.status, a.email from portal_grants g join portal_accounts a on a.id = g.account_id
      where g.matter_id = $1 and g.account_id = $2 and g.revoked_at is null`, [matterId, accountId]);
   if (!g) throw new Conflict('That client has no active access to this matter.');
   if (g.status === 'disabled') throw new Conflict('That portal account is disabled.');
-  const t = await issueToken(q, accountId, g.status === 'invited' ? 'invitation' : 'sign_in', DEMO_LINK_MINUTES);
-  await audit(q, a, 'portal.demo_opened', 'portal_account', accountId, matterId, { demo: true });
+  const purpose = g.status === 'invited' ? 'invitation' : 'sign_in';
+  const t = await issueToken(q, accountId, purpose, DEMO_LINK_MINUTES);
+  // Names the client on the matter timeline (staff on this matter already see the email on the portal panel).
+  await audit(q, a, 'portal.demo_opened', 'portal_account', accountId, matterId, { demo: true, client: g.email, link: purpose === 'invitation' ? 'invitation' : 'sign-in', expires_in: `${DEMO_LINK_MINUTES} minutes` });
   return t;
 }
 /** Re-enables a disabled account (owner). An account that never accepted its invitation goes back to invited. */

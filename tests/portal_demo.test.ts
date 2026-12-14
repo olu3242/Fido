@@ -70,7 +70,18 @@ test('open as client (demo): the matter team opens the portal as an invited clie
   const [a] = await rows(`select actor_person, matter_id, data from audit_events where action = 'portal.demo_opened' and subject_id = $1`, [inv.accountId]);
   assert.equal(a.actor_person, person('lee'));
   assert.equal(a.matter_id, matter('m1004'));
-  assert.match(await (await get(`/app/matters/${matter('m1004')}`, lee)).text(), /portal\.demo_opened|portal demo opened|demo opened/i);
+  // The entry names the client and the kind of link, so the timeline says who was opened, not only that it happened.
+  assert.deepEqual(a.data, { demo: true, client: 'demo.open@client.example', link: 'invitation', expires_in: '5 minutes' });
+  const tl = await (await get(`/app/matters/${matter('m1004')}`, lee)).text();
+  assert.match(tl, /portal\.demo_opened/);
+  const entry = (action: string) => new RegExp(`<b>${action.replace('.', '\\.')}</b> <span class="muted">by ([^<]+)</span><small>([^<]*)</small>`).exec(tl);
+  const opened = entry('portal.demo_opened')!;
+  assert.equal(opened[1], 'Lee Tanaka');
+  for (const part of ['client: demo.open@client.example', 'link: invitation', 'expires in: 5 minutes']) assert.ok(opened[2].includes(part), part);
+  // The client's own sign-in (a firm-level event) also shows on the matter they have access to.
+  const signedIn = entry('portal.signed_in')!;
+  assert.equal(signedIn[1], 'the client (portal)');
+  for (const part of ['client: demo.open@client.example', 'purpose: invitation']) assert.ok(signedIn[2].includes(part), part);
 
   // An active account gets a plain sign-in link (no terms needed again).
   const r2 = await spost(`/app/matters/${matter('m1004')}/portal/demo-open`, lee, { account: inv.accountId });
@@ -115,4 +126,23 @@ test('open as client (demo) is refused off the wall, without access, outside dem
   const s = await run('lee', q => P.staffPortal(q, matter('m1004')));
   assert.doesNotMatch(VP.portalPanel(s, matter('m1004'), 'x', false).__html, /Open as client/);
   assert.match(VP.portalPanel(s, matter('m1004'), 'x', true).__html, /Open as client/);
+});
+
+test('client sign-ins appear on a matter timeline only while the client had access to that matter', async () => {
+  const inv = await run('lee', (q, a) => P.inviteClient(q, a, matter('m1004'), { email: 'timeline.window@client.example', scopes: ['progress'] }, base));
+  const signInWith = async (t: string, consent = true) => assert.equal((await accept(t, consent)).status, 303);
+  await signInWith(/token=([A-Za-z0-9_-]+)/.exec(inv.message.text)![1]);
+  const shown = (p: string, m: string) => run(p, async (q, a) => (await R.matterWorkspace(q, matter(m)))!.timeline
+    .filter((e: any) => e.action === 'portal.signed_in' && /timeline\.window@client\.example/.test(e.detail)).length);
+  assert.equal(await shown('lee', 'm1004'), 1);
+  // Not on another matter the client has no grant on, even for someone who can see that matter.
+  assert.equal(await shown('dana', 'm1005'), 0);
+  // A sign-in while the client had no grant here does not show; the earlier one stays; a re-grant shows again.
+  const [g] = await rows(`select id from portal_grants where account_id = $1 and revoked_at is null`, [inv.accountId]);
+  await run('lee', (q, a) => P.revokeGrant(q, a, g.id));
+  await rows(`insert into audit_events(firm_id, actor_agent, action, subject_type, subject_id, data) values ($1, 'client-portal', 'portal.signed_in', 'portal_account', $2, '{"purpose":"sign_in"}')`, [firm('juniper'), inv.accountId]);
+  assert.equal(await shown('lee', 'm1004'), 1, 'the sign-in without access is not on m1004');
+  const again = await run('lee', (q, a) => P.inviteClient(q, a, matter('m1004'), { email: 'timeline.window@client.example', scopes: ['progress'] }, base));
+  await signInWith(/token=([A-Za-z0-9_-]+)/.exec(again.message.text)![1], false);
+  assert.equal(await shown('lee', 'm1004'), 2);
 });
