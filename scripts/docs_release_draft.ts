@@ -10,7 +10,7 @@
 // merge commit (via `gh api`, optional) and the production deployments listed in PRODUCTION below
 // (read from Vercel on 2026-12-14). Nothing is inferred: a release without a recorded run says so.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, openSync, closeSync, ftruncateSync, writeSync, constants } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadCenter, frontMatter } from '../src/docs/content.ts';
@@ -151,9 +151,14 @@ function main() {
   defs.forEach((d, i) => {
     const r = draft(d, i + 1);
     r.changed.forEach(f => allChanged.add(f));
-    if (existsSync(r.file) && frontMatter(readFileSync(r.file, 'utf8')).meta.status === 'approved') { console.log(`skip ${d.version}: approved note is never overwritten`); return; }
-    if (!dry) writeFileSync(r.file, r.text);
-    console.log(`${dry ? 'would write' : 'wrote'} releases/${d.version}.md`);
+    // One open file handle for the check and the write, so the file cannot change in between.
+    if (dry) { console.log(`would write releases/${d.version}.md`); return; }
+    const fd = openSync(r.file, constants.O_RDWR | constants.O_CREAT, 0o644);
+    try {
+      if (frontMatter(readFileSync(fd, 'utf8')).meta.status === 'approved') { console.log(`skip ${d.version}: approved note is never overwritten`); return; }
+      ftruncateSync(fd, 0); writeSync(fd, r.text, 0);
+    } finally { closeSync(fd); }
+    console.log(`wrote releases/${d.version}.md`);
   });
   if (!args.includes('--backfill')) console.log(JSON.stringify(impact([...allChanged]), null, 2));
   console.log('Human approval required: set status: approved, approved_by and approved_on after review.');

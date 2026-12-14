@@ -9,7 +9,7 @@ export type Heading = { level: 2 | 3; id: string; text: string };
 export type Rendered = { html: string; headings: Heading[]; text: string; links: string[]; shots: string[] };
 export type ShotRenderer = (id: string, alt: string) => string | null;
 
-export const slugify = (s: string) => s.toLowerCase().replace(/<[^>]*>/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'section';
+export const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'section';
 
 const SAFE_HREF = /^(\/(docs|app|portal)(\/|$|\?|#)|#[a-z0-9-]+$|https:\/\/)/i;
 

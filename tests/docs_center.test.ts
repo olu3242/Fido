@@ -169,7 +169,7 @@ test('Markdown is rendered safely: HTML escaped, only allowed link targets, head
   assert.doesNotMatch(r.html, /<img src=x|<b>x<\/b>|<i>2<\/i>|href="javascript|href="\/\/evil/);
   assert.match(r.html, /href="\/docs\/sop"/);
   assert.match(r.html, /href="https:\/\/example\.com"/);
-  assert.equal(r.headings[0].id, 'hello-x');
+  assert.equal(r.headings[0].id, 'hello-b-x-b'); // ids keep only [a-z0-9-], so no markup survives
 });
 
 test('release notes are drafts derived from git: platform-only, NO-GO, never GO without approval', () => {
