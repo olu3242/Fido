@@ -3,7 +3,7 @@ id: product/overview
 title: What Fido is and how it works
 summary: Fido is legal practice management for small U.S. law firms that keeps an owner, a next step, blockers and evidence on every matter, with AI agents that propose and people who decide.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
