@@ -30,7 +30,7 @@ export function figure(c: Center, v: Viewer, id: string, alt?: string): string |
 export function shell(c: Center, v: Viewer, active: Section, inner: Html, toc: Heading[] = []): Html {
   const counts = (cat: Category) => visible(c, v).filter(d => d.category === cat).length;
   const items: [string, string, Section][] = [['/docs', 'Documentation home', 'home'],
-    ...CATEGORIES.map(cat => [`/docs/${cat}`, CATEGORY_INFO[cat].title, cat] as [string, string, Section]),
+    ...CATEGORIES.filter(cat => v.kind !== 'anon' || counts(cat) > 0).map(cat => [`/docs/${cat}`, CATEGORY_INFO[cat].title, cat] as [string, string, Section]),
     ...(v.kind === 'platform' ? [['/docs/readiness', CATEGORY_INFO.readiness.title, 'readiness'] as [string, string, Section]] : []),
     ...(v.kind !== 'anon' ? [['/docs/screenshots', 'Screenshot register', 'screenshots'] as [string, string, Section]] : [])];
   return html`<div class="dc${toc.length ? ' dc-has-toc' : ''}">
@@ -55,7 +55,7 @@ export function home(c: Center, v: Viewer): Html {
   const vis = visible(c, v);
   const drafts = vis.filter(d => d.status === 'draft').length;
   const recent = [...vis].filter(d => d.category !== 'releases').sort((a, b) => b.last_reviewed.localeCompare(a.last_reviewed)).slice(0, 6);
-  const cats: (Category | 'readiness')[] = [...CATEGORIES, ...(v.kind === 'platform' ? ['readiness' as const] : [])];
+  const cats: (Category | 'readiness')[] = [...CATEGORIES.filter(cat => v.kind !== 'anon' || vis.some(d => d.category === cat)), ...(v.kind === 'platform' ? ['readiness' as const] : [])];
   return shell(c, v, 'home', html`<header class="ph dc-hero"><p class="dc-kick">Fido Documentation Center</p><h1>Product, procedures and releases</h1>
     <p>Guides for each role, standard operating procedures, the AI agent workforce and the release record, built from the repository and checked on every change.</p></header>
     ${searchForm()}
