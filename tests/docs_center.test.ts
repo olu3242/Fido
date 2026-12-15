@@ -81,6 +81,12 @@ test('anonymous visitors read approved public articles as text; no drafts, proce
     const html = await page.text();
     assert.doesNotMatch(html, /\/docs\/media\/|Draft, not approved|>Sources</, id);
   }
+  const anonHome = await body('/docs');
+  assert.doesNotMatch(anonHome, /AI agents and governance \(0\)/);
+  assert.doesNotMatch(anonHome, /href="\/docs\/agents"/);
+  assert.doesNotMatch(anonHome, /href="\/docs\/sop"/);
+  assert.match(anonHome, /href="\/docs\/product"/);
+  assert.match(anonHome, /href="\/docs\/guides"/);
   assert.match(await body('/docs/guides/owner'), /Screenshot available to signed-in staff\./);
   assert.match(await body('/docs/guides/owner'), /olu3242 \(repository owner\) · 2026-12-15/);
   assert.match(await body('/docs/guides'), /href="\/docs\/guides\/lawyer"/);
