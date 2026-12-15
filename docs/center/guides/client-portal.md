@@ -3,7 +3,7 @@ id: guides/client-portal
 title: Client portal guide
 summary: How clients sign in with one-time links, see what their firm shared, send files and messages, and how staff run the portal.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
@@ -17,6 +17,7 @@ related: [sop/client-portal-operations, guides/paralegal]
 revisions:
   - 2026-12-14 · r1 · First draft from the application code and design docs (not approved)
   - 2026-12-15 · r2 · Approved for public release by olu3242 (repository owner), reviewed revision main @ 44c6b28; screenshots stay restricted to signed-in staff
+  - 2026-12-15 · r3 · Metadata only: Applies to set to the reviewed revision main @ 44c6b28; article text unchanged since review, approval unchanged
 ---
 ## Purpose
 The client portal shows a client only what their firm granted on each matter: progress, messages, shared document revisions, to-dos, invoices, signatures and appointments.

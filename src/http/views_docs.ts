@@ -27,10 +27,17 @@ export function figure(c: Center, v: Viewer, id: string, alt?: string): string |
     <figcaption>${tag(DEMO, 'info')} <span>${s.title}</span><small>${s.route} · ${s.role} · captured ${s.captured_on} · commit <code>${s.commit.slice(0, 7)}</code></small></figcaption></figure>`.__html;
 }
 
+/** Categories offered in navigation. Signed-out readers only see categories with published articles, so no link leads to an empty or 404 section. */
+export function navCategories(c: Center, v: Viewer): Category[] {
+  if (v.kind !== 'anon') return [...CATEGORIES];
+  const vis = visible(c, v);
+  return CATEGORIES.filter(cat => vis.some(d => d.category === cat));
+}
+
 export function shell(c: Center, v: Viewer, active: Section, inner: Html, toc: Heading[] = []): Html {
   const counts = (cat: Category) => visible(c, v).filter(d => d.category === cat).length;
   const items: [string, string, Section][] = [['/docs', 'Documentation home', 'home'],
-    ...CATEGORIES.map(cat => [`/docs/${cat}`, CATEGORY_INFO[cat].title, cat] as [string, string, Section]),
+    ...navCategories(c, v).map(cat => [`/docs/${cat}`, CATEGORY_INFO[cat].title, cat] as [string, string, Section]),
     ...(v.kind === 'platform' ? [['/docs/readiness', CATEGORY_INFO.readiness.title, 'readiness'] as [string, string, Section]] : []),
     ...(v.kind !== 'anon' ? [['/docs/screenshots', 'Screenshot register', 'screenshots'] as [string, string, Section]] : [])];
   return html`<div class="dc${toc.length ? ' dc-has-toc' : ''}">
@@ -40,9 +47,9 @@ export function shell(c: Center, v: Viewer, active: Section, inner: Html, toc: H
 </div>`;
 }
 
-const searchForm = (q = '', cat = '') => html`<form class="dc-search" role="search" action="/docs" method="get">
+const searchForm = (cats: readonly Category[], q = '', cat = '') => html`<form class="dc-search" role="search" action="/docs" method="get">
   <label for="dcq" class="sr">Search the documentation</label><input id="dcq" name="q" type="search" value="${q}" placeholder="Search guides, procedures and releases">
-  <label for="dcc" class="sr">Category</label><select id="dcc" name="category"><option value="">All categories</option>${CATEGORIES.map(k => html`<option value="${k}" ${k === cat ? raw('selected') : ''}>${CATEGORY_INFO[k].title}</option>`)}</select>
+  <label for="dcc" class="sr">Category</label><select id="dcc" name="category"><option value="">All categories</option>${cats.map(k => html`<option value="${k}" ${k === cat ? raw('selected') : ''}>${CATEGORY_INFO[k].title}</option>`)}</select>
   <button class="btn">Search</button></form>`;
 
 function card(d: Doc): Html {
@@ -55,10 +62,10 @@ export function home(c: Center, v: Viewer): Html {
   const vis = visible(c, v);
   const drafts = vis.filter(d => d.status === 'draft').length;
   const recent = [...vis].filter(d => d.category !== 'releases').sort((a, b) => b.last_reviewed.localeCompare(a.last_reviewed)).slice(0, 6);
-  const cats: (Category | 'readiness')[] = [...CATEGORIES, ...(v.kind === 'platform' ? ['readiness' as const] : [])];
+  const cats: (Category | 'readiness')[] = [...navCategories(c, v), ...(v.kind === 'platform' ? ['readiness' as const] : [])];
   return shell(c, v, 'home', html`<header class="ph dc-hero"><p class="dc-kick">Fido Documentation Center</p><h1>Product, procedures and releases</h1>
     <p>Guides for each role, standard operating procedures, the AI agent workforce and the release record, built from the repository and checked on every change.</p></header>
-    ${searchForm()}
+    ${searchForm(navCategories(c, v))}
     ${v.kind === 'anon' ? html`<aside class="dc-note"><p><strong>Published documentation appears here once a reviewer approves it.</strong> ${vis.length ? '' : 'Nothing has been approved for public release yet.'} Staff can <a href="/app/sign-in">sign in</a> to read drafts and internal procedures their role allows.</p></aside>`
       : drafts ? html`<aside class="dc-note"><p><strong>${drafts} draft${drafts === 1 ? '' : 's'} visible to you.</strong> Drafts are generated from the repository and have not been approved for publication; anonymous visitors cannot see them.</p></aside>` : ''}
     <ul class="dc-cats">${cats.map(k => html`<li class="dc-rv"><a href="/docs/${k}"><h2>${CATEGORY_INFO[k].title}</h2><p>${CATEGORY_INFO[k].blurb}</p>
@@ -69,7 +76,7 @@ export function home(c: Center, v: Viewer): Html {
 export function list(c: Center, v: Viewer, cat: Category, extra?: Html): Html {
   const docs = visible(c, v).filter(d => d.category === cat);
   return shell(c, v, cat, html`<header class="ph"><h1>${CATEGORY_INFO[cat].title}</h1><p>${CATEGORY_INFO[cat].blurb}</p></header>
-    ${searchForm('', cat)}${extra ?? ''}
+    ${searchForm(navCategories(c, v), '', cat)}${extra ?? ''}
     ${docs.length ? html`<ul class="dc-grid">${docs.map(card)}</ul>` : html`<p class="empty">No articles in this section are available to you${v.kind === 'anon' ? ' yet. Published articles appear here once approved' : ''}.</p>`}`);
 }
 
@@ -112,7 +119,7 @@ export function article(c: Center, v: Viewer, d: Doc, related: Doc[], extra?: Ht
 
 export function searchResults(c: Center, v: Viewer, q: string, cat: string, hits: Hit[]): Html {
   return shell(c, v, 'search', html`<header class="ph"><h1>Search</h1><p>${hits.length} result${hits.length === 1 ? '' : 's'} for “${q}”${cat ? ` in ${CATEGORY_INFO[cat as Category]?.title ?? cat}` : ''}. Only articles you are allowed to read are searched.</p></header>
-    ${searchForm(q, cat)}
+    ${searchForm(navCategories(c, v), q, cat)}
     ${hits.length ? html`<ol class="dc-hits">${hits.map(h => html`<li class="dc-rv"><a href="${href(h.doc)}"><b>${h.doc.title}</b></a> <small>${CATEGORY_INFO[h.doc.category].title}</small> ${statusTag(h.doc)}<p>${h.snippet}</p></li>`)}</ol>` : html`<p class="empty">No matching articles.</p>`}`);
 }
 

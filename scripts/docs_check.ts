@@ -50,6 +50,8 @@ export function check(c: Center, opts: { gitRoot?: string } = {}): { errors: str
     if (d.status === 'approved') {
       if (!d.approved_by) e(f, 'approved without approved_by');
       if (!DATE.test(d.approved_on)) e(f, 'approved without a valid approved_on date');
+      const reviewed = d.revisions.map(r => /reviewed revision (main @ [0-9a-f]{7,40})/.exec(r)?.[1]).filter(Boolean).pop();
+      if (reviewed && d.version !== reviewed) e(f, `applies to "${d.version}" but the approval reviewed ${reviewed}`);
     }
     for (const r of d.roles) if (!(ROLES as readonly string[]).includes(r)) e(f, `unknown role "${r}"`);
     if (d.release) {

@@ -3,7 +3,7 @@ id: product/limitations
 title: Limitations and open decisions
 summary: What is simulated, blocked or not built in the current build, and the decisions reserved for the owner.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
@@ -16,6 +16,7 @@ related: [product/overview, sop/go-live-certification]
 revisions:
   - 2026-12-14 · r1 · First draft from the release certification and gap register (not approved)
   - 2026-12-15 · r2 · Approved for public release by olu3242 (repository owner), reviewed revision main @ 44c6b28; screenshots stay restricted to signed-in staff
+  - 2026-12-15 · r3 · Metadata only: Applies to set to the reviewed revision main @ 44c6b28; article text unchanged since review, approval unchanged
 ---
 ## Production status
 **NO-GO for production.** Live legal operations, client migration, production payments and native trust funds are all NO-GO in the release certification. Production deployments answer `503 FIDO_E_RELEASE_GATE` until the owner approves certification.

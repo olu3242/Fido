@@ -3,7 +3,7 @@ id: guides/finance
 title: Finance guide
 summary: Verify payments against invoices, keep trust and operating money separate, and reconcile synthetic trust accounts.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
@@ -17,6 +17,7 @@ related: [sop/trust-accounting-controls, sop/billing-reconciliation]
 revisions:
   - 2026-12-14 · r1 · First draft from the application code and design docs (not approved)
   - 2026-12-15 · r2 · Approved for public release by olu3242 (repository owner), reviewed revision main @ 44c6b28; screenshots stay restricted to signed-in staff
+  - 2026-12-15 · r3 · Metadata only: Applies to set to the reviewed revision main @ 44c6b28; article text unchanged since review, approval unchanged
 ---
 ## Purpose
 The finance queue is where reported payments become verified. A mock result or a provider redirect never counts as confirmation.

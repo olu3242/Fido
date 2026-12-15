@@ -3,7 +3,7 @@ id: product/overview
 title: What Fido is and how it works
 summary: Fido is legal practice management for small U.S. law firms that keeps an owner, a next step, blockers and evidence on every matter, with AI agents that propose and people who decide.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
@@ -18,6 +18,7 @@ screenshots: [ws-owner, matter-workspace]
 revisions:
   - 2026-12-14 · r1 · First draft from the PRD, engine register and release certification (not approved)
   - 2026-12-15 · r2 · Approved for public release by olu3242 (repository owner), reviewed revision main @ 44c6b28; screenshots stay restricted to signed-in staff
+  - 2026-12-15 · r3 · Metadata: Applies to set to the reviewed revision main @ 44c6b28. The two link lines rewritten in r2 (go-live readiness, AI agents and governance) are not in the reviewed text and await renewed sign-off from olu3242
 ---
 ## What is Fido?
 Fido is AI-native legal practice management for small U.S. law firms. Its promise is **know what's next on every matter**: every matter shows who owns it, what happens next, what blocks it and what evidence supports it.

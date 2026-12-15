@@ -20,7 +20,7 @@ Hidden pages and screenshots answer 404.
 2. `npm run docs:check` must pass (CI runs it): broken links, missing images, invalid visibility, status or roles, unsupported release states, missing sections.
 3. After a merge: `npm run docs:release-draft -- --from <base> --to <merge> --pr <n> --version pr-<n>` writes a draft note and lists articles to review and screenshots to recapture.
 4. Screenshots: `npm run docs:screenshots` (seeded embedded database, demo personas, mock providers) rewrites the images and register at the current commit.
-5. Publication needs a person: set `status: approved`, `approved_by` and `approved_on`, and add a revision line naming the reviewed commit.
+5. Publication needs a person: set `status: approved`, `approved_by` and `approved_on`, and add a revision line naming the reviewed commit (`reviewed revision main @ SHA`). Set `version` to that same revision; `docs:check` fails when they differ.
    Approved public articles may embed restricted screenshots: those images are served only to viewers allowed to see them,
    and anonymous readers get a note instead. A public article may link only to pages anonymous readers can open.
 
@@ -28,7 +28,7 @@ Hidden pages and screenshots answer 404.
 
 | Article | Approved by | On | Reviewed revision |
 |---|---|---|---|
-| product/overview, product/limitations | olu3242 (repository owner) | 2026-12-15 | main @ 44c6b28 (overview: links to agents and readiness made plain text) |
+| product/overview, product/limitations | olu3242 (repository owner) | 2026-12-15 | main @ 44c6b28 (overview: the two link lines made plain text after review await renewed sign-off) |
 | guides/owner, manager, lawyer, intake, paralegal, finance, client-portal | olu3242 (repository owner) | 2026-12-15 | main @ 44c6b28 |
 
 `guides/platform` is restricted to platform administrators. SOPs, release notes, the AI workforce article and readiness stay restricted.

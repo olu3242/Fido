@@ -63,13 +63,14 @@ test('the validator rejects broken links, missing images, invalid values and uns
   const dir = mkdtempSync(join(tmpdir(), 'fido-docs-bad-'));
   for (const d of ['product', 'releases', 'sop', 'screenshots']) mkdirSync(join(dir, d));
   writeFileSync(join(dir, 'product/a.md'), '---\ntitle: A\nsummary: s\nowner: o\nversion: v\nlast_reviewed: 2026-12-14\nvisibility: everyone\nstatus: approved\n---\n## X\n[gone](/docs/product/nope) [bad anchor](#nowhere)\n\n![x](shot:ghost)\n');
+  writeFileSync(join(dir, 'product/b.md'), '---\ntitle: B\nsummary: s\nowner: o\nversion: main @ 1111111\nlast_reviewed: 2026-12-14\nvisibility: public\nstatus: approved\napproved_by: Reviewer\napproved_on: 2026-12-14\nrevisions:\n  - 2026-12-14 · r2 · Approved, reviewed revision main @ 2222222\n---\n## X\nx\n');
   writeFileSync(join(dir, 'releases/r.md'), '---\ntitle: R\nsummary: s\nowner: o\nversion: v\nlast_reviewed: 2026-12-14\nvisibility: platform\nstatus: draft\ndate: 2026-12-14\nmerge: abc\ndeploy: live-everywhere\ndecision: GO\n---\nx\n');
   writeFileSync(join(dir, 'sop/s.md'), '---\ntitle: S\nsummary: s\nowner: o\nversion: v\nlast_reviewed: 2026-12-14\nvisibility: staff\nstatus: draft\nroles: [owner, wizard]\n---\n## Purpose\nx\n');
   writeFileSync(join(dir, 'screenshots/register.json'), JSON.stringify({ screenshots: [{ id: 'p', file: 'missing.webp', title: 't', alt: 'short', route: '/', role: 'owner', captured_on: '2026-12-14', commit: 'x', viewport: '1x1', visibility: 'staff' }] }));
   const e = check(loadCenter(dir)).errors.join('\n');
   for (const want of ['invalid visibility "everyone"', 'approved without approved_by', 'broken link /docs/product/nope', 'broken anchor #nowhere', 'missing screenshot "ghost"',
     'unsupported deployment status "live-everywhere"', 'merge must be a full commit SHA', 'a GO decision requires an approved note', 'unknown role "wizard"',
-    'missing required section "Steps"', 'procedure has no revision history', 'image file missing', 'alt text too short'])
+    'missing required section "Steps"', 'applies to "main @ 1111111" but the approval reviewed main @ 2222222', 'procedure has no revision history', 'image file missing', 'alt text too short'])
     assert.ok(e.includes(want), `expected "${want}" in:\n${e}`);
 });
 
@@ -96,6 +97,30 @@ test('anonymous visitors read approved public articles as text; no drafts, proce
   assert.equal(await status('/docs', undefined), 200);
   const post = await fetch(base + '/docs', { method: 'POST', redirect: 'manual' });
   assert.equal(post.status, 405);
+});
+
+test('signed-out navigation lists only categories with published articles; staff and platform navigation is unchanged', async () => {
+  const nav = (html: string) => /<nav class="dc-nav"[\s\S]*?<\/nav>/.exec(html)![0];
+  for (const p of ['/docs', '/docs/product', '/docs/guides', '/docs/guides/owner', '/docs/product/overview', '/docs/sop', '/docs?q=portal', '/docs/guides/platform']) {
+    const html = await body(p);
+    const n = nav(html);
+    assert.match(n, /href="\/docs\/product"/, p);
+    assert.match(n, /href="\/docs\/guides"/, p);
+    assert.doesNotMatch(n, /dc-n">0</, `${p}: no empty category in the sidebar`);
+    assert.doesNotMatch(html, /href="\/docs\/(agents|sop|releases|readiness|screenshots)"/, `${p}: no link to a section signed-out readers cannot use`);
+    assert.doesNotMatch(html, /<option value="(agents|sop|releases)"/, `${p}: search offers only published categories`);
+  }
+  for (const p of ['/docs/agents', '/docs/guides/platform', '/docs/agents/workforce', '/docs/sop/conflict-review', '/docs/media/ws-owner.webp', '/docs/media/agents-queue.webp'])
+    assert.equal(await status(p), 404, p);
+  const staff = nav(await body('/docs', 'lee'));
+  for (const k of ['product', 'guides', 'releases', 'sop', 'agents']) assert.match(staff, new RegExp(`href="/docs/${k}"`), `staff sidebar keeps ${k}`);
+  assert.match(nav(await body('/docs', 'morgan')), /href="\/docs\/readiness"/);
+  const c = loadCenter(REAL);
+  for (const id of PUBLIC) {
+    const d = c.docs.find(x => x.id === id)!;
+    assert.equal(d.version, 'main @ 44c6b28', `${id} applies to the reviewed revision`);
+    assert.deepEqual([d.approved_by, d.approved_on], ['olu3242 (repository owner)', '2026-12-15'], `${id} keeps its approver and date`);
+  }
 });
 
 test('firm staff see drafts and only the procedures their roles allow; no readiness or platform runbooks', async () => {
