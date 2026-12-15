@@ -46,7 +46,7 @@ test('the repository content passes validation: links, images, visibility, relea
   const c = loadCenter(REAL);
   const r = check(c, { gitRoot: ROOT });
   assert.deepEqual(r.errors, []);
-  assert.equal(c.docs.filter(d => d.category === 'guides').length, 8);
+  assert.equal(c.docs.filter(d => d.category === 'guides').length, 9); // Eight role guides plus the public-facing client introduction.
   assert.equal(c.docs.filter(d => d.category === 'sop').length, 15);
   assert.ok(c.docs.filter(d => d.category === 'releases').length >= RELEASES.length);
   assert.ok(c.shots.length >= 19 && c.shots.every(s => /^[0-9a-f]{40}$/.test(s.commit) && s.alt.length >= 20));
