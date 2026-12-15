@@ -3,7 +3,7 @@ id: guides/intake
 title: Intake guide
 summary: Record inquiries, check agent intake summaries and hand matters to routing without making legal decisions.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
