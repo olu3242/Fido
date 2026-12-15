@@ -3,7 +3,7 @@ id: product/limitations
 title: Limitations and open decisions
 summary: What is simulated, blocked or not built in the current build, and the decisions reserved for the owner.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
