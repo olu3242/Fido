@@ -3,7 +3,7 @@ id: guides/paralegal
 title: Paralegal guide
 summary: Work your tasks across matters, prepare documents for review and help answer clients waiting on your matters.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
