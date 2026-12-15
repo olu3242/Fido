@@ -43,8 +43,12 @@ const esc = (s: string) => s.replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`);
 /** The marketing page is static content: it is served while unready, without a form token, so the
  *  waitlist cannot be submitted (its POST fails closed below). Nothing on it depends on the database. */
 async function landingPage(): Promise<string | null> {
-  try { return (await readFile(join(ROOT, 'landing/index.html'), 'utf8')).replace('__FORM_TOKEN__', ''); } catch { return null; }
+  try { return publicLanding(await readFile(join(ROOT, 'landing/index.html'), 'utf8')); } catch { return null; }
 }
+/** The public-site version of the landing page: parts that need the running app (demo sign-in, the waitlist
+ *  form) are marked <!--app-->…<!--/app--> and removed; <!--public:…--> blocks take their place. */
+export const publicLanding = (page: string) => page.replace('__FORM_TOKEN__', '')
+  .replace(/<!--app-->[\s\S]*?<!--\/app-->/g, '').replace(/<!--public:([\s\S]*?)-->/g, '$1');
 const unavailablePage = (codes: string[]) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unavailable · Fido</title></head>
 <body style="font-family:Inter,system-ui,sans-serif;background:#13233F;color:#F8F6F1;display:grid;place-items:center;min-height:100vh;margin:0"><main style="max-width:34rem;padding:2rem">
 <h1 style="font-family:'DM Serif Text',Georgia,serif;font-weight:400">Fido is not available right now</h1>

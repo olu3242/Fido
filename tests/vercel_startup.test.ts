@@ -45,6 +45,10 @@ test('unapproved production serves the public site only: landing and approved pu
     for (const p of ['/docs/guides/client-portal', '/docs/guides/platform', '/docs/sop/conflict-review', '/docs/releases/pr-14', '/docs/readiness', '/docs/agents', '/docs/screenshots', '/docs/media/ws-owner.webp', '/docs/guides/introduction'])
       assert.equal((await b.get(p, { headers: { cookie: 'fido_session=forged' } })).status, 404, p);
     assert.equal((await b.get('/docs', { method: 'POST' })).status, 405);
+    const home = (await b.get('/')).text;
+    assert.doesNotMatch(home, /<form class="wl|\/app\/sign-in|<!--app-->|__FORM_TOKEN__/, 'no waitlist form or demo sign-in on the public site');
+    assert.match(home, /The waitlist opens soon/);
+    assert.match(home, /href="\/docs\/product\/overview"/);
     for (const p of ['/app', '/app/sign-in', '/early-access', '/cron/tick']) {
       const x = await b.get(p);
       assert.equal(x.status, 503, p);
@@ -85,7 +89,7 @@ test('unapproved production: alive, not ready, every function route fails closed
     const home = await b.get('/');
     assert.equal(home.status, 200, 'the static landing page still renders');
     assert.match(home.text, /From intake to resolution/);
-    assert.ok(!home.text.includes('__FORM_TOKEN__') && /name="ft" value=""/.test(home.text), 'no form token while unready');
+    assert.ok(!home.text.includes('__FORM_TOKEN__') && !/name="ft"/.test(home.text), 'no form and no form token while unready');
     assert.ok(home.headers.get('content-security-policy'));
     assert.ok(b.logs.some(l => l.includes('"level":"fatal"') && l.includes('FIDO_PRODUCTION_APPROVED')), 'the log names the variable');
   } finally { await b.close(); }

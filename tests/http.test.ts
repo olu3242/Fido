@@ -28,7 +28,7 @@ const get = (path: string, cookie?: string) => fetch(base + path, { redirect: 'm
 
 test('landing and health are public; workspaces require sign-in', async () => {
   assert.equal((await get('/')).status, 200);
-  assert.equal((await get('/assets/scene-intake.svg')).status, 200);
+  assert.equal((await get('/assets/fido-mark.png')).status, 200);
   assert.equal((await get('/assets/../../package.json')).status, 404);
   const r = await get('/app/w/owner');
   assert.equal(r.status, 303);

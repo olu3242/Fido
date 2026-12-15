@@ -6,7 +6,6 @@
   "scripts": {
     "start": "node src/main.ts",
     "landing": "npx --yes http-server landing -p 4173",
-    "illustrations": "node scripts/illustrations.mjs",
     "screenshots": "node scripts/screenshots.ts",
     "assets": "python3 scripts/build_assets.py",
     "typecheck": "tsc -p .",
