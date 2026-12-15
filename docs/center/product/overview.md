@@ -4,9 +4,11 @@ title: What Fido is and how it works
 summary: Fido is legal practice management for small U.S. law firms that keeps an owner, a next step, blockers and evidence on every matter, with AI agents that propose and people who decide.
 owner: Product owner (named at approval)
 version: main @ fd57833
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-15
 visibility: public
-status: draft
+status: approved
+approved_by: olu3242 (repository owner)
+approved_on: 2026-12-15
 audience: [all]
 order: 1
 sources: [docs/PRD.md, docs/BRD.md, docs/ENGINE_REGISTER.md, docs/RELEASE_CERTIFICATION.md, docs/GAP_REGISTER.md, src/domain/policy.ts]
@@ -15,6 +17,7 @@ related: [product/limitations, agents/workforce, guides/owner]
 screenshots: [ws-owner, matter-workspace]
 revisions:
   - 2026-12-14 · r1 · First draft from the PRD, engine register and release certification (not approved)
+  - 2026-12-15 · r2 · Approved for public release by olu3242 (repository owner), reviewed revision main @ 44c6b28; screenshots stay restricted to signed-in staff
 ---
 ## What is Fido?
 Fido is AI-native legal practice management for small U.S. law firms. Its promise is **know what's next on every matter**: every matter shows who owns it, what happens next, what blocks it and what evidence supports it.
@@ -35,7 +38,7 @@ Everything you can see in this build runs on **synthetic data with mock provider
 - **Documents:** private encrypted storage. Every revision keeps a SHA-256 digest.
 - **Durable work:** an outbox, leased jobs, idempotency keys, bounded retries and reconciliation of uncertain results.
 - **Providers:** identity, email, signing, payments, AI model and bank feeds each have explicit `mock` and `live` modes. A mock result, redirect or UI state never counts as provider confirmation.
-- **Hosting:** a protected Vercel preview runs today; production is gated (see [Go-live readiness](/docs/readiness) for platform administrators).
+- **Hosting:** a protected Vercel preview runs today; production is gated (platform administrators track the remaining items on the go-live readiness page).
 
 ## Engines E01–E21
 Status words come from executed tests on synthetic data. "Verified" never means production-ready.
@@ -72,7 +75,7 @@ Status words come from executed tests on synthetic data. "Verified" never means 
 - **Billing**: time, rates, versioned invoices, signed payment webhooks and refunds; finance verifies every payment.
 - **Trust accounting** on synthetic funds: separate client ledgers, reconciliation with CSV, OFX/QFX and BAI2 statements, collected-funds holds.
 - **Client portal**: scoped, revocable access per matter; exact shared document revisions; messages, files, to-dos, invoices and appointments.
-- **Thirteen AI agents** that only propose; see [AI agents and governance](/docs/agents).
+- **Thirteen AI agents** that only propose; see AI agents and governance in the documentation for signed-in staff.
 
 ## Roles and permissions
 Identity, firm membership, role, matter assignment and profile are separate records. One person may hold several roles; independence is checked by person ID, so nobody reviews their own submission.

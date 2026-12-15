@@ -5,7 +5,7 @@ summary: Operate tenants, watch operations and go-live readiness, and manage the
 owner: Product owner (named at approval)
 version: main @ fd57833
 last_reviewed: 2026-12-14
-visibility: public
+visibility: platform
 status: draft
 audience: [platform]
 order: 7
@@ -14,6 +14,7 @@ screenshots: [platform-tenants, platform-ops, golive-readiness]
 related: [sop/incident-management, sop/go-live-certification, sop/deployment-rollback]
 revisions:
   - 2026-12-14 · r1 · First draft from the application code and design docs (not approved)
+  - 2026-12-15 · r2 · Restricted to platform administrators by olu3242 (repository owner); operational details stay internal (not approved)
 ---
 ## Purpose
 Platform administrators operate Fido itself: tenants, operations, readiness and the early-access pipeline. They have no firm workspace and no access to matter content.

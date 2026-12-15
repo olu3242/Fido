@@ -19,7 +19,9 @@ const shotUrl = (s: Shot) => `/docs/media/${s.file}`;
 /** A screenshot from the register; unavailable (not hidden content) when the viewer may not see it. */
 export function figure(c: Center, v: Viewer, id: string, alt?: string): string | null {
   const s = c.shots.find(x => x.id === id);
-  if (!s || !canSeeShot(s, v)) return null;
+  if (!s) return null;
+  // A restricted screenshot in an article the reader may see: say so, without the image or its record.
+  if (!canSeeShot(s, v)) return html`<p class="dc-missing dc-restricted">Screenshot available to signed-in staff.</p>`.__html;
   const [w, h] = s.viewport.split('x').map(Number);
   return html`<figure class="dc-fig"><a href="${shotUrl(s)}"><img src="${shotUrl(s)}" alt="${alt || s.alt}" width="${w}" height="${h}" loading="lazy" decoding="async"></a>
     <figcaption>${tag(DEMO, 'info')} <span>${s.title}</span><small>${s.route} · ${s.role} · captured ${s.captured_on} · commit <code>${s.commit.slice(0, 7)}</code></small></figcaption></figure>`.__html;
@@ -102,7 +104,7 @@ export function article(c: Center, v: Viewer, d: Doc, related: Doc[], extra?: Ht
       ['Evidence', rel.evidence.length ? html`<ul class="dc-list">${rel.evidence.map(e => /^https:\/\//.test(e) ? html`<li><a href="${e}" rel="noopener noreferrer">${e.replace('https://github.com/olu3242/Fido/', '')}</a></li>` : html`<li>${e}</li>`)}</ul>` : 'None recorded']])}</section>` : ''}
     ${related.length ? html`<section class="card">${head('Related articles')}<ul class="dc-list">${related.map(x => html`<li><a href="${href(x)}">${x.title}</a> <small>${CATEGORY_INFO[x.category].title}</small></li>`)}</ul></section>` : ''}
     <section class="card dc-hist">${head('Sources and revision history')}${facts([
-      ['Sources', d.sources.length ? html`${d.sources.map(s => html`<code>${s}</code> `)}` : '—'],
+      ...(v.kind === 'anon' ? [] : [['Sources', d.sources.length ? html`${d.sources.map(s => html`<code>${s}</code> `)}` : '—']] as [string, Html | string][]),
       ['Requirements', d.requirements.length ? d.requirements.join(', ') : '—'],
       ['Revisions', d.revisions.length ? html`<ol class="dc-list">${d.revisions.map(x => html`<li>${x}</li>`)}</ol>` : '—']])}</section>`, r.headings);
   return { body, title: d.title };

@@ -23,6 +23,7 @@ const ROOT = join(import.meta.dirname, '..');
 const REAL = join(ROOT, 'docs/center');
 let w: World, server: Server, base: string;
 const cookies: Record<string, string> = {};
+const PUBLIC = ['guides/client-portal', 'guides/finance', 'guides/intake', 'guides/lawyer', 'guides/manager', 'guides/owner', 'guides/paralegal', 'product/limitations', 'product/overview'];
 
 before(async () => {
   w = await world();
@@ -49,8 +50,12 @@ test('the repository content passes validation: links, images, visibility, relea
   assert.equal(c.docs.filter(d => d.category === 'sop').length, 15);
   assert.ok(c.docs.filter(d => d.category === 'releases').length >= RELEASES.length);
   assert.ok(c.shots.length >= 19 && c.shots.every(s => /^[0-9a-f]{40}$/.test(s.commit) && s.alt.length >= 20));
-  // Nothing is approved yet, so nothing is public; release notes are platform-only while drafts.
-  assert.ok(c.docs.every(d => d.status === 'draft'));
+  // Approved for public release on 2026-12-15 by olu3242 (repository owner); everything else stays draft.
+  const approved = c.docs.filter(d => d.status === 'approved').map(d => d.id).sort();
+  assert.deepEqual(approved, PUBLIC);
+  assert.ok(c.docs.filter(d => d.status === 'approved').every(d => d.approved_by === 'olu3242 (repository owner)' && d.approved_on === '2026-12-15' && effective(d) === 'public'));
+  assert.equal(c.docs.find(d => d.id === 'guides/platform')!.visibility, 'platform');
+  assert.ok(c.docs.filter(d => d.category === 'sop' || d.category === 'releases' || d.category === 'agents').every(d => d.status === 'draft'));
   assert.ok(c.docs.filter(d => d.category === 'releases').every(d => effective(d) === 'platform' && d.release!.decision === 'NO-GO'));
 });
 
@@ -68,10 +73,23 @@ test('the validator rejects broken links, missing images, invalid values and uns
     assert.ok(e.includes(want), `expected "${want}" in:\n${e}`);
 });
 
-test('anonymous visitors see no drafts, procedures, releases, readiness, agents registry or screenshots', async () => {
+test('anonymous visitors read approved public articles as text; no drafts, procedures, releases, readiness, agents registry or screenshots', async () => {
   assert.equal(await status('/docs'), 200);
-  assert.match(await body('/docs'), /Published documentation appears here once a reviewer approves it/);
-  for (const p of ['/docs/product/overview', '/docs/guides/owner', '/docs/sop/conflict-review', '/docs/sop/backup-recovery', '/docs/releases/pr-14',
+  for (const id of PUBLIC) {
+    const page = await get(`/docs/${id}`);
+    assert.equal(page.status, 200, id);
+    const html = await page.text();
+    assert.doesNotMatch(html, /\/docs\/media\/|Draft, not approved|>Sources</, id);
+  }
+  assert.match(await body('/docs/guides/owner'), /Screenshot available to signed-in staff\./);
+  assert.match(await body('/docs/guides/owner'), /olu3242 \(repository owner\) · 2026-12-15/);
+  assert.match(await body('/docs/guides'), /href="\/docs\/guides\/lawyer"/);
+  assert.doesNotMatch(await body('/docs/guides'), /href="\/docs\/guides\/platform"/);
+  const dl = await get('/docs/product/overview.md');
+  assert.equal(dl.status, 200);
+  assert.doesNotMatch(await dl.text(), /\]\(\/docs\/(readiness|agents)\)/);
+  assert.match(await body('/docs?q=limitations'), /href="\/docs\/product\/limitations"/);
+  for (const p of ['/docs/guides/platform', '/docs/agents/workforce', '/docs/sop/conflict-review', '/docs/sop/backup-recovery', '/docs/releases/pr-14',
     '/docs/readiness', '/docs/agents', '/docs/screenshots', '/docs/media/ws-owner.webp', '/docs/media/golive-readiness.webp', '/docs/releases/go?v=pr-14'])
     assert.equal(await status(p), 404, p);
   assert.doesNotMatch(await body('/docs?q=trust'), /trust-accounting-controls|Trust accounting controls/);
@@ -82,7 +100,10 @@ test('anonymous visitors see no drafts, procedures, releases, readiness, agents 
 
 test('firm staff see drafts and only the procedures their roles allow; no readiness or platform runbooks', async () => {
   assert.equal(await status('/docs/guides/lawyer', 'lee'), 200);
-  assert.match(await body('/docs/guides/lawyer', 'lee'), /Draft, not approved for publication/);
+  assert.match(await body('/docs/sop/conflict-review', 'lee'), /Draft, not approved for publication/);
+  assert.match(await body('/docs/guides/lawyer', 'lee'), /src="\/docs\/media\/ws-lawyer\.webp"/); // staff still see the images
+  assert.match(await body('/docs/guides/lawyer', 'lee'), />Sources</);
+  for (const who of ['lee', 'rosa', 'dana', 'hank']) assert.equal(await status('/docs/guides/platform', who), 404, who);
   assert.equal(await status('/docs/sop/conflict-review', 'lee'), 200);
   assert.equal(await status('/docs/sop/trust-accounting-controls', 'lee'), 404);
   assert.equal(await status('/docs/sop/trust-accounting-controls', 'rosa'), 200);
@@ -94,7 +115,7 @@ test('firm staff see drafts and only the procedures their roles allow; no readin
   // Owners get no automatic access to procedures outside their roles either: the owner sees trust (owner role), not platform.
   assert.equal(await status('/docs/sop/trust-accounting-controls', 'dana'), 200);
   // Drafts are never distributed as files.
-  assert.equal(await status('/docs/guides/lawyer.md', 'lee'), 404);
+  assert.equal(await status('/docs/sop/conflict-review.md', 'lee'), 404);
   // A firm in another tenant reads the same product docs; no firm data is in the center.
   assert.equal(await status('/docs/guides/owner', 'hank'), 200);
   assert.equal(await status('/docs/media/ws-owner.webp', 'lee'), 200);
@@ -113,7 +134,9 @@ test('search covers only visible articles and honours the category filter', asyn
   assert.ok(!search(c, staffLee, 'backup restore').some(h => h.doc.slug === 'backup-recovery'));
   assert.ok(search(c, { kind: 'platform' }, 'backup restore').some(h => h.doc.slug === 'backup-recovery'));
   assert.ok(search(c, staffLee, 'portal', 'guides').every(h => h.doc.category === 'guides'));
-  assert.equal(search(c, { kind: 'anon' }, 'portal').length, 0);
+  const anonHits = search(c, { kind: 'anon' }, 'portal');
+  assert.ok(anonHits.length > 0 && anonHits.every(h => PUBLIC.includes(h.doc.id)), 'anonymous search returns approved public articles only');
+  assert.ok(search(c, { kind: 'anon' }, 'backup restore').every(h => PUBLIC.includes(h.doc.id)), 'the backup runbook never appears to anonymous readers');
   assert.equal((await get('/docs?category=sop', 'lee')).headers.get('location'), '/docs/sop');
 });
 
@@ -145,7 +168,12 @@ test('approved public articles are published to everyone, with downloads; public
   writeFileSync(join(dir, 'screenshots/register.json'), JSON.stringify({ screenshots: [shot('pub', 'public'), shot('int', 'staff')] }));
   writeFileSync(join(dir, 'product/what.md'), '---\ntitle: What Fido is\nsummary: Overview\nowner: Product\nversion: v1\nlast_reviewed: 2026-12-14\nvisibility: public\nstatus: approved\napproved_by: Sample Reviewer\napproved_on: 2026-12-14\nscreenshots: [pub]\n---\n## Overview\nApproved text <script>alert(1)</script> [x](javascript:alert(1)).\n\n![Owner](shot:pub)\n');
   writeFileSync(join(dir, 'product/leak.md'), '---\ntitle: Leaky\nsummary: s\nowner: o\nversion: v\nlast_reviewed: 2026-12-14\nvisibility: public\nstatus: approved\napproved_by: R\napproved_on: 2026-12-14\n---\n## X\n![int](shot:int)\n');
-  assert.ok(check(loadCenter(dir)).errors.some(e => e.includes('public page shows non-public screenshot "int"')));
+  writeFileSync(join(dir, 'product/link.md'), '---\ntitle: Linky\nsummary: s\nowner: o\nversion: v\nlast_reviewed: 2026-12-14\nvisibility: public\nstatus: approved\napproved_by: R\napproved_on: 2026-12-14\n---\n## X\n[r](/docs/readiness) [s](/docs/sop/hidden) [ok](/docs/product/what)\n');
+  writeFileSync(join(dir, 'sop/hidden.md'), '---\ntitle: H\nsummary: s\nowner: o\nversion: v\nlast_reviewed: 2026-12-14\nvisibility: staff\nstatus: draft\nrevisions:\n  - r1\n---\n## Purpose\n## Trigger\n## Prerequisites\n## Steps\n## Authorization\n## Evidence\n## Exceptions\n## Escalation\n');
+  const errs = check(loadCenter(dir)).errors;
+  assert.ok(errs.some(e => e.includes('links to /docs/readiness, which anonymous readers cannot open')), errs.join('\n'));
+  assert.ok(errs.some(e => e.includes('links to /docs/sop/hidden, which anonymous readers cannot open')));
+  assert.ok(!errs.some(e => e.includes('/docs/product/what') || e.includes('leak.md')), errs.join('\n'));
   setDocsRoot(dir);
   try {
     const page = await body('/docs/product/what');
@@ -159,8 +187,10 @@ test('approved public articles are published to everyone, with downloads; public
     const dl = await get('/docs/product/what.md');
     assert.equal(dl.status, 200);
     assert.match(dl.headers.get('content-disposition') ?? '', /attachment; filename="what.md"/);
-    // The leaky page renders the image placeholder only for viewers allowed to see the image.
-    assert.doesNotMatch(await body('/docs/product/leak'), /\/docs\/media\/int\.webp/);
+    // A restricted image in a public article is never served to anonymous readers; they get a note.
+    const leak = await body('/docs/product/leak');
+    assert.doesNotMatch(leak, /\/docs\/media\/int\.webp/);
+    assert.match(leak, /Screenshot available to signed-in staff\./);
   } finally { setDocsRoot(REAL); }
 });
 
@@ -193,7 +223,7 @@ test('documentation pages lay out without overlap at 1360 and 390, and reduced m
   const browser = await chromium.launch();
   try {
     for (const [width, height] of [[1360, 900], [390, 844]]) {
-      for (const [who, paths] of [['', ['/docs']], ['lee', ['/docs', '/docs/guides', '/docs/guides/lawyer', '/docs/sop/conflict-review', '/docs/screenshots', '/docs?q=portal']],
+      for (const [who, paths] of [['', ['/docs', '/docs/product/overview', '/docs/guides/owner', '/docs/guides/client-portal']], ['lee', ['/docs', '/docs/guides', '/docs/guides/lawyer', '/docs/sop/conflict-review', '/docs/screenshots', '/docs?q=portal']],
         ['morgan', ['/docs/releases', '/docs/releases/pr-14', '/docs/readiness', '/docs/agents']]] as const) {
         const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
         if (who) await ctx.addCookies([{ name: cookies[who].split('=')[0], value: cookies[who].split('=').slice(1).join('='), url: base }]);

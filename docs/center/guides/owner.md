@@ -4,9 +4,11 @@ title: Firm owner guide
 summary: Set firm policy, control AI agents, watch blocked matters and administer members without opening restricted matters.
 owner: Product owner (named at approval)
 version: main @ fd57833
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-15
 visibility: public
-status: draft
+status: approved
+approved_by: olu3242 (repository owner)
+approved_on: 2026-12-15
 audience: [owner]
 order: 1
 sources: [src/http/views.ts (ownerView), src/http/server.ts (navigation), src/http/views_admin.ts, src/portal/portal.ts]
@@ -14,6 +16,7 @@ screenshots: [ws-owner, agents-queue]
 related: [sop/user-onboarding-access, sop/ai-agent-approvals, guides/manager]
 revisions:
   - 2026-12-14 · r1 · First draft from the application code and design docs (not approved)
+  - 2026-12-15 · r2 · Approved for public release by olu3242 (repository owner), reviewed revision main @ 44c6b28; screenshots stay restricted to signed-in staff
 ---
 ## Purpose
 The owner dashboard shows the firm's matters by stage, blocked matters, stale approvals caught after evidence changed, agent proposals awaiting review and clients waiting on the firm. Owners set policy; they do not get automatic access to restricted matters.

@@ -1,7 +1,8 @@
 // Documentation validation: `npm run docs:check`. Fails (exit 1) on broken internal links, missing
 // images or screenshot files, invalid visibility/status/role values, unsupported release states,
-// approvals without a named approver, approved public pages that show non-public screenshots, and
-// guides or procedures missing a required section.
+// approvals without a named approver, approved public pages that link to pages anonymous readers
+// cannot open, and guides or procedures missing a required section. Restricted screenshots may appear
+// in public articles: they are served only to viewers allowed to see them (anonymous readers get a note).
 import { existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
@@ -67,13 +68,17 @@ export function check(c: Center, opts: { gitRoot?: string } = {}): { errors: str
       if (l.startsWith('#')) { if (!anchors.has(l.slice(1))) e(f, `broken anchor ${l}`); continue; }
       if (!l.startsWith('/docs')) continue;
       const path = l.replace(/[?#].*$/, '').replace(/\/$/, '').replace(/\.md$/, '');
-      if (!FIXED.has(path) && !byPath.has(path)) e(f, `broken link ${l}`);
+      if (!FIXED.has(path) && !byPath.has(path)) { e(f, `broken link ${l}`); continue; }
+      if (d.status === 'approved' && effective(d) === 'public') {
+        const target = path === '/docs/agents' ? c.docs.find(x => x.id === 'agents/workforce') : c.docs.find(x => `/docs/${x.category}/${x.slug}` === path);
+        const open = ['/docs', '/docs/product', '/docs/guides', '/docs/releases', '/docs/sop'].includes(path) || (target && target.status === 'approved' && effective(target) === 'public');
+        if (!open) e(f, `public page links to ${path}, which anonymous readers cannot open`);
+      }
     }
     const used = new Set([...d.screenshots, ...out.shots]);
     for (const id of used) {
       if (!shotIds.has(id)) { e(f, `missing screenshot "${id}" (not in the register)`); continue; }
       const s = c.shots.find(x => x.id === id)!;
-      if (d.status === 'approved' && effective(d) === 'public' && s.visibility !== 'public') e(f, `public page shows non-public screenshot "${id}"`);
     }
     for (const rel of d.related) if (!c.docs.some(x => x.id === rel)) e(f, `related article "${rel}" does not exist`);
     const need = REQUIRED[d.category];
