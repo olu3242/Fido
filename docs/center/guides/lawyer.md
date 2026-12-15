@@ -3,10 +3,12 @@ id: guides/lawyer
 title: Responsible and reviewing lawyer guide
 summary: Decide reviews on current evidence, confirm candidate deadlines against their source, and run matters to close.
 owner: Product owner (named at approval)
-version: main @ fd57833
-last_reviewed: 2026-12-14
+version: main @ 44c6b28
+last_reviewed: 2026-12-15
 visibility: public
-status: draft
+status: approved
+approved_by: olu3242 (repository owner)
+approved_on: 2026-12-15
 audience: [lawyer]
 order: 3
 sources: [src/http/views.ts (lawyerView, matterView), src/domain/policy.ts (eligibleReviewers), src/workflow/commands.ts]
@@ -14,6 +16,8 @@ screenshots: [ws-lawyer, matter-workspace, engagement-review, conflict-review]
 related: [sop/conflict-review, sop/engagement-approval, guides/paralegal]
 revisions:
   - 2026-12-14 · r1 · First draft from the application code and design docs (not approved)
+  - 2026-12-15 · r2 · Approved for public release by olu3242 (repository owner), reviewed revision main @ 44c6b28; screenshots stay restricted to signed-in staff
+  - 2026-12-15 · r3 · Metadata only: Applies to set to the reviewed revision main @ 44c6b28; article text unchanged since review, approval unchanged
 ---
 ## Purpose
 The lawyer workspace gathers reviews awaiting your decision, candidate deadlines to confirm, your matters and your tasks.

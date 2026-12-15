@@ -3,10 +3,12 @@ id: guides/intake
 title: Intake guide
 summary: Record inquiries, check agent intake summaries and hand matters to routing without making legal decisions.
 owner: Product owner (named at approval)
-version: main @ fd57833
-last_reviewed: 2026-12-14
+version: main @ 44c6b28
+last_reviewed: 2026-12-15
 visibility: public
-status: draft
+status: approved
+approved_by: olu3242 (repository owner)
+approved_on: 2026-12-15
 audience: [intake]
 order: 4
 sources: [src/http/views.ts (intakeView), src/workflow/commands.ts, src/workflow/public_intake.ts]
@@ -14,6 +16,8 @@ screenshots: [ws-intake]
 related: [guides/manager, sop/matter-creation-assignment]
 revisions:
   - 2026-12-14 · r1 · First draft from the application code and design docs (not approved)
+  - 2026-12-15 · r2 · Approved for public release by olu3242 (repository owner), reviewed revision main @ 44c6b28; screenshots stay restricted to signed-in staff
+  - 2026-12-15 · r3 · Metadata only: Applies to set to the reviewed revision main @ 44c6b28; article text unchanged since review, approval unchanged
 ---
 ## Purpose
 The intake queue holds inquiries you own and agent summaries to check.
