@@ -51,7 +51,27 @@ const unavailablePage = (codes: string[]) => `<!doctype html><html lang="en"><he
 <p>This deployment is not ready to serve requests, so nothing was submitted or changed. Please try again later.</p>
 <p style="opacity:.7;font-size:.875rem">Reference: ${codes.map(esc).join(', ')}</p><p><a href="/" style="color:#E9AD49">Back to the home page</a></p></main></body></html>`;
 
-/** Handler used while the instance is not ready. Liveness is true; readiness and every other route fail closed. */
+/** Public documentation while unready: static files on disk, read as an anonymous visitor. Session cookies are
+ *  never read, so only approved public articles render; everything else answers 404 exactly as it does when
+ *  ready. Returns false if the documentation modules cannot load, so the route falls back to the 503 below. */
+async function publicDocs(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+  try {
+    const [{ docsRoutes, docsTopbarPublic }, { layout }, { html }] = await Promise.all([import('../http/routes_docs.ts'), import('../http/views.ts'), import('../http/html.ts')]);
+    const head = req.method === 'HEAD';
+    const send = (status: number, body: string | Buffer, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}) => {
+      res.writeHead(status, { ...SECURITY_HEADERS, 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(head ? undefined : body);
+    };
+    const c = { req, res, url: new URL(req.url ?? '/', 'http://x') } as unknown as Parameters<typeof docsRoutes>[0];
+    await docsRoutes(c, { kind: 'anon', publicSite: true }, (title, body, status = 200) => send(status, layout({ title, body: html`${docsTopbarPublic}${body}` })), send);
+    return true;
+  } catch (e) {
+    console.error(JSON.stringify({ level: 'error', msg: 'public documentation unavailable while unready', error: sanitizeError(e) }));
+    return res.headersSent;
+  }
+}
+
+/** Handler used while the instance is not ready. Liveness is true; the landing page and approved public
+ *  documentation are served read-only (no database, no session); readiness and every other route fail closed. */
 export function unreadyHandler(state: Unready) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
@@ -63,6 +83,10 @@ export function unreadyHandler(state: Unready) {
     if (get && (path === '/' || path === '/index.html')) {
       const page = await landingPage();
       if (page) { res.writeHead(200, HTML); res.end(req.method === 'HEAD' ? undefined : page); return; }
+    }
+    if (path === '/docs' || path.startsWith('/docs/')) {
+      if (!get) { res.writeHead(405, { ...HTML, allow: 'GET, HEAD', 'content-type': 'text/plain' }); res.end(req.method === 'HEAD' ? undefined : 'Method not allowed'); return; }
+      if (await publicDocs(req, res, path)) return;
     }
     if (/text\/html/.test(String(req.headers.accept ?? ''))) {
       res.writeHead(503, state.retryable ? { ...HTML, 'retry-after': '30' } : HTML);

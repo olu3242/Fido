@@ -24,7 +24,8 @@ export const DEPLOY_STATES = ['merged-to-main', 'production-deployed-gated', 'pr
 export const DECISIONS = ['NO-GO', 'GO'] as const;
 export const ROLES = ['owner', 'manager', 'lawyer', 'intake', 'paralegal', 'finance'] as const;
 
-export type Viewer = { kind: 'anon' } | { kind: 'staff'; roles: string[] } | { kind: 'platform' };
+/** `publicSite`: anonymous reader on an instance that serves only the public site (no sign-in available). */
+export type Viewer = { kind: 'anon'; publicSite?: boolean } | { kind: 'staff'; roles: string[] } | { kind: 'platform' };
 export type Release = { date: string; merge: string; pr: string; deploy: string; decision: string; migrations: string[]; tests: string[]; evidence: string[] };
 export type Doc = {
   id: string; slug: string; category: Category; title: string; summary: string; owner: string; version: string;
