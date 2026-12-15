@@ -3,7 +3,7 @@ id: guides/lawyer
 title: Responsible and reviewing lawyer guide
 summary: Decide reviews on current evidence, confirm candidate deadlines against their source, and run matters to close.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
