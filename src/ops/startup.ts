@@ -43,15 +43,39 @@ const esc = (s: string) => s.replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`);
 /** The marketing page is static content: it is served while unready, without a form token, so the
  *  waitlist cannot be submitted (its POST fails closed below). Nothing on it depends on the database. */
 async function landingPage(): Promise<string | null> {
-  try { return (await readFile(join(ROOT, 'landing/index.html'), 'utf8')).replace('__FORM_TOKEN__', ''); } catch { return null; }
+  try { return publicLanding(await readFile(join(ROOT, 'landing/index.html'), 'utf8')); } catch { return null; }
 }
+/** The public-site version of the landing page: parts that need the running app (demo sign-in, the waitlist
+ *  form) are marked <!--app-->…<!--/app--> and removed; <!--public:…--> blocks take their place. */
+export const publicLanding = (page: string) => page.replace('__FORM_TOKEN__', '')
+  .replace(/<!--app-->[\s\S]*?<!--\/app-->/g, '').replace(/<!--public:([\s\S]*?)-->/g, '$1');
 const unavailablePage = (codes: string[]) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unavailable · Fido</title></head>
 <body style="font-family:Inter,system-ui,sans-serif;background:#13233F;color:#F8F6F1;display:grid;place-items:center;min-height:100vh;margin:0"><main style="max-width:34rem;padding:2rem">
 <h1 style="font-family:'DM Serif Text',Georgia,serif;font-weight:400">Fido is not available right now</h1>
 <p>This deployment is not ready to serve requests, so nothing was submitted or changed. Please try again later.</p>
 <p style="opacity:.7;font-size:.875rem">Reference: ${codes.map(esc).join(', ')}</p><p><a href="/" style="color:#E9AD49">Back to the home page</a></p></main></body></html>`;
 
-/** Handler used while the instance is not ready. Liveness is true; readiness and every other route fail closed. */
+/** Public documentation while unready: static files on disk, read as an anonymous visitor. Session cookies are
+ *  never read, so only approved public articles render; everything else answers 404 exactly as it does when
+ *  ready. Returns false if the documentation modules cannot load, so the route falls back to the 503 below. */
+async function publicDocs(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+  try {
+    const [{ docsRoutes, docsTopbarPublic }, { layout }, { html }] = await Promise.all([import('../http/routes_docs.ts'), import('../http/views.ts'), import('../http/html.ts')]);
+    const head = req.method === 'HEAD';
+    const send = (status: number, body: string | Buffer, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}) => {
+      res.writeHead(status, { ...SECURITY_HEADERS, 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(head ? undefined : body);
+    };
+    const c = { req, res, url: new URL(req.url ?? '/', 'http://x') } as unknown as Parameters<typeof docsRoutes>[0];
+    await docsRoutes(c, { kind: 'anon', publicSite: true }, (title, body, status = 200) => send(status, layout({ title, body: html`${docsTopbarPublic}${body}` })), send);
+    return true;
+  } catch (e) {
+    console.error(JSON.stringify({ level: 'error', msg: 'public documentation unavailable while unready', error: sanitizeError(e) }));
+    return res.headersSent;
+  }
+}
+
+/** Handler used while the instance is not ready. Liveness is true; the landing page and approved public
+ *  documentation are served read-only (no database, no session); readiness and every other route fail closed. */
 export function unreadyHandler(state: Unready) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
@@ -63,6 +87,10 @@ export function unreadyHandler(state: Unready) {
     if (get && (path === '/' || path === '/index.html')) {
       const page = await landingPage();
       if (page) { res.writeHead(200, HTML); res.end(req.method === 'HEAD' ? undefined : page); return; }
+    }
+    if (path === '/docs' || path.startsWith('/docs/')) {
+      if (!get) { res.writeHead(405, { ...HTML, allow: 'GET, HEAD', 'content-type': 'text/plain' }); res.end(req.method === 'HEAD' ? undefined : 'Method not allowed'); return; }
+      if (await publicDocs(req, res, path)) return;
     }
     if (/text\/html/.test(String(req.headers.accept ?? ''))) {
       res.writeHead(503, state.retryable ? { ...HTML, 'retry-after': '30' } : HTML);

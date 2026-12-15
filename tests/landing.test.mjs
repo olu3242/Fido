@@ -69,6 +69,22 @@ test('mobile nav: menu toggles, Escape closes and returns focus, link click clos
   await page.close();
 });
 
+test('features cascade in four groups in lifecycle order, each card linking to its detail; photographs and screenshots only, no illustrations', async () => {
+  const { page } = await open({ width: 1360, height: 900 }, { reducedMotion: 'reduce' });
+  assert.deepEqual(await page.$$eval('.groups > .grp h3', h => h.map(x => x.textContent)), ['Take in work', 'Do the work', 'Handle money', 'Oversee and govern']);
+  const hrefs = await page.$$eval('.groups .fc', a => a.map(x => x.getAttribute('href')));
+  assert.equal(hrefs.length, 9);
+  for (const h of hrefs) assert.ok(await page.$(h), `${h} exists`);
+  assert.deepEqual(await page.$$eval('#features > .feat', a => a.map(x => x.id)), ['f-intake', 'f-matters', 'f-workflow', 'f-portal', 'f-billing', 'f-reporting']);
+  const ids = await page.$$eval('main > section', s => s.map(x => x.id));
+  const nav = await page.$$eval('#links a[href^="#"]:not(.mini)', a => a.map(x => x.hash.slice(1)));
+  assert.deepEqual(nav, ids.filter(id => nav.includes(id)), 'top navigation follows the page order');
+  assert.deepEqual(await page.$$eval('img', i => i.map(x => x.getAttribute('src')).filter(s => /\.svg$|scene-|hero-desk/.test(s ?? ''))), [], 'no illustration images');
+  assert.equal(await page.$$eval('#out ~ *, .persona svg, #avatar', e => e.length), 0, 'no generated portraits');
+  assert.deepEqual(await page.$$eval('main figure figcaption, main .ph-tag', f => [...new Set(f.map(x => x.textContent.trim()))].sort()), ['Demo build · synthetic data', 'Illustrative photo']);
+  await page.close();
+});
+
 test('no horizontal overflow at phone, tablet, laptop and wide widths', async () => {
   for (const width of [360, 390, 768, 1024, 1440]) {
     const { page } = await open({ width, height: 900 }, { reducedMotion: 'reduce' });

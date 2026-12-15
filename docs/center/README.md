@@ -29,6 +29,7 @@ Hidden pages and screenshots answer 404.
 | Article | Approved by | On | Reviewed revision |
 |---|---|---|---|
 | product/overview, product/limitations | olu3242 (repository owner) | 2026-12-15 | main @ 44c6b28 (overview: the two restricted-page links replaced with plain text were separately approved by olu3242 on 2026-12-15 for PR #19 head 855b8c4; see PR #19 discussion) |
-| guides/owner, manager, lawyer, intake, paralegal, finance, client-portal | olu3242 (repository owner) | 2026-12-15 | main @ 44c6b28 |
+| guides/owner, manager, lawyer, intake, paralegal, finance | olu3242 (repository owner) | 2026-12-15 | main @ 44c6b28 |
+| guides/client-portal (internal: signed-in staff only, set by olu3242 on 2026-12-15) | olu3242 (repository owner) | 2026-12-15 | main @ 44c6b28 |
 
 `guides/platform` is restricted to platform administrators. SOPs, release notes, the AI workforce article and readiness stay restricted.

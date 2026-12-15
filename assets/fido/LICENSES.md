@@ -10,7 +10,6 @@
 | `masters/fido-trust-accounting.png` | same | same | **Unverified** | Illustrative models |
 | `screens/*.png` | Captured from the demo build by `scripts/screenshots.ts` | Fido | Fido | Synthetic data only |
 | `brand/fido-mark.png` | Original brand mark from the repository | Fido | Fido | Brand mark |
-| `../../landing/assets/scene-*.svg`, `hero-desk.svg` | `scripts/illustrations.mjs` / hand-written | Fido | Fido | Fictional illustration |
 
 Rules:
 - **None of the people shown are Fido customers, staff or partner firms.** Never caption or imply otherwise.

@@ -67,5 +67,8 @@ export async function docsRoutes(c: Ctx, v: Viewer, page: Page, send: Send): Pro
   return page(r.title, r.body);
 }
 
+/** Topbar for an instance that is not ready (public site only): no staff sign-in, since the app is not serving. */
+export const docsTopbarPublic = html`<header class="dc-top"><a class="dc-brand" href="/"><img src="/assets/fido-mark.png" alt="" width="28" height="28">Fido</a>
+  <span class="dc-top-t">Documentation</span></header>`;
 export const docsTopbar = html`<header class="dc-top"><a class="dc-brand" href="/"><img src="/assets/fido-mark.png" alt="" width="28" height="28">Fido</a>
   <span class="dc-top-t">Documentation</span><a class="dc-top-s" href="/app/sign-in">Staff sign-in</a></header>`;

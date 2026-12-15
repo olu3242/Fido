@@ -122,7 +122,7 @@ export function ownerView(d: any) {
   ${kpiRow([kpi('Open matters', d.matters.length, 'you can see'), kpi('Restricted matters (no access)', d.restrictedHidden, 'counted, not shown', 'info'),
     kpi('Stale approvals', d.staleCaught, 'caught after evidence changed', d.staleCaught ? 'warn' : undefined), kpi('Agent proposals', d.agentProposals, 'awaiting review', d.agentProposals ? 'info' : undefined),
     kpi('Missing owner or next action', d.br1.length, d.br1.length ? 'needs attention' : 'none', tone(d.br1.length)), waitingKpi(d.clients)])}
-  <p class="hint">Restricted matters are counted, not shown. Owners open them only with an explicit grant.</p>
+  <p class="hint">Restricted matters are counted, not shown. Owners open them only with an explicit grant. <a href="/app/tasks">Open the task overview</a></p>
   <div class="pa-grid">
     <section class="card">${head('By stage', html`<span class="hint">${open} open</span>`)}${meters(stages.map(([s, v]) => ({ label: STAGE[s] ?? s, n: v })), open, 'Open matters by stage', 'No open matters.')}</section>
     <section class="card">${head('AI controls', tag(d.agentsPaused ? 'Paused' : 'Enabled', d.agentsPaused ? 'warn' : 'ok'))}<p>Agents propose; people decide. Pausing stops new proposals for the whole firm, and the manual workflow always stays available.</p>
@@ -152,7 +152,7 @@ export function lawyerView(d: any) {
   <section class="card">${head('Candidate deadlines to confirm', n(d.deadlines))}${d.deadlines.length ? html`<ul class="list">${d.deadlines.map((x: any) => html`<li><a href="/app/matters/${x.matter_id}#deadlines">${x.number}</a> ${x.title} · <b>${x.due_on}</b>
     <small>${tag('Candidate · unverified', 'warn')} ${x.doc_title} r${x.source_revision}, ${x.source_location}</small></li>`)}</ul>` : html`<p class="empty">No candidate deadlines.</p>`}</section></div>
   <section class="card">${head('My matters', n(d.matters))}${matterTable(d.matters, 'No current assignments.')}</section>
-  <section class="card">${head('My tasks', n(d.tasks))}${tasksList(d.tasks)}</section>`);
+  <section class="card">${head('My tasks', html`${n(d.tasks)} <a href="/app/tasks">Task overview</a>`)}${tasksList(d.tasks)}</section>`);
 }
 export function intakeView(d: any) {
   return page('Intake queue', 'Inquiries you own and agent summaries to check.', html`

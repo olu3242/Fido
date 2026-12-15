@@ -26,6 +26,37 @@ async function boot(env: Record<string, string>) {
   } };
 }
 
+test('unapproved production serves the public site only: landing and approved public docs, read as an anonymous visitor', async () => {
+  const b = await boot({ VERCEL: '1', VERCEL_ENV: 'production' }); // no database, no storage: the real production settings today
+  try {
+    assert.equal((await b.get('/readyz')).status, 503, 'the release gate stays closed');
+    for (const p of ['/docs', '/docs/product', '/docs/product/overview', '/docs/product/limitations', '/docs/guides', '/docs/guides/owner', '/docs?q=limitations']) {
+      const r = await b.get(p, { headers: { accept: 'text/html' } });
+      assert.equal(r.status, 200, p);
+      assert.ok(r.headers.get('content-security-policy'), `${p}: security headers`);
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.doesNotMatch(r.text, /Staff sign-in|\/app\/sign-in|Draft, not approved|\/docs\/media\//, `${p}: public content only, no sign-in link`);
+    }
+    assert.match((await b.get('/docs/product/overview')).text, /olu3242 \(repository owner\)/);
+    const md = await b.get('/docs/product/overview.md');
+    assert.equal(md.status, 200);
+    assert.match(md.headers.get('content-type') ?? '', /text\/markdown/);
+    // A session cookie is never read here: staff-only and platform pages stay hidden.
+    for (const p of ['/docs/guides/client-portal', '/docs/guides/platform', '/docs/sop/conflict-review', '/docs/releases/pr-14', '/docs/readiness', '/docs/agents', '/docs/screenshots', '/docs/media/ws-owner.webp', '/docs/guides/introduction'])
+      assert.equal((await b.get(p, { headers: { cookie: 'fido_session=forged' } })).status, 404, p);
+    assert.equal((await b.get('/docs', { method: 'POST' })).status, 405);
+    const home = (await b.get('/')).text;
+    assert.doesNotMatch(home, /<form class="wl|\/app\/sign-in|<!--app-->|__FORM_TOKEN__/, 'no waitlist form or demo sign-in on the public site');
+    assert.match(home, /The waitlist opens soon/);
+    assert.match(home, /href="\/docs\/product\/overview"/);
+    for (const p of ['/app', '/app/sign-in', '/early-access', '/cron/tick']) {
+      const x = await b.get(p);
+      assert.equal(x.status, 503, p);
+      assert.match(x.text, /FIDO_E_RELEASE_GATE/);
+    }
+  } finally { await b.close(); }
+});
+
 test('classification: release gate vs configuration', () => {
   assert.deepEqual(classifyProblems(['Production deployment is not approved (FIDO_PRODUCTION_APPROVED). Promote only after certification.']), ['FIDO_E_RELEASE_GATE']);
   assert.deepEqual(classifyProblems(['preview deployments must declare FIDO_DATA_CLASS=synthetic', 'FIDO_STORAGE must be pg on Vercel (no persistent disk)']), ['FIDO_E_CONFIG']);
@@ -58,7 +89,7 @@ test('unapproved production: alive, not ready, every function route fails closed
     const home = await b.get('/');
     assert.equal(home.status, 200, 'the static landing page still renders');
     assert.match(home.text, /From intake to resolution/);
-    assert.ok(!home.text.includes('__FORM_TOKEN__') && /name="ft" value=""/.test(home.text), 'no form token while unready');
+    assert.ok(!home.text.includes('__FORM_TOKEN__') && !/name="ft"/.test(home.text), 'no form and no form token while unready');
     assert.ok(home.headers.get('content-security-policy'));
     assert.ok(b.logs.some(l => l.includes('"level":"fatal"') && l.includes('FIDO_PRODUCTION_APPROVED')), 'the log names the variable');
   } finally { await b.close(); }
