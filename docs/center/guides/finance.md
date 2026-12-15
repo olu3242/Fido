@@ -3,7 +3,7 @@ id: guides/finance
 title: Finance guide
 summary: Verify payments against invoices, keep trust and operating money separate, and reconcile synthetic trust accounts.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
