@@ -3,7 +3,7 @@ id: guides/client-portal
 title: Client portal guide
 summary: How clients sign in with one-time links, see what their firm shared, send files and messages, and how staff run the portal.
 owner: Product owner (named at approval)
-version: main @ fd57833
+version: main @ 44c6b28
 last_reviewed: 2026-12-15
 visibility: public
 status: approved
