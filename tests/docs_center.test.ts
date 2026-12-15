@@ -23,7 +23,9 @@ const ROOT = join(import.meta.dirname, '..');
 const REAL = join(ROOT, 'docs/center');
 let w: World, server: Server, base: string;
 const cookies: Record<string, string> = {};
-const PUBLIC = ['guides/client-portal', 'guides/finance', 'guides/intake', 'guides/lawyer', 'guides/manager', 'guides/owner', 'guides/paralegal', 'product/limitations', 'product/overview'];
+const PUBLIC = ['guides/finance', 'guides/intake', 'guides/lawyer', 'guides/manager', 'guides/owner', 'guides/paralegal', 'product/limitations', 'product/overview'];
+/** Approved, but internal: signed-in staff only (owner's direction, 2026-12-15). */
+const INTERNAL = ['guides/client-portal'];
 
 before(async () => {
   w = await world();
@@ -52,8 +54,8 @@ test('the repository content passes validation: links, images, visibility, relea
   assert.ok(c.shots.length >= 19 && c.shots.every(s => /^[0-9a-f]{40}$/.test(s.commit) && s.alt.length >= 20));
   // Approved for public release on 2026-12-15 by olu3242 (repository owner); everything else stays draft.
   const approved = c.docs.filter(d => d.status === 'approved').map(d => d.id).sort();
-  assert.deepEqual(approved, PUBLIC);
-  assert.ok(c.docs.filter(d => d.status === 'approved').every(d => d.approved_by === 'olu3242 (repository owner)' && d.approved_on === '2026-12-15' && effective(d) === 'public'));
+  assert.deepEqual(approved, [...PUBLIC, ...INTERNAL].sort());
+  assert.ok(c.docs.filter(d => d.status === 'approved').every(d => d.approved_by === 'olu3242 (repository owner)' && d.approved_on === '2026-12-15' && effective(d) === (INTERNAL.includes(d.id) ? 'staff' : 'public')));
   assert.equal(c.docs.find(d => d.id === 'guides/platform')!.visibility, 'platform');
   assert.ok(c.docs.filter(d => d.category === 'sop' || d.category === 'releases' || d.category === 'agents').every(d => d.status === 'draft'));
   assert.ok(c.docs.filter(d => d.category === 'releases').every(d => effective(d) === 'platform' && d.release!.decision === 'NO-GO'));
@@ -96,7 +98,9 @@ test('anonymous visitors read approved public articles as text; no drafts, proce
   assert.equal(dl.status, 200);
   assert.doesNotMatch(await dl.text(), /\]\(\/docs\/(readiness|agents)\)/);
   assert.match(await body('/docs?q=limitations'), /href="\/docs\/product\/limitations"/);
-  for (const p of ['/docs/guides/platform', '/docs/agents/workforce', '/docs/sop/conflict-review', '/docs/sop/backup-recovery', '/docs/releases/pr-14',
+  assert.doesNotMatch(await body('/docs/guides'), /href="\/docs\/guides\/client-portal"/);
+  assert.doesNotMatch(await body('/docs?q=portal'), /href="\/docs\/guides\/client-portal"/);
+  for (const p of ['/docs/guides/client-portal', '/docs/guides/client-portal.md', '/docs/guides/platform', '/docs/agents/workforce', '/docs/sop/conflict-review', '/docs/sop/backup-recovery', '/docs/releases/pr-14',
     '/docs/readiness', '/docs/agents', '/docs/screenshots', '/docs/media/ws-owner.webp', '/docs/media/golive-readiness.webp', '/docs/releases/go?v=pr-14'])
     assert.equal(await status(p), 404, p);
   assert.doesNotMatch(await body('/docs?q=trust'), /trust-accounting-controls|Trust accounting controls/);
@@ -122,7 +126,7 @@ test('signed-out navigation lists only categories with published articles; staff
   for (const k of ['product', 'guides', 'releases', 'sop', 'agents']) assert.match(staff, new RegExp(`href="/docs/${k}"`), `staff sidebar keeps ${k}`);
   assert.match(nav(await body('/docs', 'morgan')), /href="\/docs\/readiness"/);
   const c = loadCenter(REAL);
-  for (const id of PUBLIC) {
+  for (const id of [...PUBLIC, ...INTERNAL]) {
     const d = c.docs.find(x => x.id === id)!;
     assert.equal(d.version, 'main @ 44c6b28', `${id} applies to the reviewed revision`);
     assert.deepEqual([d.approved_by, d.approved_on], ['olu3242 (repository owner)', '2026-12-15'], `${id} keeps its approver and date`);
@@ -131,6 +135,8 @@ test('signed-out navigation lists only categories with published articles; staff
 
 test('firm staff see drafts and only the procedures their roles allow; no readiness or platform runbooks', async () => {
   assert.equal(await status('/docs/guides/lawyer', 'lee'), 200);
+  for (const who of ['lee', 'rosa', 'dana', 'hank']) assert.equal(await status('/docs/guides/client-portal', who), 200, `${who} reads the internal client portal guide`);
+  assert.doesNotMatch(await body('/docs/guides/client-portal', 'lee'), /Draft, not approved/);
   assert.match(await body('/docs/sop/conflict-review', 'lee'), /Draft, not approved for publication/);
   assert.match(await body('/docs/guides/lawyer', 'lee'), /src="\/docs\/media\/ws-lawyer\.webp"/); // staff still see the images
   assert.match(await body('/docs/guides/lawyer', 'lee'), />Sources</);
@@ -254,7 +260,7 @@ test('documentation pages lay out without overlap at 1360 and 390, and reduced m
   const browser = await chromium.launch();
   try {
     for (const [width, height] of [[1360, 900], [390, 844]]) {
-      for (const [who, paths] of [['', ['/docs', '/docs/product/overview', '/docs/guides/owner', '/docs/guides/client-portal']], ['lee', ['/docs', '/docs/guides', '/docs/guides/lawyer', '/docs/sop/conflict-review', '/docs/screenshots', '/docs?q=portal']],
+      for (const [who, paths] of [['', ['/docs', '/docs/product/overview', '/docs/guides/owner', '/docs/guides/lawyer']], ['lee', ['/docs', '/docs/guides', '/docs/guides/lawyer', '/docs/guides/client-portal', '/docs/sop/conflict-review', '/docs/screenshots', '/docs?q=portal']],
         ['morgan', ['/docs/releases', '/docs/releases/pr-14', '/docs/readiness', '/docs/agents']]] as const) {
         const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
         if (who) await ctx.addCookies([{ name: cookies[who].split('=')[0], value: cookies[who].split('=').slice(1).join('='), url: base }]);
