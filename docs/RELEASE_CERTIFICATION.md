@@ -11,6 +11,7 @@ Evidence levels: **implemented** (code exists) · **simulated** (mock provider o
 | PR #20 Task Overview | PR remains a draft at `d092afed2efa87813a0a1c7d82cc34fa24859a7e`; 6 PGlite and 6 PostgreSQL tests passed; mobile/keyboard and RLS checks passed |
 | PR #21 SOC 2 readiness | Preliminary register at `82589088555c729ab235a627aa0eac3ab86900aa`; draft is not attestation and remains separate from PR #20 |
 | Vercel preview | Deployment `dpl_9wcr2nkKTojXP85DgCAwMCu4d4Z5`, preview target, Ready; landing, health/readiness and public docs exercised through protected access |
+| Draft PR #22 | Commit `b75a525bdf2f0b9dd5a0e1a19907618c819af398`; PGlite 268/268, PostgreSQL 216/216, landing 13/13, docs/typecheck/build pass |
 | CI | GitHub Actions CI checks completed successfully for PR #20 commit `d092afed2efa87813a0a1c7d82cc34fa24859a7e` |
 | Production promotion | Not performed; `FIDO_E_RELEASE_GATE` and all live legal/financial constraints remain unchanged |
 

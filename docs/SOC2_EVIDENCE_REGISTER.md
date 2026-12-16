@@ -17,6 +17,7 @@ This register lists existing and required evidence. No artifact may be backdated
 | EV-010 | CC9 | Provider mode and live-approval design | `src/providers/adapters.ts`, `docs/PROVIDERS.md` | Repository | 2026-12-16 | PARTIAL | Management/Legal | No vendor due diligence or contract evidence |
 | EV-011 | P1-P8 | Waitlist consent and retention tests | `tests/waitlist_ops.test.ts`, `tests/identity.test.ts` | PGlite/PostgreSQL 16 | 2026-12-16 | CODE_EVIDENCE | Privacy/Legal | Approved notices and DSR execution absent |
 | EV-012 | CC1/CC8 | Release and architecture decisions | `docs/RELEASE_CERTIFICATION.md`, `docs/ARCHITECTURE_DECISIONS.md` | Repository | 2026-12-16 | PARTIAL | Management | Human policy approvals not located |
+| EV-013 | CC8/CC6/PI1 | 90% feature and SOC 2 readiness draft | PR #22 `b75a525bdf2f0b9dd5a0e1a19907618c819af398` | GitHub/Vercel preview | 2026-12-16 | CODE_EVIDENCE | Engineering/GRC | Draft PR; CI registry-rate failure; no merge, hosted persistence or CPA review |
 
 Required evidence pipeline:
 
