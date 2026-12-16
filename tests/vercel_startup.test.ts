@@ -47,9 +47,9 @@ test('unapproved production serves the public site only: landing and approved pu
     assert.equal((await b.get('/docs', { method: 'POST' })).status, 405);
     const home = (await b.get('/')).text;
     assert.doesNotMatch(home, /<form class="wl|\/app\/sign-in|<!--app-->|__FORM_TOKEN__/, 'no waitlist form or demo sign-in on the public site');
-    assert.match(home, /The waitlist opens soon/);
-    assert.match(home, /href="\/docs\/product\/overview"/);
-    for (const p of ['/app', '/app/sign-in', '/early-access', '/cron/tick']) {
+    assert.match(home, /Request a Demo/);
+    assert.match(home, /href="\/docs"/);
+    for (const p of ['/app', '/app/sign-in', '/early-access', '/request-demo', '/tour', '/cron/tick']) {
       const x = await b.get(p);
       assert.equal(x.status, 503, p);
       assert.match(x.text, /FIDO_E_RELEASE_GATE/);
@@ -76,7 +76,7 @@ test('unapproved production: alive, not ready, every function route fails closed
     assert.equal(r.status, 503);
     assert.deepEqual(JSON.parse(r.text), { ready: false, codes: ['FIDO_E_RELEASE_GATE'] });
     assert.equal(r.headers.get('retry-after'), null, 'a static refusal is not retryable');
-    for (const p of ['/app', '/app/sign-in', '/early-access', '/cron/tick', '/app/documents/x/1']) {
+    for (const p of ['/app', '/app/sign-in', '/early-access', '/request-demo', '/tour', '/cron/tick', '/app/documents/x/1']) {
       const x = await b.get(p);
       assert.equal(x.status, 503, p);
       assert.match(x.text, /FIDO_E_RELEASE_GATE/);
@@ -86,9 +86,12 @@ test('unapproved production: alive, not ready, every function route fails closed
     assert.match(post.text, /not available right now/);
     assert.match(post.text, /nothing was submitted/);
     assert.ok(post.headers.get('content-security-policy'), 'security headers on the HTML refusal');
+    const demoPost = await b.get('/request-demo', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html' }, body: 'email=sample%40example.test&privacy=yes' });
+    assert.equal(demoPost.status, 503, 'demo lead writes also remain behind the release gate');
+    assert.match(demoPost.text, /nothing was submitted/);
     const home = await b.get('/');
     assert.equal(home.status, 200, 'the static landing page still renders');
-    assert.match(home.text, /From intake to resolution/);
+    assert.match(home.text, /Your AI-native legal workspace/);
     assert.ok(!home.text.includes('__FORM_TOKEN__') && !/name="ft"/.test(home.text), 'no form and no form token while unready');
     assert.ok(home.headers.get('content-security-policy'));
     assert.ok(b.logs.some(l => l.includes('"level":"fatal"') && l.includes('FIDO_PRODUCTION_APPROVED')), 'the log names the variable');

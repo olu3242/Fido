@@ -8,6 +8,7 @@
       "main": true,
       "claude/*": true,
       "integration/b07-b10-readiness": true,
+      "feat/b11-b12-conversion-pilot": true,
       "*": false
     }
   }

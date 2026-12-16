@@ -1,12 +1,12 @@
 # Data architecture: tables, engines and the end-to-end flow
 
-Current integration baseline: PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35`, after migration 030, 2026-12-16. A fresh synthetic catalogue contains 130 tables: 105 tenant and 25 global. `tests/schema_catalog.test.ts` enforces the catalogue rules on PGlite and PostgreSQL 16. Engine IDs follow `ENGINE_REGISTER.md`; final deployment evidence is in `RELEASE_CERTIFICATION.md`.
+Current B11–B12 integration builds on PR #23 `47a69f45575a09eed4a82a59e4da0d3a28469570`, adding migration 031, 2026-12-16. The catalogue remains 130 tables: 105 tenant and 25 global. Migration 031 extends the existing platform lead tables rather than creating tenant data or new tables. `tests/schema_catalog.test.ts` enforces catalogue rules on PGlite and PostgreSQL 16. Engine IDs follow `ENGINE_REGISTER.md`; final deployment evidence is in `RELEASE_CERTIFICATION.md`.
 
 ## 1. Database shape
 
 | Fact | Value | Enforced by |
 |---|---|---|
-| Tables | 130 (105 tenant, 25 global) after migration 030; historical migration-022 inventory was 126 | Fresh catalogue read; `schema_catalog` classifies every table |
+| Tables | 130 (105 tenant, 25 global) after migration 031; historical migration-022 inventory was 126 | Fresh catalogue read; `schema_catalog` classifies every table |
 | Tenant tables | `firm_id` and RLS on; a policy decides rows or the request role has no rights. `auth_sessions`, `document_blobs` and `provider_events` remain owner/security-definer paths with no direct request-role rights | `schema_catalog`, `bypass`, `workspaces` |
 | Global tables | Declared class `none` / `read` / `platform` (§3) | `schema_catalog` |
 | Roles | Owner (migrations, worker, readiness) and `fido_app` (every request transaction, `set local role`). `fido_app` owns nothing and has no TRUNCATE/TRIGGER/REFERENCES | `schema_catalog`, `bypass` (attacker SQL, RESET ROLE, SET ROLE owner) |
@@ -35,7 +35,7 @@ Current integration baseline: PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35`,
 | E19 Analytics and commercial | `plans`, `subscriptions`, `subscription_events`, `usage_events`, `firm_exports`, `tenant_status_events` (011); `saved_reports` (015) |
 | E20 Integrations and migration | `provider_calls`, `mock_provider_state` (001); `migration_projects`, `migration_rows`, `migration_links`, `migration_runs` (006); `migration_quarantine`, `migration_changes` (012); `provider_webhook_events` (016) |
 | E21 Audit and operations | `audit_events` (001); `security_events` (013); `ops_alerts` (015); `http_metrics` (020); `schema_migrations` |
-| Waitlist (platform) | `waitlist_registrations`, `waitlist_tokens`, `waitlist_events`, `waitlist_notes`, `consent_events`, `rate_limits` (003); `waitlist_demos`, `waitlist_migration_interest` (017) |
+| Waitlist (platform) | `waitlist_registrations`, `waitlist_tokens`, `waitlist_events`, `waitlist_notes`, `consent_events`, `rate_limits` (003); `waitlist_demos`, `waitlist_migration_interest` (017); demo persona/bottleneck, unknown platform and review-message support extend existing tables (031) |
 
 ## 3. Global table classes
 
@@ -61,7 +61,17 @@ Every arrow is a command in one request transaction as `fido_app`, with RLS on, 
 
 **Execution host.** A resident worker (`src/worker.ts`) or authenticated Vercel `fido-worker` Schedule targeting `GET /cron/tick`, plus a post-write drain, calls `tickOnce`/`drain`. Node checks the resident heartbeat; Vercel checks durable cron invocation history against the bounded cadence contract. `worker_heartbeats` and `worker_runs` stay separate signals; a manual invocation does not prove recurring cadence. See ADR-024 and `RUNBOOK.md`.
 
-## 5. Open items after migration 030
+## 5. Public conversion data flow (B11)
+
+`GET /request-demo` renders a synthetic persona demonstration plus a short lead form. Persona selection is a marketing preference; it creates no session, membership, role grant or matter access. The original deeper demonstrations remain available at `/tour`.
+
+`POST /request-demo` checks origin, bounded form input, a signed time-limited form token, honeypot, per-client rate limit and typed categorical/consent validation. The email is normalized and per-address limited. Migration 031 serializes normalized addresses for both the old waitlist and new demo form, then calls a bounded `waitlist_request_demo` function. Optional contact name stays empty; unknown firm name/software are not guessed from an address.
+
+The request reuses `waitlist_registrations`, adding `demo_persona` and `demo_bottleneck`, and records `waitlist_events` plus purpose/version-bound `consent_events`. Repeated or cross-form submissions share one lead and cannot reactivate withdrawn contact consent or silently replace an existing identity/profile. Public callers cannot list leads, qualify them or schedule a meeting. Platform staff alone read the queue, inspect the advisory fit score, record qualification and use the existing later demo lifecycle.
+
+Verification and review notifications use the existing email provider/deduplication path and `platform_messages`; delivery mode and failures remain explicit. A successful public request is an enumeration-safe acknowledgement, not calendar confirmation or evidence that a live external provider delivered mail. The review-recipient configuration and live-provider approvals remain operational requirements. Lead retention/purge continues through the existing pipeline.
+
+## 6. Open items after migration 031
 
 - **Index builds:** 022 uses plain `CREATE INDEX`, which is safe because no production data exists. After go-live, a new index on a large table should be built `CONCURRENTLY` outside the migration transaction.
 - **Performance:** query plans are not yet profiled at realistic volume; synthetic data is too small to rank indexes.

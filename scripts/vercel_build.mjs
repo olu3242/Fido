@@ -29,6 +29,7 @@ cpSync(join(ROOT, 'app'), join(OUT, 'static/app/static'), { recursive: true });
 for (const d of ['src', 'fixtures', 'db/migrations', 'app', 'docs/center']) cpSync(join(ROOT, d), join(FN, d), { recursive: true });
 mkdirSync(join(FN, 'landing'), { recursive: true });
 cpSync(join(ROOT, 'landing/index.html'), join(FN, 'landing/index.html'));
+cpSync(join(ROOT, 'landing/tour.html'), join(FN, 'landing/tour.html'));
 writeFileSync(join(FN, 'package.json'), JSON.stringify({ type: 'module', private: true }));
 writeFileSync(join(FN, 'index.mjs'), "export { default } from './src/vercel.ts';\n");
 writeFileSync(join(FN, 'worker-schedule.json'), JSON.stringify({ schema: 1, ...scheduler }, null, 2));

@@ -1,6 +1,6 @@
 // Views for B01: MFA, invitations, firm administration, platform waitlist, early-access pages.
 import { html, raw, type Html } from './html.ts';
-import { AREAS, INTERESTS, PLATFORMS, ROLES as LEAD_ROLES, SIZES, ADMIN_TRANSITIONS, STATUSES, MATTERS_EST, DOCS_EST, DATA_KINDS, EXPORT, WINDOWS, qualify } from '../platform/waitlist.ts';
+import { AREAS, INTERESTS, PLATFORMS, ROLES as LEAD_ROLES, SIZES, DEMO_BOTTLENECKS, DEMO_PERSONAS, ADMIN_TRANSITIONS, STATUSES, MATTERS_EST, DOCS_EST, DATA_KINDS, EXPORT, WINDOWS, qualify } from '../platform/waitlist.ts';
 import { REVIEW_ACTIONS, onboardingSteps } from '../admin/firm.ts';
 import { facts, head, kpi, kpiRow, meters, tag, type Tone } from './ui.ts';
 
@@ -143,7 +143,7 @@ export function waitlistQueue(rows: any[], a: any, status: string | undefined, c
   </div>
   <section class="card">${head('Leads', html`<form class="pa-filter" action="/app/platform/waitlist"><label>Status <select name="status"><option value="">All</option>${opts(Object.fromEntries(STATUSES.map(s => [s, STATUS[s]])), status)}</select></label><button class="btn">Filter</button></form>`)}
   ${rows.length ? html`<table class="tbl rt"><thead><tr><th>Firm</th><th>Contact</th><th>Size</th><th>Software</th><th>Status</th><th>Registered</th></tr></thead><tbody>
-  ${rows.map(r => html`<tr><td data-label="Firm"><a class="pa-name" href="/app/platform/waitlist/${r.id}">${r.firm_name}</a></td><td data-label="Contact">${r.full_name}<small class="pa-mail">${r.email}</small></td><td data-label="Size">${(SIZES as any)[r.firm_size]}</td><td data-label="Software">${(PLATFORMS as any)[r.current_platform]}</td><td data-label="Status">${statusTag(r.status)}</td><td data-label="Registered" class="nowrap">${day(r.created_at)}</td></tr>`)}
+  ${rows.map(r => html`<tr><td data-label="Firm"><a class="pa-name" href="/app/platform/waitlist/${r.id}">${r.firm_name || 'Demo request · firm name not provided'}</a>${r.demo_persona ? html`<small>${(DEMO_PERSONAS as any)[r.demo_persona]} · ${(DEMO_BOTTLENECKS as any)[r.demo_bottleneck]}</small>` : ''}</td><td data-label="Contact">${r.full_name || 'Name not provided'}<small class="pa-mail">${r.email}</small></td><td data-label="Size">${(SIZES as any)[r.firm_size]}</td><td data-label="Software">${(PLATFORMS as any)[r.current_platform]}</td><td data-label="Status">${statusTag(r.status)}</td><td data-label="Registered" class="nowrap">${day(r.created_at)}</td></tr>`)}
   </tbody></table>` : html`<p class="empty">No leads${status ? ' in this status' : ''}.</p>`}</section>`;
 }
 
@@ -162,11 +162,12 @@ export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: 
   const fit = qualify(r);
   const next = ADMIN_TRANSITIONS[r.status] ?? [];
   const fitTone: Tone = fit.score >= 70 ? 'ok' : fit.score >= 40 ? 'warn' : 'bad';
-  return html`<header class="ph"><p class="crumb"><a href="/app/platform/waitlist">Early-access pipeline</a></p><h1 class="pa-title">${r.firm_name}</h1>
+  return html`<header class="ph"><p class="crumb"><a href="/app/platform/waitlist">Early-access pipeline</a></p><h1 class="pa-title">${r.firm_name || 'Demo request · firm name not provided'}</h1>
     <p class="pa-meta">${statusTag(r.status)}<span>${r.full_name}</span><span class="pa-mail">${r.email}</span>${r.contact_consent_at ? tag('Contact consent', 'ok') : tag('Consent withdrawn', 'bad')}</p></header>${flash(err, 'err')}
   <div class="pa-grid">
     <section class="card">${head('Qualification')}
       ${facts([['Firm size', (SIZES as any)[r.firm_size]], ['Role', (LEAD_ROLES as any)[r.role]], ['Current software', (PLATFORMS as any)[r.current_platform]],
+        ['Demo perspective', r.demo_persona ? (DEMO_PERSONAS as any)[r.demo_persona] : 'Not provided'], ['Operational bottleneck', r.demo_bottleneck ? (DEMO_BOTTLENECKS as any)[r.demo_bottleneck] : 'Not provided'],
         ['Interests', r.interests.map((i: string) => (INTERESTS as any)[i]).join(', ') || '—'], ['Jurisdiction', r.jurisdiction ?? '—'],
         ['Practice area', r.practice_area ? (AREAS as any)[r.practice_area] : '—'], ['Contact consent', r.contact_consent_at ? 'Given ' + day(r.contact_consent_at) : 'Withdrawn'],
         ['Marketing consent', r.marketing_consent ? 'Yes' : 'No']])}</section>

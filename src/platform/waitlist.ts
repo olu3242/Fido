@@ -9,7 +9,9 @@ import { deliver, emailProvider } from './email.ts';
 export const PRIVACY_VERSION = 'draft-2026-12-10 (not yet published)';
 export const SIZES = { solo: 'Solo practitioner', '2-5': '2–5 people', '6-20': '6–20 people', '21-50': '21–50 people', '51+': '51+ people' } as const;
 export const ROLES = { owner: 'Owner / managing partner', partner: 'Partner', attorney: 'Attorney', operations: 'Operations / practice manager', it: 'IT / technology', other: 'Other' } as const;
-export const PLATFORMS = { clio: 'Clio', mycase: 'MyCase', practicepanther: 'PracticePanther', smokeball: 'Smokeball', filevine: 'Filevine', leap: 'LEAP', cosmolex: 'CosmoLex', other: 'Other / spreadsheets', none: 'None yet' } as const;
+export const PLATFORMS = { clio: 'Clio', mycase: 'MyCase', practicepanther: 'PracticePanther', smokeball: 'Smokeball', filevine: 'Filevine', leap: 'LEAP', cosmolex: 'CosmoLex', other: 'Other / spreadsheets', none: 'None yet', unknown: 'Not provided' } as const;
+export const DEMO_BOTTLENECKS = { intake: 'Intake and follow-up', coordination: 'Matter coordination', time_billing: 'Timekeeping and billing', governance: 'AI governance and approvals' } as const;
+export const DEMO_PERSONAS = { owner: 'Managing Partner', lawyer: 'Associate', paralegal: 'Paralegal', finance: 'Finance & Admin' } as const;
 export const INTERESTS = { early_access: 'Early access', demo: 'Personalized demonstration', migration: 'Migration assistance', ai: 'AI automation', trust: 'Trust accounting', design_partner: 'Design partner program' } as const;
 export const AREAS = { estate: 'Estate planning', imm: 'Immigration', lit: 'Civil litigation', family: 'Family law', crim: 'Criminal defense', pi: 'Personal injury', corp: 'Corporate', re: 'Real estate' } as const;
 export const STATUSES = ['registered', 'email_verified', 'qualified', 'demo_scheduled', 'demo_completed', 'migration_assessment',
@@ -59,6 +61,45 @@ export function validate(f: URLSearchParams): { ok: true; value: Registration } 
 /** Normalize for duplicate detection: lower-case, strip +tags. */
 export const normalizeEmail = (e: string) => { const [u, d] = e.toLowerCase().split('@'); return `${u.split('+')[0]}@${d}`; };
 
+export type DemoRequest = { email: string; name: string; size: keyof typeof SIZES; role: keyof typeof DEMO_PERSONAS; bottleneck: keyof typeof DEMO_BOTTLENECKS };
+/** Only categorical business context is collected; no client/matter narrative or marketing opt-in. */
+export function validateDemo(f: URLSearchParams): { ok: true; value: DemoRequest } | { ok: false; errors: Invalid } {
+  const errors: Invalid = [], s = (k: string, max: number) => (f.get(k) ?? '').trim().slice(0, max + 1);
+  const email = s('email', 254).toLowerCase(), name = s('name', 120), size = s('size', 10), role = s('role', 20), bottleneck = s('bottleneck', 30);
+  if (!EMAIL.test(email) || email.length > 254) errors.push({ field: 'email', message: 'Enter a valid work email address.' });
+  if (name.length > 120) errors.push({ field: 'name', message: 'Use at most 120 characters for your contact name.' });
+  if (!has(SIZES, size)) errors.push({ field: 'size', message: 'Choose a firm size.' });
+  if (!has(DEMO_PERSONAS, role)) errors.push({ field: 'role', message: 'Choose one of the four demonstration perspectives.' });
+  if (!has(DEMO_BOTTLENECKS, bottleneck)) errors.push({ field: 'bottleneck', message: 'Choose your primary operational bottleneck.' });
+  if (f.get('privacy') !== 'yes') errors.push({ field: 'privacy', message: 'Consent to the use of your details and contact about this request is required.' });
+  return errors.length ? { ok: false, errors } : { ok: true, value: { email, name, size: size as any, role: role as any, bottleneck: bottleneck as any } };
+}
+
+/** Persist through the existing verification/qualification lifecycle. The HTTP outcome stays generic.
+ * Notifications use only configured providers; the durable staff review queue does not depend on mail. */
+export async function requestDemo(db: Db, r: DemoRequest, baseUrl: string) {
+  const norm = normalizeEmail(r.email);
+  const [limit] = await db.tx({ firmId: null }, q => q.query<{ ok: boolean }>(`select rate_hit($1, 3600, 3) ok`, ['wl:email:' + hashToken(norm)]));
+  if (!limit.ok) return 'throttled';
+  const verify = token(), unsub = token();
+  const [row] = await db.tx({ firmId: null }, q => q.query<{ o: { outcome: string; registration?: string } }>(
+    `select waitlist_request_demo($1,$2,$3,$4,$5,$6,$7,$8,$9) o`,
+    [r.email, norm, r.name, r.size, r.role, r.bottleneck, PRIVACY_VERSION, hashToken(verify), hashToken(unsub)]));
+  const result = row.o;
+  if (result.outcome === 'created' || result.outcome === 'resend') {
+    await deliver(db, { kind: 'waitlist_verify', to: r.email, idempotencyKey: 'wl-verify:' + hashToken(verify),
+      subject: 'Confirm your Fido demo request',
+      text: `Confirm your email for your Fido demonstration request:\n${baseUrl}/early-access/verify?token=${verify}\n\nThe link expires in 24 hours. A team member reviews requests; no meeting has been scheduled.${result.outcome === 'created' ? `\nWithdraw contact consent: ${baseUrl}/early-access/unsubscribe?token=${unsub}\n` : ''}` });
+  }
+  const recipient = process.env.FIDO_DEMO_REVIEW_EMAIL?.trim().toLowerCase();
+  if (result.registration && recipient && EMAIL.test(recipient) && recipient.length <= 254) {
+    await deliver(db, { kind: 'demo_review', to: recipient, idempotencyKey: 'demo-review:' + result.registration,
+      subject: 'Fido demo request awaiting review',
+      text: `A demonstration request is awaiting platform review.\nPerspective: ${DEMO_PERSONAS[r.role]}\nFirm size: ${SIZES[r.size]}\nPriority: ${DEMO_BOTTLENECKS[r.bottleneck]}\nReview after signing in: ${baseUrl}/app/platform/waitlist/${result.registration}\nNo meeting has been scheduled.` });
+  }
+  return result.outcome;
+}
+
 /**
  * Register (WL01–WL12). Outcome is for logs and tests only; the HTTP layer shows one generic
  * message whatever happens, so the form cannot be used to learn who has registered.
@@ -102,7 +143,7 @@ export async function requirePlatformAdmin(q: Q) {
 export async function queue(q: Q, status?: string) {
   await requirePlatformAdmin(q);
   return q.query(`select id, email, full_name, firm_name, firm_size, role, current_platform, interests, jurisdiction, practice_area, status,
-      marketing_consent, contact_consent_at, created_at, verified_at, firm_id
+      marketing_consent, contact_consent_at, created_at, verified_at, firm_id, demo_persona, demo_bottleneck
     from waitlist_registrations where purged_at is null and ($1::text is null or status = $1) order by created_at desc limit 200`, [status ?? null]);
 }
 export async function lead(q: Q, id: string) {
