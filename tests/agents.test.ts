@@ -109,7 +109,7 @@ test('GOLDEN-13: timeout and crash-after-persist recover without duplicate propo
   assert.equal(job.status, 'queued');
   assert.equal((await one(`select outcome from agent_runs where job_id = $1 order by started_at desc limit 1`, [job.id])).outcome, 'timeout');
   // Second attempt persists proposals, then "crashes" before marking the job done.
-  await tick({ faultAfterPersist: j => j.id === job.id, leaseMs: 1 });
+  await tick({ faultAfterPersist: j => j.id === job.id });
   assert.equal((await one(`select status from jobs where id = $1`, [job.id])).status, 'queued');
   const after1 = await count(`select count(*) n from agent_proposals where job_id = $1`, [job.id]);
   assert.equal(after1, 1);

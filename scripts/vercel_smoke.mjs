@@ -3,9 +3,10 @@
 // Embedded database unless DATABASE_URL is set. Exit 1 on any failure.
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 const fn = join(import.meta.dirname, '../.vercel/output/functions/index.func/index.mjs');
 Object.assign(process.env, { VERCEL: '1', VERCEL_ENV: 'preview', FIDO_DATA_CLASS: 'synthetic', CRON_SECRET: process.env.CRON_SECRET ?? 'smoke-cron-secret-0123456789abcdef', FIDO_KICK: 'off' });
-const mod = await import(fn);
+const mod = await import(pathToFileURL(fn).href);
 const server = createServer((req, res) => { mod.default(req, res).catch(e => { console.error(e); res.statusCode = 500; res.end(); }); });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;

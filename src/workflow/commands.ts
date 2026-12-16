@@ -373,8 +373,14 @@ export async function createTask(q: Q, a: Actor, matterId: string, title: string
   const m = await matterRow(q, matterId);
   if (!has(a, 'lawyer') && !has(a, 'paralegal') && !has(a, 'manager')) throw new Forbidden('Not permitted.');
   if (title.trim().length < 3) throw new Invalid('Describe the task.');
-  if (dueOn && !/^\d{4}-\d{2}-\d{2}$/.test(dueOn)) throw new Invalid('Due date must be YYYY-MM-DD.');
-  if (assignee) { const [ok] = await q.query(`select 1 from memberships where person_id = $1 and status = 'active'`, [assignee]); if (!ok) throw new Invalid('Assignee is not an active member.'); }
+  if (dueOn && (!/^\d{4}-\d{2}-\d{2}$/.test(dueOn) || dueOn.startsWith('0000-')
+    || !Number.isFinite(Date.parse(dueOn + 'T00:00:00Z')) || new Date(dueOn + 'T00:00:00Z').toISOString().slice(0, 10) !== dueOn)) throw new Invalid('Due date must be a valid YYYY-MM-DD date.');
+  if (assignee) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(assignee)) throw new Invalid('Assignee is not an active member.');
+    const [ok] = await q.query(`select 1 from memberships where firm_id = app_firm() and person_id = $1 and status = 'active'`, [assignee]);
+    if (!ok) throw new Invalid('Assignee is not an active member.');
+    if (m.restricted && !(await q.query<{ ok: boolean }>(`select can_see_matter($1, $2) ok`, [m.id, assignee]))[0].ok) throw new Invalid('Assignee needs current access to this restricted matter.');
+  }
   if (next) await q.query(`update tasks set is_next = false where matter_id = $1 and is_next and status = 'open'`, [m.id]);
   const [t] = await q.query(`insert into tasks(id, firm_id, matter_id, title, assignee_id, due_on, is_next) values (gen_random_uuid(), app_firm(), $1, $2, $3, $4, $5) returning id`,
     [m.id, title.trim().slice(0, 200), assignee, dueOn, next]);
@@ -383,7 +389,13 @@ export async function createTask(q: Q, a: Actor, matterId: string, title: string
 }
 /** Completing the next action always leaves a next action on an open matter (BR1). */
 export async function completeTask(q: Q, a: Actor, taskId: string) {
-  const [t] = await q.query(`select *, due_on::text due_on from tasks where id = $1 for update`, [taskId]);
+  // Match createTask/setNext's matter-before-task order without granting delegated task
+  // assignees access to legal matter contents. The bounded helper rechecks task access.
+  const [visible] = await q.query(`select matter_id from tasks where id = $1`, [taskId]);
+  if (!visible) throw new Conflict('Task is not open.');
+  const [m] = await q.query(`select task_lock_matter($1) id`, [taskId]);
+  if (!m?.id || m.id !== visible.matter_id) throw new Conflict('Task is not open.');
+  const [t] = await q.query(`select *, due_on::text due_on from tasks where id = $1 and matter_id = $2 for update`, [taskId, m.id]);
   if (!t || t.status !== 'open') throw new Conflict('Task is not open.');
   const resp = await responsibleOf(q, t.matter_id);
   if (t.assignee_id !== a.id && resp !== a.id) throw new Forbidden('Only the assignee or the responsible lawyer completes this task.');
@@ -394,12 +406,7 @@ export async function completeTask(q: Q, a: Actor, taskId: string) {
     await q.query(`insert into tasks(id, firm_id, matter_id, title, assignee_id, due_on, recurrence, recurrence_of, created_by) values (gen_random_uuid(), app_firm(), $1, $2, $3, ($4::date + $5::interval)::date, $6, $7, $8)`,
       [t.matter_id, t.title, t.assignee_id, t.due_on, step, t.recurrence, t.recurrence_of ?? t.id, a.id]);
   }
-  if (t.is_next) {
-    const [m] = await q.query(`select stage from matters where id = $1`, [t.matter_id]);
-    const [n] = await q.query(`select id from tasks where matter_id = $1 and status = 'open' order by due_on nulls last, created_at limit 1`, [t.matter_id]);
-    if (n) await q.query(`update tasks set is_next = true where id = $1`, [n.id]);
-    else if (!['closed', 'retention', 'declined'].includes(m.stage)) await setNext(q, t.matter_id, 'Decide the next step', resp, 2);
-  }
+  if (t.is_next) await q.query(`select task_advance_next($1)`, [taskId]);
   await audit(q, a, 'task.completed', 'task', taskId, t.matter_id, { title: t.title });
 }
 /** Critical deadline confirmation by a lawyer on the matter, against the cited source revision. */

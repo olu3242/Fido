@@ -48,7 +48,9 @@ export async function taskOverview(q: Q, a: Actor, f: Filters = {}) {
     select t.completed_at::date::text as day, count(*)::int n,
            count(*) filter (where t.due_on is not null and t.completed_at::date <= t.due_on)::int on_time,
            count(*) filter (where t.due_on is not null)::int with_due
-      from tasks t where t.status = 'done' and t.completed_at >= current_date - 29 and ($1::boolean or t.matter_id = any($2::uuid[]) or t.assignee_id = $3)
+      from tasks t join matters m on m.id = t.matter_id
+     where t.status = 'done' and t.completed_at >= current_date - 29 and t.completed_at < current_date + 1
+       and ($1::boolean or t.matter_id = any($2::uuid[]) or t.assignee_id = $3)
      group by 1 order by 1`, params);
   const [{ today }] = await q.query<{ today: string }>(`select current_date::text today`);
   // Open matters in scope with no open next action (BR1: every open matter has an owner and a next step).

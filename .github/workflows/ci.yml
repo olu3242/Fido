@@ -45,6 +45,15 @@ jobs:
         timeout-minutes: 12
       - name: Vercel build output and smoke test
         run: node scripts/vercel_build.mjs && node scripts/vercel_smoke.mjs
+      - name: Record source provenance after test gates
+        run: node scripts/ci_evidence.mjs
+      - name: Retain source evidence (no environment values or authentication state)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: source-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/ci-evidence/
+          if-no-files-found: error
+          retention-days: 30
 
   dependencies:
     runs-on: ubuntu-24.04

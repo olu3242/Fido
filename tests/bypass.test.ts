@@ -59,6 +59,9 @@ test('no request value is spliced into SQL: every interpolation in a query strin
   const REVIEWED = new Set([
     'name', 'sql',  // migrations: file names and file contents from the image
     "lock ? 'for update' : ''",
+    // Agent publication locks: internal booleans select only these fixed SQL keywords;
+    // tenant, matter, agent and lease values remain bound parameters.
+    "lock ? ' for share' : ''", "lock ? ' for update' : ''",
     "def.columns.map((c, i) => `${ds.cols[c].sql} as c${i}`).join(', ')", 'ds.from', "where.length ? ' where ' + where.join(' and ') : ''", 'ds.order', 'MAX_ROWS + 1',  // report builder: fixed dataset fragments, values bound as $n
     'col', 'live',  // waitlist analytics: literal column names and a fixed FROM clause
     "where.length ? 'where ' + where.join(' and ') : ''",  // matter list: fixed predicates, values bound as $n

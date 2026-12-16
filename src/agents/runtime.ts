@@ -52,7 +52,10 @@ export async function evaluateAll(db: Db, defs: AgentDef[] = AGENTS) {
 export async function releaseGate(db: Db): Promise<Set<string>> {
   const rows = await db.admin.query(`select distinct on (e.agent_key, e.case_key) e.agent_key, e.case_key, e.passed from agent_evals e join agents a on a.key = e.agent_key and a.version = e.version order by e.agent_key, e.case_key, e.run_at desc`);
   const ok = new Set<string>();
-  for (const a of AGENTS) { const r = rows.filter(x => x.agent_key === a.key); if (r.length === a.evals.length && r.every(x => x.passed)) ok.add(a.key); }
+  for (const a of AGENTS) {
+    const latest = new Map(rows.filter(x => x.agent_key === a.key).map(x => [x.case_key, x.passed]));
+    if (a.evals.length && a.evals.every(c => latest.get(c.key) === true)) ok.add(a.key);
+  }
   return ok;
 }
 
@@ -142,40 +145,71 @@ async function lease(db: Db, worker: string, leaseMs: number, skip: string[] = [
                 order by j.run_after, j.created_at for update of j skip locked limit 1) returning *`, [worker, leaseMs / 1000, skip]);
   return j ?? null;
 }
-const finish = (db: Db, id: string, status: string, extra: { error?: string; dead?: string; result?: any; backoffS?: number } = {}) =>
+// A timed-out or replaced worker must never overwrite the newer attempt or revive a cancellation.
+const finish = (db: Db, job: any, status: string, extra: { error?: string; dead?: string; result?: any; backoffS?: number } = {}) =>
   db.admin.query(`update jobs set status = $2, last_error = $3, dead_reason = $4, result = coalesce($5, result), locked_until = null,
-    run_after = case when $2 = 'queued' then now() + make_interval(secs => $6) else run_after end, updated_at = now() where id = $1`,
-    [id, status, extra.error ?? null, extra.dead ?? null, extra.result ? JSON.stringify(extra.result) : null, extra.backoffS ?? 0]);
+    run_after = case when $2 = 'queued' then now() + make_interval(secs => $6) else run_after end, updated_at = now()
+    where id = $1 and status = 'running' and attempts = $7 and lease_owner = $8 and locked_until > clock_timestamp()`,
+    [job.id, status, extra.error ?? null, extra.dead ?? null, extra.result ? JSON.stringify(extra.result) : null, extra.backoffS ?? 0, job.attempts, job.lease_owner]);
+
+class RunStopped extends Error {
+  readonly retry: boolean;
+  constructor(message: string, retry = false) { super(message); this.retry = retry; }
+}
+/** Repeat governance checks at tool use and publication. Locks serialize publication with pause,
+ * revocation, lease takeover and restriction changes; no database transaction spans a model call. */
+async function currentRun(q: Q, job: any, key: string, lock = false) {
+  const [f] = await q.query(`select status, agents_paused_at from firms where id = app_firm()${lock ? ' for share' : ''}`);
+  if (!f || !['active', 'onboarding'].includes(f.status)) throw new RunStopped('firm is no longer active');
+  if (f.agents_paused_at) throw new RunStopped('firm paused agents', true);
+  const [fa] = await q.query(`select enabled, revoked_at from firm_agents where firm_id = app_firm() and agent_key = $1${lock ? ' for share' : ''}`, [key]);
+  if (!fa || !fa.enabled || fa.revoked_at) throw new RunStopped('agent revoked or disabled for this firm');
+  const [j] = await q.query(`select status, attempts, lease_owner, locked_until > clock_timestamp() valid_lease from jobs where id = $1${lock ? ' for update' : ''}`, [job.id]);
+  if (!j || j.status !== 'running' || j.attempts !== job.attempts || j.lease_owner !== job.lease_owner || !j.valid_lease) throw new RunStopped('worker no longer owns this job lease');
+  if (job.matter_id) {
+    const [m] = await q.query(`select restricted from matters where id = $1${lock ? ' for share' : ''}`, [job.matter_id]);
+    if (!m || m.restricted) throw new RunStopped('matter is no longer available to agents');
+  }
+}
 
 export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}) {
   const a = agentByKey(job.agent_key)!;
   const m = o.model ?? defaultModel();
   const [fa] = await db.admin.query(`select f.agents_paused_at, fa.enabled, fa.revoked_at, fa.monthly_budget_micros from firms f join firm_agents fa on fa.firm_id = f.id and fa.agent_key = $2 where f.id = $1`, [job.firm_id, a.key]);
-  if (!fa || !fa.enabled || fa.revoked_at) return finish(db, job.id, 'cancelled', { error: 'agent revoked or disabled for this firm' });
-  if (fa.agents_paused_at) return finish(db, job.id, 'queued', { error: 'firm paused agents', backoffS: 60 });
+  if (!fa || !fa.enabled || fa.revoked_at) return finish(db, job, 'cancelled', { error: 'agent revoked or disabled for this firm' });
+  if (fa.agents_paused_at) return finish(db, job, 'queued', { error: 'firm paused agents', backoffS: 60 });
   const [{ spent }] = await db.admin.query(`select coalesce(sum(cost_micros), 0)::bigint spent from agent_runs where firm_id = $1 and agent_key = $2 and started_at >= date_trunc('month', now())`, [job.firm_id, a.key]);
-  if (Number(spent) >= Number(fa.monthly_budget_micros)) return finish(db, job.id, 'dead', { dead: 'budget_exceeded', error: 'monthly agent budget reached' });
+  if (Number(spent) >= Number(fa.monthly_budget_micros)) return finish(db, job, 'dead', { dead: 'budget_exceeded', error: 'monthly agent budget reached' });
 
   const runId = randomUUID();
   await db.admin.query(`insert into agent_runs(id, firm_id, job_id, agent_key, attempt, worker, model) values ($1,$2,$3,$4,$5,$6,$7)`, [runId, job.firm_id, job.id, a.key, job.attempts, o.worker ?? 'worker', m.name]);
-  const usage = { input: 0, output: 0, cost: 0 };
+  let active = true;
   const impl = toolImpls(db, blobs, job.firm_id);
   const log = (tool: string, allowed: boolean) => db.admin.query(`insert into agent_tool_calls(firm_id, run_id, agent_key, tool, allowed) values ($1,$2,$3,$4,$5)`, [job.firm_id, runId, a.key, tool, allowed]);
   const tools: Tools = new Proxy({}, { get: (_t, name: string) => async (...args: any[]) => {
+    if (!active) throw new RunStopped('agent run has ended');
     if (!a.tools.includes(name)) { await log(name, false); throw new ToolDenied(`agent ${a.key} has no tool ${name}`); }
+    await firmTx(db, job.firm_id, q => currentRun(q, job, a.key));
     await log(name, true);
-    if (name === 'model') { const c = await m.complete(args[0], args[1]); usage.input += c.inputTokens; usage.output += c.outputTokens; usage.cost += costOf(c); return c; }
+    if (name === 'model') {
+      const c = await m.complete(args[0], args[1]);
+      // The provider may finish after our deadline. Its usage still belongs to this run/budget.
+      await db.admin.query(`update agent_runs set input_tokens = input_tokens + $2, output_tokens = output_tokens + $3, cost_micros = cost_micros + $4 where id = $1`, [runId, c.inputTokens, c.outputTokens, costOf(c)]);
+      if (!active) throw new RunStopped('agent run has ended');
+      return c;
+    }
     return impl[name](...args);
   } });
-  const end = (outcome: string, error?: string) => db.admin.query(`update agent_runs set finished_at = now(), outcome = $2, input_tokens = $3, output_tokens = $4, cost_micros = $5, error = $6 where id = $1`, [runId, outcome, usage.input, usage.output, usage.cost, error ?? null]);
+  const end = (outcome: string, error?: string) => db.admin.query(`update agent_runs set finished_at = now(), outcome = $2, error = $3 where id = $1`, [runId, outcome, error ?? null]);
   let timer: any;
   try {
     const event: AgentEvent = job.payload.event;
-    const ps = await Promise.race([a.run({ event, tools, model: m }), new Promise<never>((_, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('agent run timed out'), { timeout: true })), o.timeoutMs ?? 10_000); })]);
+    const ps = await Promise.race([a.run({ event, tools, model: m }), new Promise<never>((_, rej) => { timer = setTimeout(() => { active = false; rej(Object.assign(new Error('agent run timed out'), { timeout: true })); }, o.timeoutMs ?? 10_000); })]);
     clearTimeout(timer);
     const bad = ps.find(p => !a.kinds.includes(p.kind));
-    if (bad) { await end('refused', `proposal kind ${bad.kind} not allowed`); return finish(db, job.id, 'dead', { dead: 'refused', error: `proposal kind ${bad.kind} not allowed for ${a.key}` }); }
+    if (bad) { await end('refused', `proposal kind ${bad.kind} not allowed`); return finish(db, job, 'dead', { dead: 'refused', error: `proposal kind ${bad.kind} not allowed for ${a.key}` }); }
     const ids = await firmTx(db, job.firm_id, async q => {
+      await currentRun(q, job, a.key, true);
       const out: string[] = [];
       for (const p of ps) {
         const id = randomUUID();
@@ -188,16 +222,17 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
     });
     if (o.faultAfterPersist?.(job)) throw new Error('simulated crash after persisting proposals');
     await end('ok');
-    await finish(db, job.id, 'succeeded', { result: { proposals: ids.length } });
+    await finish(db, job, 'succeeded', { result: { proposals: ids.length } });
     return { proposals: ids };
   } catch (e) {
     clearTimeout(timer);
     const err = e as any;
-    await end(err.timeout ? 'timeout' : err instanceof ToolDenied ? 'refused' : 'error', String(err.message).slice(0, 300));
-    if (err instanceof ToolDenied) return finish(db, job.id, 'dead', { dead: 'refused', error: err.message });
-    if (job.attempts >= job.max_attempts) return finish(db, job.id, 'dead', { dead: 'retries_exhausted', error: String(err.message).slice(0, 300) });
-    return finish(db, job.id, 'queued', { error: String(err.message).slice(0, 300), backoffS: o.noBackoff ? 0 : Math.min(300, 2 ** job.attempts) });
-  }
+    await end(err.timeout ? 'timeout' : err instanceof ToolDenied || err instanceof RunStopped ? 'refused' : 'error', String(err.message).slice(0, 300));
+    if (err instanceof RunStopped) return finish(db, job, err.retry ? 'queued' : 'cancelled', { error: err.message, backoffS: err.retry ? 60 : 0 });
+    if (err instanceof ToolDenied) return finish(db, job, 'dead', { dead: 'refused', error: err.message });
+    if (job.attempts >= job.max_attempts) return finish(db, job, 'dead', { dead: 'retries_exhausted', error: String(err.message).slice(0, 300) });
+    return finish(db, job, 'queued', { error: String(err.message).slice(0, 300), backoffS: o.noBackoff ? 0 : Math.min(300, 2 ** job.attempts) });
+  } finally { active = false; }
 }
 export async function runOnce(db: Db, blobs: BlobStore, o: RunOpts & { batch?: number } = {}) {
   const worker = o.worker ?? 'worker-' + process.pid;

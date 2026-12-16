@@ -205,12 +205,12 @@ test('PILOT: inquiry to retention on a published workflow, 13 agents on real eve
   await AR.emitDaily(w.db, '2026-12-11');
 
   // Worker crash recovery: the migration job persists its proposal and the worker "dies" before finishing;
-  // the next tick picks the job up again after the lease expires and adds nothing twice.
-  await AR.runOnce(w.db, w.blobs, { noBackoff: true, leaseMs: 1, faultAfterPersist: (j: any) => j.agent_key === 'migration' });
+  // the runtime records a retry; the next tick picks it up and adds nothing twice.
+  await AR.runOnce(w.db, w.blobs, { noBackoff: true, faultAfterPersist: (j: any) => j.agent_key === 'migration' });
   const mj = await one(`select id, status from jobs where agent_key = 'migration' order by created_at desc limit 1`);
   assert.equal(mj.status, 'queued', 'crashed after persisting: not marked done');
   for (let i = 0; i < 3; i++) await tick();
-  assert.equal((await one(`select status from jobs where id = $1`, [mj.id])).status, 'succeeded', 'recovered after the lease expired');
+  assert.equal((await one(`select status from jobs where id = $1`, [mj.id])).status, 'succeeded', 'recovered after the simulated crash');
   assert.equal(Number((await one(`select count(*) n from agent_proposals where job_id = $1`, [mj.id])).n), 1, 'no duplicate after recovery');
   assert.ok(await pending('mapping_suggestion'), 'migration agent suggested quarantine for the bad row');
 

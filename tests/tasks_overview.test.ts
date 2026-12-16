@@ -4,11 +4,16 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { createApp } from '../src/http/server.ts';
+import { createApp, csrfFor } from '../src/http/server.ts';
 import { taskOverview } from '../src/workspaces/tasks.ts';
 import { Forbidden } from '../src/workspaces/read.ts';
+import * as R from '../src/workspaces/read.ts';
+import * as W from '../src/workflow/commands.ts';
+import * as O from '../src/workflow/ops.ts';
+import * as A from '../src/admin/firm.ts';
 import { as, firm, matter, person, world, type World } from './helpers.ts';
 import { audit } from './layout.ts';
 
@@ -30,6 +35,10 @@ async function signIn(p: string, f = 'juniper') {
 const get = async (path: string, cookie: string) => { const r = await fetch(base + path, { redirect: 'manual', headers: { cookie } }); return { status: r.status, body: await r.text() }; };
 const titles = (d: Awaited<ReturnType<typeof taskOverview>>) => d.table.rows.map(r => r.title);
 const ov = (p: string, f: Record<string, string> = {}, fm = 'juniper') => as(w, p, (q, a) => taskOverview(q, a, f), fm);
+const post = (path: string, cookie: string, fields: Record<string, string>) => fetch(base + path, {
+  method: 'POST', redirect: 'manual', headers: { cookie, origin: base, 'content-type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams({ _csrf: csrfFor(cookie.split('=')[1].split('.')[0]), ...fields }),
+});
 
 test('owner sees the whole firm; restricted and other-firm tasks are excluded and only counted', async () => {
   const d = await ov('dana');
@@ -114,6 +123,164 @@ test('due-date buckets, unassigned work and the on-time rate follow the dates', 
   const page = await get('/app/tasks?bucket=overdue&assignee=%3Cscript%3E', await signIn('dana'));
   assert.equal(page.status, 200); assert.ok(page.body.includes('TK overdue')); assert.ok(!page.body.includes('TK later'));
   assert.ok(!page.body.includes('<script>'));
+});
+
+test('restricted task assignment cannot bypass the wall; revocation hides rows and completion metrics immediately', async () => {
+  const restricted = matter('m1007'), open = randomUUID(), done = randomUUID();
+  const before = await ov('ortega');
+  // Legacy or imported task ownership is deliberately insufficient for restricted access.
+  await w.db.tx({ firmId: firm('juniper'), system: true }, async q => {
+    await q.query(`insert into tasks(id,firm_id,matter_id,title,assignee_id,due_on) values ($1,app_firm(),$2,'Restricted task sentinel',$3,current_date)`, [open, restricted, person('ortega')]);
+    await q.query(`insert into tasks(id,firm_id,matter_id,title,assignee_id,due_on,status,completed_at,completed_by)
+      values ($1,app_firm(),$2,'Restricted completed sentinel',$3,current_date,'done',now(),$3)`, [done, restricted, person('ortega')]);
+  });
+  const hidden = await ov('ortega');
+  assert.equal(hidden.totals.open, before.totals.open);
+  assert.equal(hidden.totals.doneWeek, before.totals.doneWeek);
+  assert.equal(hidden.totals.onTimeOf, before.totals.onTimeOf);
+  assert.deepEqual(await as(w, 'ortega', q => q.query(`select title from tasks where id = any($1::uuid[])`, [[open, done]])), []);
+  await assert.rejects(as(w, 'ortega', (q, a) => W.completeTask(q, a, open)), W.Conflict);
+  await assert.rejects(as(w, 'sam', (q, a) => W.createTask(q, a, restricted, 'Do not bypass the wall', person('ortega'), null, false)), /needs current access/);
+  await assert.rejects(as(w, 'ortega', q => q.query(`insert into tasks(id,firm_id,matter_id,title,assignee_id) values (gen_random_uuid(),app_firm(),$1,'Denied raw insert',$2)`, [restricted, person('ortega')])), /row-level security/);
+  const movable = await as(w, 'ortega', (q, a) => W.createTask(q, a, matter('m1002'), 'Keep the authorized matter', a.id, null, false));
+  await assert.rejects(as(w, 'ortega', q => q.query(`update tasks set matter_id = $2 where id = $1`, [movable, restricted])), /row-level security/);
+
+  await as(w, 'sam', (q, a) => A.grantAccess(q, a, restricted, person('ortega'), 'Synthetic task coverage'));
+  assert.ok(titles(await ov('ortega')).includes('Restricted task sentinel'));
+  await as(w, 'sam', (q, a) => A.revokeAccess(q, a, restricted, person('ortega')));
+  await assert.rejects(as(w, 'ortega', (q, a) => W.completeTask(q, a, open)), W.Conflict, 'effect checks the current grant');
+  assert.equal((await ov('ortega')).totals.doneWeek, before.totals.doneWeek);
+  assert.deepEqual(await as(w, 'ortega', q => q.query(`select title from tasks where id = $1`, [open])), []);
+  // Recovery requires a new explicit grant; completing the same task then succeeds once.
+  await as(w, 'sam', (q, a) => A.grantAccess(q, a, restricted, person('ortega'), 'Synthetic recovery grant'));
+  await as(w, 'ortega', (q, a) => W.completeTask(q, a, open));
+  assert.equal((await ov('ortega')).totals.doneWeek, before.totals.doneWeek + 2);
+  await as(w, 'sam', (q, a) => A.revokeAccess(q, a, restricted, person('ortega')));
+  assert.equal((await ov('ortega')).totals.doneWeek, before.totals.doneWeek);
+  assert.equal((await get('/app/tasks', await signIn('ortega'))).body.includes('Restricted task sentinel'), false);
+});
+
+test('task dates and assignees fail before changing the next action, and corrected requests recover', async () => {
+  const m = matter('m1004');
+  const next = await w.db.admin.query(`select id from tasks where matter_id = $1 and status = 'open' and is_next`, [m]);
+  for (const due of ['2027-02-29', '2026-02-31', '0000-01-01', '2026-13-01', 'not-a-date']) {
+    await assert.rejects(as(w, 'dana', (q, a) => W.createTask(q, a, m, 'Rejected date task', a.id, due, true)), W.Invalid, due);
+  }
+  for (const assignee of ['not-a-uuid', person('hank')]) {
+    await assert.rejects(as(w, 'dana', (q, a) => W.createTask(q, a, m, 'Rejected assignee task', assignee, null, true)), W.Invalid, assignee);
+  }
+  assert.deepEqual(await w.db.admin.query(`select id from tasks where matter_id = $1 and status = 'open' and is_next`, [m]), next);
+  const cookie = await signIn('dana'), key = randomUUID();
+  const path = `/app/matters/${m}/task`, fields = { _idem: key, title: 'Corrected leap-day task', assignee: person('dana'), due: '2027-02-29' };
+  const failed = await post(path, cookie, fields);
+  assert.equal(failed.status, 303); assert.match(failed.headers.get('location')!, /err=/);
+  const corrected = await post(path, cookie, { ...fields, due: '2028-02-29' });
+  assert.equal(corrected.status, 303); assert.match(corrected.headers.get('location')!, /ok=/);
+  await post(path, cookie, { ...fields, due: '2028-02-29' });
+  const rows = await w.db.admin.query(`select due_on::text from tasks where matter_id = $1 and title = $2`, [m, fields.title]);
+  assert.deepEqual(rows, [{ due_on: '2028-02-29' }], 'retry after validation failure creates exactly one corrected task');
+});
+
+test('failed completion, dependency recovery and HTTP replay synchronize matter tasks and overview once', async () => {
+  const m = matter('m1004'), before = await ov('dana');
+  const first = await as(w, 'dana', (q, a) => W.createTask(q, a, m, 'Task synchronization prerequisite', person('ava'), before.today, false));
+  const second = await as(w, 'dana', (q, a) => W.createTask(q, a, m, 'Task synchronization dependent', person('ava'), before.today, true));
+  await as(w, 'ava', (q, a) => O.addDependency(q, a, second, first));
+  const cookie = await signIn('ava'), key = randomUUID(), path = `/app/matters/${m}/task/complete`;
+  const failed = await post(path, cookie, { task: second, _idem: key });
+  assert.match(failed.headers.get('location')!, /err=/);
+  assert.equal((await ov('dana')).totals.open, before.totals.open + 2);
+  assert.equal((await ov('dana')).totals.doneWeek, before.totals.doneWeek);
+  await post(path, cookie, { task: first, _idem: randomUUID() });
+  const success = await post(path, cookie, { task: second, _idem: key });
+  assert.match(success.headers.get('location')!, /ok=/);
+  await post(path, cookie, { task: second, _idem: key });
+  const overview = await ov('dana'), ws = await as(w, 'dana', q => R.matterWorkspace(q, m));
+  assert.equal(overview.totals.open, before.totals.open);
+  assert.equal(overview.totals.doneWeek, before.totals.doneWeek + 2);
+  assert.equal(overview.series.at(-1)!.n, before.series.at(-1)!.n + 2);
+  for (const id of [first, second]) {
+    assert.equal(ws!.tasks.find(t => t.id === id)!.status, 'done');
+    assert.ok(!overview.table.rows.some(t => t.id === id));
+    assert.equal(Number((await w.db.admin.query(`select count(*) n from audit_events where action = 'task.completed' and subject_id = $1`, [id]))[0].n), 1);
+  }
+  assert.equal(ws!.tasks.filter(t => t.status === 'open' && t.is_next).length, 1, 'BR1 survives the completion and retry');
+});
+
+test('finance completes its own nonrestricted next action without seeing confidential tasks or losing the responsible next step', async () => {
+  const m = matter('m1005');
+  const [t] = await w.db.admin.query(`select id from tasks where matter_id = $1 and assignee_id = $2 and is_next`, [m, person('rosa')]);
+  const [access] = await as(w, 'rosa', q => q.query(`select can_see_matter($1) full, can_bill_matter($1) billing`, [m]));
+  assert.deepEqual(access, { full: false, billing: true });
+  await as(w, 'rosa', (q, a) => W.completeTask(q, a, t.id));
+  const next = await w.db.admin.query(`select assignee_id from tasks where matter_id = $1 and status = 'open' and is_next`, [m]);
+  assert.deepEqual(next, [{ assignee_id: person('ortega') }]);
+  assert.deepEqual(await as(w, 'rosa', q => q.query(`select title from tasks where matter_id = $1 and status = 'open'`, [m])), [], 'finance does not read the responsible lawyer task');
+  await assert.rejects(as(w, 'rosa', q => q.query(`select task_advance_next($1)`, [t.id])), /authorized task completion/, 'a historical completion cannot be replayed as a new repair');
+  const own = await as(w, 'ortega', (q, a) => W.createTask(q, a, m, 'Standalone finance task', person('rosa'), null, false));
+  await as(w, 'rosa', (q, a) => W.completeTask(q, a, own));
+  assert.equal((await w.db.admin.query(`select status from tasks where id = $1`, [own]))[0].status, 'done');
+});
+
+test('an active paralegal completes a delegated nonrestricted task without gaining matter access', async () => {
+  const m = matter('m1002');
+  const [access] = await as(w, 'ava', q => q.query(`select can_see_matter($1) full, can_bill_matter($1) billing`, [m]));
+  assert.deepEqual(access, { full: false, billing: false }, 'task delegation does not confer either matter permission');
+  const task = await as(w, 'ortega', (q, a) => W.createTask(q, a, m, 'Delegated paralegal handoff', person('ava'), null, true));
+  assert.deepEqual(await as(w, 'ava', q => q.query(`select title from tasks where id = $1`, [task])), [{ title: 'Delegated paralegal handoff' }]);
+  assert.deepEqual(await as(w, 'ava', q => q.query(`select title from matters where id = $1`, [m])), [], 'matter RLS remains unchanged');
+  assert.deepEqual(await as(w, 'ava', q => q.query(`select id from documents where matter_id = $1`, [m])), [], 'legal documents remain unavailable');
+  assert.deepEqual(await as(w, 'hank', q => q.query(`select id from tasks where id = $1`, [task]), 'cedar'), []);
+  assert.deepEqual(await as(w, 'hank', q => q.query(`select task_lock_matter($1) id`, [task]), 'cedar'), [{ id: null }]);
+  await as(w, 'ava', async q => {
+    await q.query(`create temporary table tasks(id uuid, firm_id uuid, matter_id uuid, assignee_id uuid) on commit drop`);
+    assert.deepEqual(await q.query(`select task_lock_matter($1) id`, [task]), [{ id: m }], 'temporary tables cannot shadow the privileged task lookup');
+  });
+  await w.db.admin.query(`update memberships set status = 'deactivated' where firm_id = $1 and person_id = $2`, [firm('juniper'), person('ava')]);
+  try {
+    assert.deepEqual(await w.db.tx({ firmId: firm('juniper'), personId: person('ava') }, q => q.query(`select id from tasks where id = $1`, [task])), [], 'inactive members cannot use task ownership');
+    assert.deepEqual(await w.db.tx({ firmId: firm('juniper'), personId: person('ava') }, q => q.query(`select task_lock_matter($1) id`, [task])), [{ id: null }]);
+  } finally { await w.db.admin.query(`update memberships set status = 'active' where firm_id = $1 and person_id = $2`, [firm('juniper'), person('ava')]); }
+  await as(w, 'ava', (q, a) => W.completeTask(q, a, task));
+  assert.equal((await w.db.admin.query(`select status from tasks where id = $1`, [task]))[0].status, 'done');
+  assert.equal((await w.db.admin.query(`select count(*)::int n from tasks where matter_id = $1 and status = 'open' and is_next`, [m]))[0].n, 1, 'delegated next-action completion preserves BR1');
+  assert.deepEqual(await as(w, 'ava', q => q.query(`select id from tasks where matter_id = $1 and status = 'open'`, [m])), [], 'repair reveals no other tasks');
+  await assert.rejects(as(w, 'ava', (q, a) => W.completeTask(q, a, task)), W.Conflict);
+});
+
+test('concurrent next-action creation and finance completion use the same matter-before-task lock order', { skip: !process.env.FIDO_TEST_PG_ADMIN_URL }, async () => {
+  const m = matter('m1005');
+  const task = await as(w, 'ortega', (q, a) => W.createTask(q, a, m, 'Concurrent finance next action', person('rosa'), null, true));
+  let unlock!: () => void, locked!: () => void, identify!: (pid: number) => void;
+  const release = new Promise<void>(r => { unlock = r; });
+  const holding = new Promise<void>(r => { locked = r; });
+  const backend = new Promise<number>(r => { identify = r; });
+  const creator = as(w, 'ortega', async (q, a) => {
+    await q.query(`select id from matters where id = $1 for update`, [m]);
+    locked();
+    await release;
+    return W.createTask(q, a, m, 'Concurrent responsible next action', a.id, null, true);
+  });
+  await holding;
+  const completion = as(w, 'rosa', async (q, a) => {
+    identify((await q.query<{ pid: number }>('select pg_backend_pid() pid'))[0].pid);
+    return W.completeTask(q, a, task);
+  });
+  try {
+    const pid = await backend;
+    let waiting = false;
+    for (let i = 0; i < 100; i++) {
+      waiting = (await w.db.admin.query<{ waiting: boolean }>(`select exists(select 1 from pg_stat_activity where pid = $1 and wait_event_type = 'Lock') waiting`, [pid]))[0].waiting;
+      if (waiting) break;
+      await new Promise(r => setTimeout(r, 10));
+    }
+    assert.equal(waiting, true, 'completion is waiting for the held matter lock');
+  } finally { unlock(); }
+  const results = await Promise.allSettled([creator, completion]);
+  assert.deepEqual(results.filter(r => r.status === 'rejected').map(r => String(r.reason)), [], 'both transactions commit without deadlock or lost next action');
+  assert.equal((await w.db.admin.query(`select status from tasks where id = $1`, [task]))[0].status, 'done');
+  const next = await w.db.admin.query(`select title from tasks where matter_id = $1 and status = 'open' and is_next`, [m]);
+  assert.deepEqual(next, [{ title: 'Concurrent responsible next action' }]);
 });
 
 for (const [label, viewport] of [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
