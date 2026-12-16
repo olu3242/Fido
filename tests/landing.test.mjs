@@ -94,6 +94,53 @@ test('no horizontal overflow at phone, tablet, laptop and wide widths', async ()
   }
 });
 
+test('landing lifecycle, role, agent and trust interactions remain accessible', async () => {
+  const { page } = await open({ width: 1360, height: 900 }, { reducedMotion: 'reduce' });
+  assert.equal(await page.$$eval('.outcome', e => e.length), 3);
+  assert.equal(await page.$$eval('.life-tab', e => e.length), 6);
+  await page.click('#life-tab-3');
+  assert.equal(await page.textContent('#life-title'), 'Engagement');
+  await page.click('#life-next');
+  assert.equal(await page.textContent('#life-title'), 'Work & Time');
+  await page.click('#revision-sim summary');
+  await page.click('#revision-run');
+  assert.match(await page.textContent('#revision-status'), /approval invalidated|Revision 2/i);
+  await page.click('#revision-reset');
+  assert.match(await page.textContent('#revision-status'), /Revision 1 is approved/);
+
+  assert.equal(await page.$$eval('.role-tab', e => e.length), 7);
+  await page.click('#role-finance');
+  assert.equal(await page.textContent('#role-title'), 'Finance professionals');
+  assert.match(await page.textContent('#role-cannot'), /matter documents or history/i);
+  await page.click('#role-client');
+  assert.equal(await page.textContent('#role-title'), 'Clients');
+
+  assert.equal(await page.$$eval('#agent-list [data-agent]', e => e.length), 13);
+  await page.fill('#agent-search', 'deadline');
+  assert.equal(await page.$$eval('#agent-list [data-agent]', e => e.length), 1);
+  await page.click('#agent-list [data-agent]');
+  assert.equal(await page.textContent('#agent-spec h3'), 'Deadline agent');
+  await page.fill('#agent-search', '');
+  await page.click('.agent-filter[data-filter="planned"]');
+  assert.ok(await page.$$eval('#agent-list [data-agent]', e => e.length) >= 1);
+
+  assert.equal(await page.$$eval('.sec-card', e => e.length), 7);
+  const first = page.locator('.sec-card').first();
+  await first.locator('summary').click();
+  assert.equal(await first.getAttribute('open'), '');
+
+  await page.selectOption('#role', 'manager');
+  await page.selectOption('#tpl', 'imm');
+  await page.selectOption('#note', 'instant');
+  await page.reload({ waitUntil: 'load' });
+  assert.equal(await page.inputValue('#role'), 'manager');
+  assert.equal(await page.inputValue('#tpl'), 'imm');
+  assert.equal(await page.inputValue('#note'), 'instant');
+
+  assert.equal((await page.getAttribute('a[href="#pilot"]', 'href')), '#pilot');
+  await page.close();
+});
+
 test('carousel: real screenshots, next/previous wrap, dots, pause, only the active slide is exposed', async () => {
   const { page } = await open({ width: 1280, height: 800 });
   assert.equal(await count(page), `1 of ${SLIDES}`);

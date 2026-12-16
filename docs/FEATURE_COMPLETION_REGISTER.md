@@ -39,6 +39,7 @@ This is a 100-point engineering rubric, not a percentage of legal or regulatory 
 | Reporting | implemented/synthetic | 30 / 25 / 20 / 8 / 10 | 93 | PI1, C1, CC6 | report-builder and fixed-dataset tests | Hosted schedule/export and data-owner review | Add sampling and retention evidence |
 | Platform operations | partial | 30 / 20 / 20 / 8 / 8 | 86 | CC7, A1, CC8 | probes, metrics, worker, CI, backup scripts/tests | Persistent hosting, PITR, RTO/RPO, collector | Provision and measure staging operations |
 | Public experience and docs | implemented/preview | 30 / 25 / 20 / 15 / 10 | 100 | CC1, C1, P1-P8 | landing Playwright suite, docs center tests, protected preview | Rights, notices, public contact details | Complete release editorial approvals |
+| Landing UX transformation | implemented/local browser | 30 / 25 / 20 / 15 / 10 | 100 | C1, CC6, A1 | 14 landing Playwright tests; asset integrity; lifecycle/role/agent/configurator/accordion tests | Independent mobile-device/visual review | Run hosted browser acceptance and screenshot review |
 
 ## Critical acceptance failures
 

@@ -1,7 +1,7 @@
 # B14: one image, two processes (web and worker) chosen by start command. Node 22 runs the TypeScript
 # sources directly (type stripping), so there is no build step. Internal assets (masters, the visual
 # archive, docs, tests) are excluded by .dockerignore and never enter the image.
-FROM node:22-bookworm-slim
+FROM mcr.microsoft.com/devcontainers/javascript-node:22-bookworm
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends postgresql-client ca-certificates tini \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv/fido
