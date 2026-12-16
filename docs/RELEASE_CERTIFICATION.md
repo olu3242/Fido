@@ -4,6 +4,16 @@ As of 2026-12-10, `claude/optimistic-meitner-9s7eae`: V01–V05 at `df03010`; V0
 
 Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed here) · **hosted-verified** (build and guard on Vercel only; see below) · **production-certified** (none).
 
+## 2026-12-16 continuation update
+
+| Item | Verified result |
+|---|---|
+| PR #20 Task Overview | PR remains a draft at `d092afed2efa87813a0a1c7d82cc34fa24859a7e`; 6 PGlite and 6 PostgreSQL tests passed; mobile/keyboard and RLS checks passed |
+| PR #21 SOC 2 readiness | Preliminary register at `82589088555c729ab235a627aa0eac3ab86900aa`; draft is not attestation and remains separate from PR #20 |
+| Vercel preview | Deployment `dpl_9wcr2nkKTojXP85DgCAwMCu4d4Z5`, preview target, Ready; landing, health/readiness and public docs exercised through protected access |
+| CI | GitHub Actions CI checks completed successfully for PR #20 commit `d092afed2efa87813a0a1c7d82cc34fa24859a7e` |
+| Production promotion | Not performed; `FIDO_E_RELEASE_GATE` and all live legal/financial constraints remain unchanged |
+
 | Scope | Decision |
 |---|---|
 | Engineering and synthetic testing | **GO** |

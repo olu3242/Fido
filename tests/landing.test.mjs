@@ -81,7 +81,7 @@ test('features cascade in four groups in lifecycle order, each card linking to i
   assert.deepEqual(nav, ids.filter(id => nav.includes(id)), 'top navigation follows the page order');
   assert.deepEqual(await page.$$eval('img', i => i.map(x => x.getAttribute('src')).filter(s => /\.svg$|scene-|hero-desk/.test(s ?? ''))), [], 'no illustration images');
   assert.equal(await page.$$eval('#out ~ *, .persona svg, #avatar', e => e.length), 0, 'no generated portraits');
-  assert.deepEqual(await page.$$eval('main figure figcaption, main .ph-tag', f => [...new Set(f.map(x => x.textContent.trim()))].sort()), ['Demo build · synthetic data', 'Illustrative photo']);
+  assert.deepEqual(await page.$$eval('main figure figcaption, main .ph-tag', f => [...new Set(f.map(x => x.textContent.trim()))].sort()), ['Demo build · fictional demo data', 'Illustrative photo']);
   await page.close();
 });
 
@@ -101,7 +101,7 @@ test('carousel: real screenshots, next/previous wrap, dots, pause, only the acti
   const imgs = await page.$$eval('#track img', i => i.map(x => x.getAttribute('src')));
   assert.equal(imgs.length, SLIDES);
   assert.ok(imgs.every(s => /^assets\/fido\/screens\/screen-[a-z-]+-1024\.webp$/.test(s)), 'slides use captured app screenshots');
-  assert.equal(await page.$$eval('#track figcaption', f => f.filter(x => /synthetic data/i.test(x.textContent)).length), SLIDES);
+  assert.equal(await page.$$eval('#track figcaption', f => f.filter(x => /fictional demo data/i.test(x.textContent)).length), SLIDES);
   await page.click('#next');
   assert.equal(await count(page), `2 of ${SLIDES}`);
   assert.equal(await page.textContent('#play'), 'Play', 'manual navigation stops autoplay');
@@ -178,8 +178,11 @@ test('every image and variant is independently served; manifest variants exist',
   await page.close();
 });
 
-test('images: alt text everywhere, photos labeled illustrative, screenshots labeled synthetic', async () => {
+test('images: alt text and page-level disclosures remain when repeated labels are removed', async () => {
   const { page } = await open({ width: 1280, height: 800 });
+  const disclosures = await page.locator('footer .legal').innerText();
+  assert.match(disclosures, /Photography is illustrative/i);
+  assert.match(disclosures, /Screenshots show the demo build with fictional sample data/i);
   const rows = await page.$$eval('img', imgs => imgs.map(i => {
     const box = i.closest('figure, .photo, .band');
     return { src: i.getAttribute('src'), alt: i.getAttribute('alt'), label: box ? (box.querySelector('figcaption, .ph-tag')?.textContent ?? '') : null };
@@ -187,8 +190,11 @@ test('images: alt text everywhere, photos labeled illustrative, screenshots labe
   for (const r of rows) {
     assert.notEqual(r.alt, null, `missing alt: ${r.src}`);
     if (r.src.includes('/fido/')) assert.ok(r.alt.length > 20, `content image needs a description: ${r.src}`);
-    if (r.src.includes('/fido/images/')) assert.match(r.label ?? '', /illustrative photo/i, r.src);
-    if (r.src.includes('/fido/screens/')) assert.match(r.label ?? '', /synthetic data/i, r.src);
+    if (r.src.includes('/fido/images/')) {
+      assert.match(r.alt, /illustrative photo/i, r.src);
+      assert.match((r.label || r.alt), /illustrative photo/i, r.src);
+    }
+    if (r.src.includes('/fido/screens/')) assert.match(r.label ?? '', /fictional demo data/i, r.src);
   }
   await page.close();
 });

@@ -26,7 +26,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const COOKIE = 'fido_portal';
 const usd = (c: number | string) => '$' + (Number(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const GENERIC = 'If an active portal account uses that email, a single-use sign-in link is on its way. Check your inbox.';
-const banner = html`<p class="hint" role="note">Client portal · synthetic demo data · emails, payments and signatures use mock providers and are labeled as simulated.</p>`;
+const banner = html`<p class="hint" role="note">Client portal · fictional demo data · emails, payments and signatures use mock providers and are labeled as simulated.</p>`;
 
 function readCookie(h?: string) { const m = /(?:^|;\s*)fido_portal=([A-Za-z0-9_-]{20,100})/.exec(h ?? ''); return m?.[1]; }
 const cookie = (v: string, secure: boolean, maxAge = 43200) => `${COOKIE}=${v}; Path=/portal; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;

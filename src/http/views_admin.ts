@@ -69,7 +69,7 @@ function setupChecklist(o: any, owner: boolean, csrf: string) {
 export function adminView(o: any, me: { id: string; owner: boolean }, csrf: string, msg?: string, err?: string) {
   const f = o.firm;
   const onboarding = f.status === 'onboarding';
-  return html`<header class="ph"><h1>Administration</h1><p>${f.name} · ${f.environment === 'demo' ? 'Demo firm (synthetic)' : f.environment === 'staging' ? 'Staging firm (pilot, no live client data)' : 'Production'} · status <b>${f.status}</b></p></header>
+  return html`<header class="ph"><h1>Administration</h1><p>${f.name} · ${f.environment === 'demo' ? 'Demo firm (fictional data)' : f.environment === 'staging' ? 'Staging firm (pilot, no live client data)' : 'Production'} · status <b>${f.status}</b></p></header>
   ${flash(msg)}${flash(err, 'err')}
   ${onboarding ? setupChecklist(o, me.owner, csrf) : ''}
   <div class="cols">

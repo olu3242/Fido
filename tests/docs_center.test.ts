@@ -40,7 +40,17 @@ before(async () => {
 });
 after(async () => { setDocsRoot(REAL); server.close(); await w.db.close(); });
 
-const get = (path: string, who?: string) => fetch(base + path, { redirect: 'manual', headers: who ? { cookie: cookies[who] } : {} });
+const get = async (path: string, who?: string) => {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await fetch(base + path, { redirect: 'manual', headers: who ? { cookie: cookies[who] } : {} });
+    } catch (e) {
+      const cause = (e as { cause?: { code?: string } }).cause;
+      if (cause?.code !== 'ECONNRESET' || attempt === 1) throw e;
+    }
+  }
+  throw new Error('unreachable');
+};
 const status = async (path: string, who?: string) => (await get(path, who)).status;
 const body = async (path: string, who?: string) => (await get(path, who)).text();
 
