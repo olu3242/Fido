@@ -5,7 +5,7 @@ import { REVIEW_ACTIONS, onboardingSteps } from '../admin/firm.ts';
 import { facts, head, kpi, kpiRow, meters, tag, type Tone } from './ui.ts';
 
 const ROLE: Record<string, string> = { owner: 'Owner', manager: 'Practice manager', lawyer: 'Lawyer', intake: 'Intake', paralegal: 'Paralegal', finance: 'Finance' };
-const STATUS: Record<string, string> = { registered: 'Registered', email_verified: 'Email verified', qualified: 'Qualified', demo_scheduled: 'Demo scheduled',
+const STATUS: Record<string, string> = { registered: 'Registered', email_verified: 'Email verified', qualified: 'Qualified', demo_scheduled: 'Time proposed',
   demo_completed: 'Demo completed', migration_assessment: 'Migration assessment', pilot_approved: 'Pilot approved', invited: 'Invited', onboarding: 'Onboarding',
   activated: 'Activated', declined: 'Declined', withdrawn: 'Withdrawn', unsubscribed: 'Unsubscribed' };
 const ACTION: Record<string, string> = { conflict_clearance: 'Conflict clearance', engagement_approval: 'Engagement approval', open_matter: 'Matter opening',
@@ -155,7 +155,7 @@ function simulatedMail(msgs: { kind: string; to: string; subject: string; text: 
     <ul class="pa-log">${msgs.map(m => html`<li><p class="pa-meta">${tag(MAIL_KIND[m.kind] ?? m.kind, 'info')}<span class="pa-mail">${m.to}</span><span>${day(m.at)}</span></p>
       <p><b>${m.subject}</b></p><p class="sim-body">${m.text.split(URL_RE).map((part, i) => i % 2 ? html`<a href="${part}" rel="noopener">${part}</a>` : part)}</p></li>`)}</ul></section>`;
 }
-const MAIL_KIND: Record<string, string> = { waitlist_verify: 'Email verification', staff_invitation: 'Owner invitation', demo_scheduled: 'Demo scheduled' };
+const MAIL_KIND: Record<string, string> = { waitlist_verify: 'Email verification', staff_invitation: 'Owner invitation', demo_scheduled: 'Proposed demo time' };
 
 export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: any[]; migration: any }, mail: { kind: string; to: string; subject: string; text: string; at: string }[] = []) {
   const r = d.r;
@@ -192,18 +192,19 @@ export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: 
   </div>`;
 }
 
-const DEMO_STATUS: Record<string, string> = { scheduled: 'Scheduled', completed: 'Completed', no_show: 'No show', cancelled: 'Cancelled' };
+const DEMO_STATUS: Record<string, string> = { scheduled: 'Time proposed', completed: 'Completed', no_show: 'No show', cancelled: 'Cancelled' };
 const demoTone: Record<string, Tone> = { scheduled: 'info', completed: 'ok', no_show: 'bad', cancelled: 'mute' };
 function demoCard(r: any, ops: { demos: any[] }, csrf: string) {
   const open = ops.demos.find(x => x.status === 'scheduled');
   const base = `/app/platform/waitlist/${r.id}`;
   return html`<section class="card">${head('Demonstration')}
-    ${ops.demos.length ? html`<ul class="pa-log">${ops.demos.map(x => html`<li><span>${new Date(x.scheduled_for).toUTCString()} · ${x.duration_min} min · ${x.channel}${x.outcome_note ? html`<span class="pa-note">${x.outcome_note}</span>` : ''}</span>${tag(DEMO_STATUS[x.status], demoTone[x.status])}</li>`)}</ul>` : html`<p class="empty">None scheduled.</p>`}
+    <p class="hint">Staff coordination only. No calendar booking is confirmed.</p>
+    ${ops.demos.length ? html`<ul class="pa-log">${ops.demos.map(x => html`<li><span>${new Date(x.scheduled_for).toUTCString()} · ${x.duration_min} min · ${x.channel}${x.outcome_note ? html`<span class="pa-note">${x.outcome_note}</span>` : ''}</span>${tag(DEMO_STATUS[x.status], demoTone[x.status])}</li>`)}</ul>` : html`<p class="empty">No proposed times.</p>`}
     ${['qualified', 'demo_scheduled'].includes(r.status) && r.contact_consent_at ? html`<form method="post" action="${base}/demo" class="pa-form">${k(csrf)}
-      <label class="pa-full">Date and time (UTC) <input name="when" type="datetime-local" required></label>
+      <label class="pa-full">Proposed date and time (UTC) <input name="when" type="datetime-local" required></label>
       <label>Duration <select name="duration">${opts({ '30': '30 minutes', '45': '45 minutes', '60': '60 minutes' })}</select></label>
       <label>Channel <select name="channel">${opts({ video: 'Video', phone: 'Phone' })}</select></label>
-      <div class="pa-act"><button class="btn">${open ? 'Reschedule' : 'Schedule demonstration'}</button></div></form>` : ''}
+      <div class="pa-act"><button class="btn">${open ? 'Update proposed time' : 'Propose demo time'}</button></div></form>` : ''}
     ${open ? html`<form method="post" action="${base}/demo-outcome" class="pa-form">${k(csrf)}<label>Outcome <select name="outcome">${opts({ completed: 'Completed', no_show: 'No show', cancelled: 'Cancelled' })}</select></label>
       <label>Note (no client information) <input name="note" maxlength="500"></label><div class="pa-act"><button class="btn">Record outcome</button></div></form>` : ''}</section>`;
 }

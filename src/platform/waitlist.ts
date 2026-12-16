@@ -219,30 +219,30 @@ export const EXPORT = { yes: 'Yes', no: 'No', unknown: 'Unknown' } as const;
 export const WINDOWS = { lt1m: 'Within a month', '1-3m': '1–3 months', '3-6m': '3–6 months', later: 'Later', unknown: 'Unknown' } as const;
 const bad = (m: string) => Object.assign(new Error(m), { status: 400 });
 
-/** Schedules a demonstration (one open slot per lead) and tells the lead by email if contact consent stands. */
+/** Records one proposed time per lead and emails it when consent stands. No calendar booking is confirmed. */
 export async function scheduleDemo(db: Db, admin: { personId: string }, id: string, input: { when: string; durationMin: number; channel: string }) {
   const when = new Date(input.when);
   if (Number.isNaN(when.getTime())) throw bad('Enter a date and time.');
-  if (when.getTime() < Date.now() + 15 * 60_000) throw bad('Schedule at least 15 minutes ahead.');
-  if (when.getTime() > Date.now() + 90 * 86_400_000) throw bad('Schedule within 90 days.');
+  if (when.getTime() < Date.now() + 15 * 60_000) throw bad('Propose a time at least 15 minutes ahead.');
+  if (when.getTime() > Date.now() + 90 * 86_400_000) throw bad('Propose a time within 90 days.');
   if (!Number.isInteger(input.durationMin) || input.durationMin < 15 || input.durationMin > 120) throw bad('Duration is 15–120 minutes.');
   if (!['video', 'phone'].includes(input.channel)) throw bad('Choose video or phone.');
   const lead = await db.tx({ firmId: null, personId: admin.personId }, async q => {
     await requirePlatformAdmin(q);
     const [r] = await q.query<{ id: string; email: string; status: string; contact_consent_at: string | null }>(`select id, email, status, contact_consent_at from waitlist_registrations where id = $1 and purged_at is null for update`, [id]);
     if (!r) throw new PlatformForbidden('Unknown lead.');
-    if (!['qualified', 'demo_scheduled'].includes(r.status)) throw Object.assign(new Error(`A demonstration is scheduled for qualified leads; this lead is ${r.status}.`), { status: 409 });
-    await q.query(`update waitlist_demos set status = 'cancelled', outcome_note = 'Rescheduled', updated_at = now() where registration_id = $1 and status = 'scheduled'`, [id]);
+    if (!['qualified', 'demo_scheduled'].includes(r.status)) throw Object.assign(new Error(`A demonstration time is proposed for qualified leads; this lead is ${r.status}.`), { status: 409 });
+    await q.query(`update waitlist_demos set status = 'cancelled', outcome_note = 'Proposed time updated', updated_at = now() where registration_id = $1 and status = 'scheduled'`, [id]);
     const demoId = randomUUID();
     await q.query(`insert into waitlist_demos(id, registration_id, scheduled_for, duration_min, channel, scheduled_by) values ($1,$2,$3,$4,$5,$6)`,
       [demoId, id, when.toISOString(), input.durationMin, input.channel, admin.personId]);
-    if (r.status === 'qualified') await transition(q, id, 'demo_scheduled', `Demonstration ${when.toISOString().slice(0, 16)}Z`);
+    if (r.status === 'qualified') await transition(q, id, 'demo_scheduled', `Proposed demonstration time ${when.toISOString().slice(0, 16)}Z`);
     return { ...r, demoId };
   });
   if (!lead.contact_consent_at) return { demoId: lead.demoId, emailed: false };
   const sent = await deliver(db, { kind: 'demo_scheduled', to: lead.email, idempotencyKey: 'demo:' + lead.demoId,
-    subject: 'Your Fido demonstration',
-    text: `Your Fido demonstration is scheduled for ${when.toUTCString()} (${input.durationMin} minutes, ${input.channel}).\nWe will send joining details before the call. Reply to this email to change the time.\nPlease do not send client or matter information before or during the demonstration.` });
+    subject: 'Proposed time for your Fido demonstration',
+    text: `The Fido team proposes ${when.toUTCString()} for your demonstration (${input.durationMin} minutes, ${input.channel}).\nNo calendar booking is confirmed. Reply to coordinate the time and joining details with the team.\nPlease do not send client or matter information before or during the demonstration.` });
   return { demoId: lead.demoId, emailed: sent === 'sent' };
 }
 export async function recordDemoOutcome(q: Q, id: string, outcome: 'completed' | 'no_show' | 'cancelled', note: string) {
