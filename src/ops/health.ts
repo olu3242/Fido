@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { Db } from '../db/client.ts';
 import { storageKind, type BlobStore } from '../storage/blob.ts';
 import { sha256 } from '../core/ids.ts';
+import { runtimeSchedulerContract } from './scheduler.ts';
 
 const MIGRATIONS = join(import.meta.dirname, '../../db/migrations');
 export const expectedMigrations = () => readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql')).sort();
@@ -23,8 +24,35 @@ export const integrations = () => ({
   runtime: process.env.VERCEL ? `vercel-${process.env.VERCEL_ENV ?? 'unknown'}` : 'node-server',
 });
 
-/** Ready = database answers, every migration file is applied, and (if a worker is expected) it beat recently. */
-export async function readiness(db: Db, opts: { workerExpected?: boolean; maxBeatAgeS?: number } = {}) {
+/** A resident worker beats continuously. Serverless readiness uses durable cron invocation
+ * outcomes; it does not assert that recurring scheduling is enabled or its cadence observed. */
+export async function workerSignal(db: Db, env: NodeJS.ProcessEnv = process.env, maxBeatAgeS = 120) {
+  if (!env.VERCEL) {
+    const [w] = await db.admin.query(`select extract(epoch from now() - max(beat_at))::int age from worker_heartbeats`);
+    const age = w?.age == null ? null : Number(w.age);
+    return { ok: age != null && age >= 0 && age <= maxBeatAgeS, detail: age == null ? 'no heartbeat yet' : `last beat ${age}s ago` };
+  }
+  let contract;
+  try { contract = runtimeSchedulerContract(env); }
+  catch (e) { return { ok: false, detail: `cron invocation freshness: ${(e as Error).message}` }; }
+  if (!env.CRON_SECRET) return { ok: false, detail: 'cron invocation freshness: CRON_SECRET is not configured' };
+  const [run] = await db.admin.query(`select r.ok, r.finished_at is not null finished,
+      extract(epoch from now() - r.started_at) running_age,
+      (select ok from worker_runs where trigger = 'cron' and finished_at is not null order by finished_at desc, id desc limit 1) completed_ok,
+      (select extract(epoch from now() - max(finished_at)) from worker_runs where trigger = 'cron' and ok and finished_at is not null) success_age
+    from worker_runs r where r.trigger = 'cron' order by r.started_at desc, r.id desc limit 1`);
+  const age = run?.success_age == null ? null : Number(run.success_age);
+  if (run?.completed_ok === false) return { ok: false, detail: 'cron invocation freshness: latest completed cron invocation failed' };
+  if (!run || age == null) return { ok: false, detail: 'cron invocation freshness: no completed successful cron invocation' };
+  if (run.completed_ok !== true) return { ok: false, detail: 'cron invocation freshness: latest completed cron invocation was not successful' };
+  const maxDuration = Number(env.FIDO_MAX_DURATION_S || 60);
+  if (!Number.isFinite(maxDuration) || maxDuration <= 0) return { ok: false, detail: 'cron invocation freshness: FIDO_MAX_DURATION_S must be positive' };
+  if (!run.finished && Number(run.running_age) > maxDuration + 60) return { ok: false, detail: 'cron invocation freshness: latest cron invocation did not finish within its duration and grace' };
+  return { ok: age >= 0 && age <= contract.maxAgeS, detail: `cron invocation freshness: last success ${Math.round(age)}s ago; window ${contract.maxAgeS}s; schedule ${contract.schedule}${run.finished ? '' : '; latest invocation in progress'}` };
+}
+
+/** Ready = database, migrations, request role, and (if expected) runtime-appropriate worker evidence. */
+export async function readiness(db: Db, opts: { workerExpected?: boolean; maxBeatAgeS?: number; env?: NodeJS.ProcessEnv } = {}) {
   const checks: Record<string, { ok: boolean; detail?: string }> = {};
   try { await db.admin.query('select 1'); checks.database = { ok: true }; }
   catch (e) { checks.database = { ok: false, detail: (e as Error).message.slice(0, 120) }; }
@@ -33,9 +61,7 @@ export async function readiness(db: Db, opts: { workerExpected?: boolean; maxBea
     const missing = expectedMigrations().filter(f => !applied.has(f));
     checks.migrations = { ok: !missing.length, detail: missing.length ? `pending: ${missing.join(', ')}` : `${applied.size} applied` };
     if (opts.workerExpected) {
-      const [w] = await db.admin.query(`select extract(epoch from now() - max(beat_at))::int age from worker_heartbeats`);
-      const age = w?.age == null ? null : Number(w.age);
-      checks.worker = { ok: age != null && age <= (opts.maxBeatAgeS ?? 120), detail: age == null ? 'no heartbeat yet' : `last beat ${age}s ago` };
+      checks.worker = await workerSignal(db, opts.env ?? process.env, opts.maxBeatAgeS);
     }
     try {  // the role request transactions log in as: never superuser, never BYPASSRLS, never the owner
       const [r] = await db.tx({ firmId: null }, q => q.query(`select session_user u, r.rolsuper su, r.rolbypassrls br, pg_has_role(session_user, (select tableowner from pg_tables where tablename = 'matters'), 'MEMBER') owner_member
@@ -173,6 +199,7 @@ export type AlertPost = (url: string, body: string, signature: string) => Promis
 const defaultPost: AlertPost = async (url, body, signature) => (await fetch(url, { method: 'POST', body, headers: { 'content-type': 'application/json', 'fido-signature': signature }, signal: AbortSignal.timeout(5000) })).status;
 export async function evaluateAlerts(db: Db, o: { workerExpected?: boolean; post?: AlertPost; env?: NodeJS.ProcessEnv } = {}) {
   const env = o.env ?? process.env;
+  const worker = o.workerExpected ? await workerSignal(db, env) : null;
   const [x] = await db.admin.query(`select
       (select extract(epoch from now() - max(beat_at))::int from worker_heartbeats) beat_age,
       (select count(*)::int from jobs where status = 'dead' and updated_at > now() - interval '1 hour') dead,
@@ -180,7 +207,7 @@ export async function evaluateAlerts(db: Db, o: { workerExpected?: boolean; post
       (select count(*)::int from security_events where kind = 'webhook_rejected' and at > now() - interval '15 minutes') wh,
       (select count(*)::int from security_events where kind = 'server_error' and at > now() - interval '15 minutes') se`);
   const rules: [kind: string, severity: 'warning' | 'critical', on: boolean][] = [
-    ['worker_stale', 'critical', !!o.workerExpected && (x.beat_age == null || x.beat_age > 120)],
+    ['worker_stale', 'critical', !!worker && !worker.ok],
     ['jobs_dead', 'warning', x.dead > 0],
     ['security_spike', 'warning', x.sec >= 50],
     ['webhook_rejections', 'warning', x.wh >= 10],
@@ -190,7 +217,7 @@ export async function evaluateAlerts(db: Db, o: { workerExpected?: boolean; post
   for (const [kind, severity, on] of rules) {
     const [open] = await db.admin.query(`select id from ops_alerts where kind = $1 and resolved_at is null`, [kind]);
     if (on && !open) {
-      const detail = { beat_age_s: x.beat_age, dead_jobs_1h: x.dead, security_events_15m: x.sec, webhook_rejections_15m: x.wh, server_errors_15m: x.se };
+      const detail = { beat_age_s: x.beat_age, worker_signal: worker?.detail, dead_jobs_1h: x.dead, security_events_15m: x.sec, webhook_rejections_15m: x.wh, server_errors_15m: x.se };
       let delivery = 'not_configured', info: string | null = null;
       if (env.FIDO_ALERT_WEBHOOK_URL) {
         const body = JSON.stringify({ kind, severity, detail, at: new Date().toISOString() });

@@ -3,6 +3,25 @@
 **Status:** B07–B10 evidence reconciliation, 2026-12-16. This is not SOC 2 attestation or production certification.
 **Baseline:** PR #22 `8541eff6924855dcd5b24389fd93ee7c51751f5d`; PR #20 and PR #21 are preserved unmerged ancestors.
 
+**Harmonized deployment baseline:** PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35` contains the integrated feature/control work and green mandatory CI (289 application tests and 232 PostgreSQL-list tests). The later consolidated mandate's PR #20/#21 references identify inputs, not a request to rebuild or merge them. The current cycle reconciles operational behavior and deploys protected Vercel previews; it does not authorize production or unsupported score increases.
+
+## Current architecture, target acceptance and remaining delta
+
+This table is the canonical architecture/capability inventory alongside the scored feature rows below. Engine-level code/schema mappings remain in `ENGINE_REGISTER.md`; this does not create a competing register.
+
+| Layer / capabilities | Current state | Target acceptance | Outstanding delta | Proposed owner |
+|---|---|---|---|---|
+| Public experience and staff HTTP workspaces | TypeScript/Node 22 server-rendered routes; native landing, waitlist and approved docs; eight persona surfaces | Protected Preview serving the exact reviewed commit, correct roles/CSRF and responsive behavior | Authenticated hosted persona journeys and independent accessibility/device review | Product/QA |
+| Identity and onboarding | Server sessions, invitations, TOTP/OIDC contracts, deactivation and role/matter checks | Approved hosted staff IdP/MFA and joiner/mover/leaver evidence | Production identity policy, named owners and hosted recertification | IAM/Management |
+| Data, matters, tasks, billing and portal | PostgreSQL migrations/RLS; 130 tables (105 tenant/25 global); `fido-staging` has restricted request login; separate `fido` remains ephemeral | Successful and denied tenant-scoped transactions, encrypted documents, sessions and current approvals survive instance replacement | Authorized write/read-back, restart/recovery, key custody and independent review | Engineering/Platform |
+| Intake to retention, reporting and migration | Synthetic circular workflow; version-bound approvals; scoped reports, universal CSV rollback/quarantine; native trust uses synthetic funds | Genuine workflow acceptance with source/actor/audit/idempotency evidence | Hosted transactions; authorized Clio exports; live providers/legal/financial approval remain separate | Product/Legal/Finance |
+| AI workforce | Thirteen implemented mock-model agents; declared tools, human approval, lease fencing and usage accounting | Current controls hold at publication/execution; source and cost exceptions explicit | Generic informational source snapshots, strict spend reservation and independent live-model red team | AI governance |
+| Background execution | Bounded PostgreSQL queue drains; resident Node worker and Vercel functions have different execution models | Resident heartbeat or serverless authenticated cron-invocation freshness, matched to an explicit cadence contract | Preview schedule declaration/activation and actual execution/cadence evidence; no fabricated heartbeat | Platform/Operations |
+| Resilience and observability | Shared metrics, audit/security events, trace context and local/CI recovery | Approved alerts, off-site/PITR recovery, compatible operations clients and measured hosted RTO/RPO | Hosted drills and operating history; the Vercel deployment does not use the Docker image's PG15 client | Operations/Security |
+| Change management and SOC 2 | Draft PRs, five mandatory CI jobs, source-hash artifact; 14 policy drafts/25 control mappings | Named approval, enforced independent review, genuine operating evidence and agreed CPA scope | Main branch protection, policy/vendor/privacy approvals, external assessments and observation period | Engineering lead/GRC |
+
+Deployment/readiness results are recorded in `RELEASE_CERTIFICATION.md`. A native schedule declaration, an active flag or a manually invoked cron route alone does not establish recurring scheduling or a persistent pilot.
+
 ## Scoring method
 
 | Dimension | Maximum | Evidence required |

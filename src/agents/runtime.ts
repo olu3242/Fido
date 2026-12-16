@@ -256,7 +256,11 @@ export async function tickOnce(db: Db, blobs: BlobStore, o: { sweep?: boolean; w
   const day = new Date().toISOString().slice(0, 10); await emitDaily(db, day); await db.admin.query(`select record_usage($1)`, [day]);
   const r = await runOnce(db, blobs, { worker: o.worker });
   // B12: escalation policies (G19) and platform alert rules (G39).
-  if (o.sweep) { await sweepEscalations(db); await evaluateAlerts(db, { workerExpected: true }); }
+  if (o.sweep) {
+    await sweepEscalations(db);
+    // A serverless invocation is still in progress here; evaluate it after workerRun records its outcome.
+    if (!process.env.VERCEL) await evaluateAlerts(db, { workerExpected: true });
+  }
   return r;
 }
 /** V04: bounded, resumable work for serverless (cron or after a write). Stops when idle or when the time

@@ -4,6 +4,8 @@
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { schedulerContract, schedulesConfig } from '../src/ops/scheduler.ts';
 const fn = join(import.meta.dirname, '../.vercel/output/functions/index.func/index.mjs');
 Object.assign(process.env, { VERCEL: '1', VERCEL_ENV: 'preview', FIDO_DATA_CLASS: 'synthetic', CRON_SECRET: process.env.CRON_SECRET ?? 'smoke-cron-secret-0123456789abcdef', FIDO_KICK: 'off' });
 const mod = await import(pathToFileURL(fn).href);
@@ -12,6 +14,12 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const checks = [];
 const check = async (name, fn) => { try { checks.push([name, !!(await fn())]); } catch (e) { checks.push([name, false, e.message]); } };
+await check('native Schedule matches baked runtime contract', async () => {
+  const config = JSON.parse(readFileSync(join(import.meta.dirname, '../.vercel/output/config.json'), 'utf8'));
+  const baked = JSON.parse(readFileSync(join(import.meta.dirname, '../.vercel/output/functions/index.func/worker-schedule.json'), 'utf8'));
+  const contract = schedulerContract({ FIDO_CRON_SCHEDULE: baked.schedule, FIDO_CRON_MAX_AGE_S: String(baked.maxAgeS) });
+  return baked.schema === 1 && !config.crons && JSON.stringify(config.schedules) === JSON.stringify(schedulesConfig(contract));
+});
 await check('healthz 200', async () => (await fetch(base + '/healthz')).status === 200);
 await check('readyz ok', async () => (await (await fetch(base + '/readyz')).json()).ok === true);
 await check('landing 200', async () => (await fetch(base + '/')).status === 200);

@@ -43,6 +43,8 @@ Created: 2026-12-16. Evidence baseline: `main` at `67e543ebe3e3ba1926f666a5027d1
 
 ## Draft policy packet
 
+The harmonized Preview deployment distinguishes a resident worker heartbeat from a serverless cron invocation. S20 corrects the execution-model mismatch; native Preview Schedules remain inactive until explicitly enabled. Local tests and a route invocation cannot establish recurring schedule operation, durable hosted persona journeys or an observation period. The exact deployment, execution evidence and residual exceptions are in `RELEASE_CERTIFICATION.md`.
+
 **Draft v0.1 — NOT APPROVED, NOT EFFECTIVE.** These are proposed control statements for human review, not a record of adopted policies. Management must name actual owners and approvers, set effective dates and scope, resolve exceptions, approve the text and retain signed approval. No acknowledgements, review minutes, incidents, access reviews or restore results are fabricated. Proposed frequencies and response targets below are internal planning values, not statutory obligations or service commitments.
 
 | Draft | Proposed policy and required operating action | Proposed accountable owner | Proposed cadence / target | Approval or operating evidence still required |

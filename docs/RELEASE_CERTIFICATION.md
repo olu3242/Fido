@@ -1,8 +1,40 @@
 # Release certification
 
-As of 2026-12-10, `claude/optimistic-meitner-9s7eae`: V01–V05 at `df03010`; V06–V09 documentation and CI fixes in the following commit. Hosting platform: Vercel (ADR-020).
+Historical provenance: on 2026-12-10, `claude/optimistic-meitner-9s7eae` delivered V01–V05 at `df03010`; later sections retain those original records. Current hosting platform is Vercel (ADR-020); the current reconciliation is immediately below.
 
-Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed here) · **hosted-verified** (build and guard on Vercel only; see below) · **production-certified** (none).
+Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed) · **hosted-verified** (only the explicitly observed deployment behavior) · **production-certified** (none).
+
+## PR #23 architecture, environment and Preview scheduler harmonization
+
+**Date:** 2026-12-16. **Clean starting baseline:** [draft PR #23](https://github.com/olu3242/Fido/pull/23) at `46101147fc978f83d3842c78b67b5b41d2128e35`, branch `integration/b07-b10-readiness`. PR #20–#22 and historical batch records remain preserved. The older mandate's PR #20/#21 references do not replace the current integration head.
+
+### Current changes and acceptance boundary
+
+- Harmonized the existing feature/engine/requirement, architecture, environment, runbook and SOC 2 records. Current schema is **30 migrations, 130 tables: 105 tenant and 25 global**. Existing `fido` Preview is ephemeral PGlite; separate `fido-staging` already has PostgreSQL, encrypted database storage and a restricted request login. The prior deployed implementation was unready solely for no worker heartbeat; no new hosted pass is inferred from this correction.
+- Added shared `src/ops/scheduler.ts` and native build-output Schedule `fido-worker`: **GET `/cron/tick`, default `17 7 * * *` UTC**. Legacy `crons` output is replaced; the existing secret-authenticated, bounded, leased/idempotent drain remains. Preview branch selection is explicit.
+- Corrected runtime-specific worker readiness and alerts in `src/ops/health.ts`, `src/http/server.ts` and `src/agents/runtime.ts`. Node retains its **120-second resident heartbeat**. Vercel instead checks durable `worker_runs` with trigger `cron`: no successful invocation, latest failure, stale success, invalid contract or hung invocation fails readiness. `after_write`/`manual` trigger records do not establish cron freshness; an unfinished current invocation may rely on a fresh prior success only within function duration plus 60 seconds.
+- Default daily freshness allowance is **90000 seconds (25 hours)**; an explicit allowance for that daily expression cannot be below 86400. Custom numeric five-field schedules require an explicit integer allowance of **60–2764800 seconds**. Nonsecret `worker-schedule.json` binds build and runtime schedule/window settings; mismatches require a rebuild and fail closed.
+- Native static Preview schedules initially require activation. An authenticated manual Schedule invocation may establish route execution and invocation freshness; it does **not** prove enabled recurring cadence. Activation, execution and recurring observations are pending actual verification through the authenticated target-specific management context. Previously declined browser destination access remains unchanged.
+
+RLS, restricted-matter controls, separate request-role enforcement, human/evidence-bound approvals, provider mock/live isolation, production legal/funds restrictions, mandatory security scans and `FIDO_E_RELEASE_GATE` remain intact. Docker is unchanged and is not Vercel's runtime. G33 still requires trusted PostgreSQL 16 operations-runner backup/restore acceptance; no hosting recovery result is fabricated.
+
+### Verification snapshot and pending delivery evidence
+
+| Check | Observed result for this cycle | Limit / remaining record |
+|---|---|---|
+| Focused PGlite runtime tests | **27 passed, 0 failed, 3 PostgreSQL-only skips** | Focused coverage, not the full suite |
+| Focused local PostgreSQL 18 runtime tests | **22 passed, 0 failed, 2 Windows Bash backup skips** | CI PostgreSQL 16 remains pending; skipped shell drills are not restore passes |
+| Vercel build and smoke | **8/8 smoke checks passed** | Local output/route behavior; no hosted activation or cadence claim |
+| Typecheck and documentation | Passed; docs **62 articles, 19 screenshots, 0 errors/warnings** | Final exact-commit checks still required |
+| Full local PGlite regression | **286 passed, 0 failed, 5 PostgreSQL-only skips; 291 total** | Late overlap refinement additionally passed both new focused tests on PGlite and PostgreSQL 18; exact-head full CI remains required |
+| Full PostgreSQL regression | **Pending final execution record** | Local PostgreSQL 18 list running; mandatory PostgreSQL 16 runs in CI |
+| Delivered source SHA and mandatory CI | **Pending final commit/run/artifact links** | Baseline or focused runs cannot replace final-head CI |
+| Protected Preview deployment/probes | **Pending exact project/deployment/source verification** | Record actual status, migrations, storage and worker result |
+| Schedule activation/manual execution/recurring cadence | **Pending actual management actions and execution evidence** | Keep these three observations separate; no cadence inferred from one successful call |
+
+The canonical feature rubric remains evidence-based. Source, builds and a manual invocation alone do not earn authenticated hosted-journey, recurring-operation, recovery or SOC 2 operating-effectiveness credit. The existing reconciled feature scores remain authoritative until genuine acceptance changes them.
+
+**Decisions:** development GO for authorized reversible engineering; engineering delivery awaits final regression/CI and reviewable source evidence. Persistent protected-pilot acceptance remains NO-GO pending scheduler operation, authenticated durability/identity/key-custody and recovery evidence. Production legal/financial operation remains NO-GO. SOC 2 policy approval, operating evidence, independent review and CPA examination remain external requirements.
 
 ## B07–B10 consolidated implementation and release assessment
 

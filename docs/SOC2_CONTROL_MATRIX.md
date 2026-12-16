@@ -31,3 +31,5 @@
 | AI-GOV (CC6/CC7/PI1/C1) | Unsafe tool use, stale publication, missing costs or absent human decision | All 13 scoped agents; exact eval gating; lease/pause/revocation rechecks; late usage accounting | AI governance / Security | Each model/tool/version change; monthly review | `agents.test.ts`, `agent_certification.test.ts`, `pilot.test.ts` | EV-008, EV-016, EV-017 | Live provider contracts, independent red team and hosted oversight absent | Approve allowlist, data-use terms and independent evaluation | CODE_EVIDENCE |
 
 No row is auditor-verified. Engineering tests, local drills, draft policies and source hashes do not establish an observation period or an independent CPA opinion. Evidence status definitions and the human approval packet are in `SOC2_READINESS_REGISTER.md`.
+
+For A1/CC7/PI1, worker freshness is evaluated according to the execution model: resident heartbeat versus successful durable cron invocation under the declared cadence. A Preview schedule declaration or manual invocation is not evidence of recurring execution. S20 and the deployment record identify the implemented test boundary and remaining operational proof.

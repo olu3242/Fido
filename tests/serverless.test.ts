@@ -8,13 +8,73 @@ import { randomBytes } from 'node:crypto';
 import { openPg, migrate } from '../src/db/client.ts';
 import { pgEncryptedStore, openBlobStore, storageKind } from '../src/storage/blob.ts';
 import { seed } from '../src/seed/seed.ts';
-import { handler } from '../src/http/server.ts';
+import { handler, workerRun } from '../src/http/server.ts';
 import * as OPS from '../src/ops/health.ts';
+import { schedulerContract, schedulesConfig } from '../src/ops/scheduler.ts';
 import { doc, firm, freshDb, freshUrl, person } from './helpers.ts';
 
 const PG = !!process.env.FIDO_TEST_PG_ADMIN_URL;
 // Generated per run: no literal secret-shaped value in the repository.
 const SECRET = randomBytes(24).toString('hex');
+
+test('build/runtime scheduler contract validates cadence and requires explicit freshness for custom schedules', () => {
+  const daily = schedulerContract({});
+  assert.equal(daily.maxAgeS, 90_000);
+  assert.deepEqual(schedulesConfig(daily), { 'fido-worker': { schedule: '17 7 * * *', path: '/cron/tick', requestMethod: 'GET' } });
+  assert.throws(() => schedulerContract({ FIDO_CRON_SCHEDULE: '*/5 * * * *' }), /requires FIDO_CRON_MAX_AGE_S/);
+  assert.equal(schedulerContract({ FIDO_CRON_SCHEDULE: '*/5 * * * *', FIDO_CRON_MAX_AGE_S: '600' }).maxAgeS, 600);
+  for (const expression of ['99 * * * *', '* 24 * * *', '* * 0 * *', '* * * 13 *', '* * * * 9', '*/0 * * * *', 'not cron'])
+    assert.throws(() => schedulerContract({ FIDO_CRON_SCHEDULE: expression, FIDO_CRON_MAX_AGE_S: '600' }), /valid numeric five-field/);
+  for (const age of ['0', '-1', '59', '600.5', 'Infinity', '2764801'])
+    assert.throws(() => schedulerContract({ FIDO_CRON_SCHEDULE: '*/5 * * * *', FIDO_CRON_MAX_AGE_S: age }), /integer from 60/);
+  assert.throws(() => schedulerContract({ FIDO_CRON_MAX_AGE_S: '120' }), /shorter than the configured daily cadence/);
+});
+
+test('serverless worker readiness uses successful cron invocation freshness, never resident beats or after-write drains', async () => {
+  const db = await freshDb(); await migrate(db);
+  const env = { VERCEL: '1', CRON_SECRET: SECRET };
+  const check = () => OPS.readiness(db, { workerExpected: true, env });
+  try {
+    await db.admin.query(`insert into worker_heartbeats(worker, beat_at) values ('resident-heartbeat', now())`);
+    for (const trigger of ['after_write', 'manual']) await db.admin.query(`insert into worker_runs(trigger, finished_at, ok) values ($1, now(), true)`, [trigger]);
+    assert.equal((await check()).ok, false, 'other worker activity is not cron invocation evidence');
+    await db.admin.query(`insert into worker_runs(trigger) values ('cron')`);
+    assert.equal((await check()).ok, false, 'unfinished-only invocation is not success');
+    await db.admin.query(`update worker_runs set finished_at = now(), ok = true where trigger = 'cron'`);
+    const fresh = await check();
+    assert.equal(fresh.ok, true);
+    assert.match(fresh.checks.worker.detail!, /cron invocation freshness: last success.*window 90000s/);
+    // Daily scheduling stays ready past the resident-worker 120-second window.
+    await db.admin.query(`update worker_runs set started_at = now() - interval '20 hours', finished_at = now() - interval '20 hours' where trigger = 'cron'`);
+    assert.equal((await check()).ok, true);
+    await db.admin.query(`update worker_runs set started_at = now() - interval '26 hours', finished_at = now() - interval '26 hours' where trigger = 'cron'`);
+    assert.equal((await check()).ok, false, 'successful invocation ages beyond the configured daily freshness window');
+    await db.admin.query(`update worker_runs set started_at = now() - interval '1 minute', finished_at = now() - interval '1 minute' where trigger = 'cron'`);
+    const [latest] = await db.admin.query(`insert into worker_runs(trigger, finished_at, ok) values ('cron', now(), false) returning id`);
+    assert.match((await check()).checks.worker.detail!, /latest completed cron invocation failed/);
+    const [retry] = await db.admin.query(`insert into worker_runs(trigger) values ('cron') returning id`);
+    assert.equal((await check()).ok, false, 'an unfinished retry cannot hide the latest completed failure');
+    await db.admin.query(`delete from worker_runs where id = $1`, [retry.id]);
+    await db.admin.query(`update worker_runs set finished_at = null, ok = null where id = $1`, [latest.id]);
+    assert.equal((await check()).ok, true, 'an invocation currently running may rely on its recent predecessor');
+    await db.admin.query(`update worker_runs set started_at = now() - interval '5 minutes' where trigger = 'cron' and id <> $1`, [latest.id]);
+    await db.admin.query(`update worker_runs set started_at = now() - interval '4 minutes' where id = $1`, [latest.id]);
+    assert.match((await check()).checks.worker.detail!, /did not finish/);
+    // Overlapping calls can finish in the reverse of their start order. Completion order
+    // decides failure/recovery; the newest-start row is used separately for hung-run checks.
+    await db.admin.query(`delete from worker_runs where trigger = 'cron'`);
+    const [older] = await db.admin.query(`insert into worker_runs(trigger, started_at, finished_at, ok)
+      values ('cron', now() - interval '2 minutes', now(), false) returning id`);
+    const [newer] = await db.admin.query(`insert into worker_runs(trigger, started_at, finished_at, ok)
+      values ('cron', now() - interval '1 minute', now() - interval '30 seconds', true) returning id`);
+    assert.equal((await check()).ok, false, 'older-start invocation failing last cannot be masked by newer-start success');
+    await db.admin.query(`update worker_runs set ok = false where id = $1`, [newer.id]);
+    await db.admin.query(`update worker_runs set ok = true where id = $1`, [older.id]);
+    assert.equal((await check()).ok, true, 'older-start invocation succeeding last recovers from newer-start failure');
+    assert.equal((await OPS.readiness(db, { workerExpected: true, env: { VERCEL: '1' } })).ok, false, 'missing cron authentication remains a failed control');
+    assert.match((await OPS.readiness(db, { workerExpected: true, env: { ...env, FIDO_CRON_SCHEDULE: '*/5 * * * *' } })).checks.worker.detail!, /requires FIDO_CRON_MAX_AGE_S/);
+  } finally { await db.close(); }
+});
 
 async function serve(db: any, blobs: any, o = {}) {
   const s = createServer(handler(db, blobs, o));
@@ -71,12 +131,15 @@ test('cron: off without a secret, refuses a wrong one, drains within its budget 
   await seed(db, blobs);
   const srv = await serve(db, blobs);
   const prev = process.env.CRON_SECRET;
+  const priorRuntime = process.env.VERCEL, priorExpected = process.env.FIDO_WORKER_EXPECTED;
   try {
+    process.env.VERCEL = '1'; process.env.FIDO_WORKER_EXPECTED = '1';
     delete process.env.CRON_SECRET;
     assert.equal((await fetch(srv.base + '/cron/tick')).status, 404);
     process.env.CRON_SECRET = SECRET;
     assert.equal((await fetch(srv.base + '/cron/tick')).status, 401);
     assert.equal((await fetch(srv.base + '/cron/tick', { headers: { authorization: 'Bearer wrong' } })).status, 401);
+    assert.equal((await db.admin.query(`select count(*)::int n from worker_runs`))[0].n, 0, 'unauthorized requests create no invocation evidence');
     // Two overlapping runs (two function instances) never run a job twice.
     const [r1, r2] = await Promise.all([1, 2].map(async () => (await fetch(srv.base + '/cron/tick', { headers: { authorization: 'Bearer ' + SECRET } })).json()));
     assert.ok(r1.ok && r2.ok);
@@ -87,9 +150,16 @@ test('cron: off without a secret, refuses a wrong one, drains within its budget 
     const runs = await db.admin.query(`select trigger, ok, detail from worker_runs order by id`);
     assert.equal(runs.length, 2);
     assert.ok(runs.every(r => r.trigger === 'cron' && r.ok === true && typeof r.detail.ticks === 'number'));
+    assert.equal((await OPS.readiness(db, { workerExpected: true })).ok, true);
+    assert.equal((await db.admin.query(`select count(*)::int n from ops_alerts where kind = 'worker_stale' and resolved_at is null`))[0].n, 0, 'completed cron run is recorded before its alert evaluation');
     const [sec] = await db.admin.query(`select count(*)::int n from security_events where path = '/cron/tick'`);
     assert.ok(sec.n >= 0);
-  } finally { if (prev === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = prev; await srv.close(); await db.close(); }
+  } finally {
+    if (prev === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = prev;
+    if (priorRuntime === undefined) delete process.env.VERCEL; else process.env.VERCEL = priorRuntime;
+    if (priorExpected === undefined) delete process.env.FIDO_WORKER_EXPECTED; else process.env.FIDO_WORKER_EXPECTED = priorExpected;
+    await srv.close(); await db.close();
+  }
 });
 
 test('after a write, a short drain runs without a resident worker', async () => {
@@ -146,11 +216,13 @@ test('cold start: a new instance sees everything the previous one wrote (Postgre
   const put = await blobsA.put(firm('juniper'), 'coldstart/check.txt', Buffer.from('persisted across instances'));
   const srv = await serve(a, blobsA);
   const cookie = await signIn(srv.base, 'priya');
+  assert.equal((await workerRun(a, blobsA, 'cron', 1000)).ok, true);
   await srv.close(); await a.close();  // instance A is gone
   const b = await openPg(url);
   assert.deepEqual(await migrate(b), []);
   const blobsB = openBlobStore(b, { FIDO_STORAGE: 'pg' } as any);
   assert.equal((await blobsB.get(firm('juniper'), put.storageKey)).toString(), 'persisted across instances');
+  assert.equal((await OPS.readiness(b, { workerExpected: true, env: { VERCEL: '1', CRON_SECRET: SECRET } })).ok, true, 'a cold start reads the prior successful cron invocation from PostgreSQL');
   const srv2 = await serve(b, blobsB);
   const r = await fetch(srv2.base + '/app/w/manager', { redirect: 'manual', headers: { cookie } });
   assert.equal(r.status, 200, 'the session created on instance A is valid on instance B');

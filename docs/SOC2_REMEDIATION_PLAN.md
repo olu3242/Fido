@@ -22,6 +22,8 @@
 
 ## Exit criteria
 
+Deployment harmonization adds S20: use native Preview-capable scheduling and runtime-aware invocation freshness without manufacturing a heartbeat or disabling an expected-worker check. Preserve failed/stale/missing-run failures, record the exact deployed commit, and retain platform execution history before claiming cadence. Where schedule-management authentication is unavailable, deployment may proceed through the connected Vercel service while activation and recurring execution remain explicitly blocked. Platform/Operations owns this acceptance; no policy or production approval is inferred.
+
 - No P0 control remains unowned or untested.
 - Independent review identifies no unresolved critical/high finding.
 - Hosted persistence and transaction testing are measured.

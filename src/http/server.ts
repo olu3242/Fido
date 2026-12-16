@@ -611,6 +611,14 @@ export async function workerRun(db: Db, blobs: BlobStore, trigger: 'cron' | 'aft
   try { detail = await AR.drain(db, blobs, { budgetMs, worker: `${trigger}-${process.pid}`, sweep: trigger !== 'after_write' }); await OPS.flushMetrics(db, true); }
   catch (e) { ok = false; detail = { error: (e as Error).message.slice(0, 300) }; }
   await db.admin.query(`update worker_runs set finished_at = now(), ok = $2, detail = $3 where id = $1`, [id, ok, JSON.stringify(detail)]);
+  if (process.env.VERCEL && trigger !== 'after_write') {
+    try { await OPS.evaluateAlerts(db, { workerExpected: process.env.FIDO_WORKER_EXPECTED === '1' }); }
+    catch (e) {
+      ok = false;
+      detail = { ...detail, alerts_error: (e as Error).message.slice(0, 300) };
+      await db.admin.query(`update worker_runs set ok = false, detail = $2 where id = $1`, [id, JSON.stringify(detail)]);
+    }
+  }
   return { ok, run: Number(id), ...detail };
 }
 let kicking: Promise<unknown> | null = null;

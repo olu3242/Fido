@@ -1,25 +1,25 @@
 # Fido operations runbook (B10)
 
-Status: **development and controlled staging only.** No hosting target is approved; nothing here has run against production. Each procedure names the test that exercises it.
+Status: **development and controlled staging only.** Vercel is the approved deployment platform; production legal/financial operation remains NO-GO. Current integration baseline is PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35`, 2026-12-16. Separate projects `fido` and `fido-staging` must not be conflated. Procedures are instructions, not claims that hosted executions occurred; exact results are in `RELEASE_CERTIFICATION.md`.
 
 ## Probes and monitoring
 | Endpoint | Purpose | Notes |
 |---|---|---|
 | `GET /healthz` | Liveness | 200 while the process is alive. On Vercel, a refused or failed start still answers 200 with `ready:false` and error codes (ADR-022). |
-| `GET /readyz` | Readiness | 503 with a code while startup is refused or failed (Vercel); otherwise 503 when the database fails, a migration file is not applied, or (with `FIDO_WORKER_EXPECTED=1`) no worker heartbeat in 120 s. Dead-letter count is informational. |
+| `GET /readyz` | Readiness | Startup refusals carry codes. Database/migration/request-role failures or failed expected-worker checks return 503. Node expects a resident heartbeat within 120 s; Vercel expects a recent successful durable authenticated cron invocation under the cadence contract. Latest failure, missing/stale history, invalid contract or a hung invocation fail closed. Dead letters remain informational. |
 | `GET /metrics` | Prometheus text | 404 unless `FIDO_METRICS_TOKEN` is set; then `Authorization: Bearer <token>`. Aggregate counts only: request classes, latency histogram, outbox, queued/dead jobs, security events, worker heartbeat age. |
 | `/app/platform/ops` | Platform administrators | Readiness, integration modes, background work, security events (24 h). No tenant content. |
 | `/app/platform/readiness` | Platform administrators | Go-live readiness: every item blocked on a credential, provider choice, legal review or certification, what it needs, and which settings are set (names only, never values). Changes nothing. |
 | `/app/notifications` | Every staff member | Their own in-app notifications: client portal activity on their matters, reminders, escalations. Restricted matters they can no longer see drop out. Mark one or all read. |
 | `/app/portal` | Lawyers, paralegals, managers, owners | Client portal across visible matters: unread client messages, files waiting for review, appointment requests, access by matter with last sign-in, accounts. Owner only: disable (ends sessions at once) and re-enable. Sample demo firms only: "Open as client (demo)" opens the portal as that client in a new tab with a one-time link; never available in production. |
 
-Alert on: `/readyz` 503 for 2 min; `fido_worker_heartbeat_age_seconds > 300`; `fido_jobs_dead` rising; `fido_security_events_last_hour` above baseline; 5xx rate. Tests: `tests/ops_readiness.test.ts`.
+Investigate `/readyz` failures, rising dead letters/security events and 5xx rates through an approved monitoring route. The resident-worker heartbeat metric is not a serverless cadence SLO: on Vercel inspect durable cron invocation freshness and latest result instead. An authenticated manual Schedule invocation may provide an invocation record; it does not prove recurring scheduling or delivery history. Alert routing/thresholds and operational samples still need acceptance. Tests: `tests/ops_readiness.test.ts`, `tests/serverless.test.ts`.
 
 ## Security events
 Written by the server for 403, 429, rejected webhooks and 5xx. Stored: kind, status, method, path with record IDs masked, hashed client address. Never bodies, tokens, emails or matter content. Tenants cannot read the table (no grant); platform administrators see counts via `platform_ops_summary()`.
 
 ## Production preflight
-`node src/main.ts` refuses to start with `FIDO_ENV=production` unless: `FIDO_SESSION_SECRET` (≥32 chars), `FIDO_STORAGE_KEY` and `FIDO_MFA_KEY` (32-byte base64), `FIDO_PAYMENT_WEBHOOK_SECRET`, `DATABASE_URL`, `FIDO_PUBLIC_URL` (https), `FIDO_SEED=off`, OIDC (`FIDO_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URI`), `FIDO_STORAGE_DIR`. It prints names of problems, never values.
+Production preflight requires strong session/webhook secrets, 32-byte storage/MFA keys, `DATABASE_URL` and separate `DATABASE_APP_URL`, HTTPS public URL, `FIDO_SEED=off` and approved OIDC configuration. Local document storage additionally requires `FIDO_STORAGE_DIR`; Vercel requires `FIDO_STORAGE=pg` and `CRON_SECRET`. Every live adapter also needs explicit allowlist approval and its credentials. The deployment guard separately preserves `FIDO_E_RELEASE_GATE`. Failures name problems, never secret values; see `src/ops/health.ts` and the `env/` catalogue.
 
 Secrets live in the host's secret manager, never in the repository or backups. Rotation: session secret rotation signs everyone out; storage and MFA keys need a re-encryption job (**not built**; see gap register).
 
@@ -27,7 +27,9 @@ Secrets live in the host's secret manager, never in the repository or backups. R
 ```bash
 DATABASE_URL=… FIDO_STORAGE_DIR=… scripts/backup.sh /backups
 ```
-Writes `db.dump` (pg_dump custom format), `storage.tgz` (encrypted document store), `SHA256SUMS`. The storage key is not in the backup. Schedule, retention and off-site copy depend on the hosting target (**not selected**).
+Writes `db.dump` (pg_dump custom format), optional `storage.tgz` for local encrypted document storage, and `SHA256SUMS`. With `FIDO_STORAGE=pg`, encrypted documents are in `document_blobs` inside the dump and there is no storage archive. The storage key is never in the backup. Vercel is selected, but approved backup retention, off-site copy and hosted PITR/restoration are not evidenced.
+
+Run the shell scripts from a trusted operations runner with the PostgreSQL 16 toolchain used by the repository drill; validate tool/server compatibility before a hosted backup. Provide credentials through that runner's approved secret mechanism, not command text or logs. Vercel functions do not contain `bash`, `pg_dump` or `pg_restore`; changing the Dockerfile does not add them to Vercel. G33 remains a hosted operations-runner/restore acceptance item. Windows skips of Bash drills are not passing restore evidence.
 
 ## Restore and verify
 ```bash
@@ -36,7 +38,7 @@ DATABASE_URL=<empty database> FIDO_STORAGE_DIR=<empty dir> FIDO_STORAGE_KEY=… 
 Checks the checksums first (a tampered backup is refused), restores, then runs `scripts/verify.ts`: balanced trust entries, no client ledger below zero, control = sum of client ledgers, no entry without lines, all migrations applied, every document revision present and matching its digest; prints row counts. Verified on PostgreSQL 16 in `tests/ops_readiness.test.ts` (row counts equal the source; RLS still isolates firms in the restored database).
 
 ## Disaster recovery (targets, not yet measured on real hosting)
-Proposed RPO 24 h with nightly backups (lower with WAL archiving on managed PostgreSQL); proposed RTO 4 h. Order: provision database and storage → restore → `scripts/verify.ts` → start with `FIDO_WORKER=off` → check `/readyz` → enable the worker → confirm heartbeat. Payments: replay of provider webhooks is safe (inbox de-duplication, GOLDEN-10).
+Proposed RPO 24 h and RTO 4 h are unapproved planning targets, not achieved hosting results. Restore into an explicitly authorized empty recovery database, verify checksums and `scripts/verify.ts`, then validate the isolated application's roles, documents and queue state. For a resident host, start the worker and verify its heartbeat. For Vercel, use the correct recovery Preview's authenticated Schedule and validate durable invocation, retries and recurring cadence without bypassing failed readiness. Record actual recovery time and data-loss window before accepting targets. Synthetic webhook replay tests establish inbox de-duplication only, not live provider recovery.
 
 ## Incident response
 1. Contain: platform admin suspends the affected tenant (`/app/platform/tenants`, ends staff and portal sessions at once) or a firm owner pauses agents (`/app/agents`).
@@ -46,7 +48,12 @@ Proposed RPO 24 h with nightly backups (lower with WAL archiving on managed Post
 5. Notify per the firm's obligations and applicable rules (legal review needed; no notice templates exist).
 
 ## Deploy and rollback on Vercel (ADR-020)
-Project `fido` (team Eduradius LLC). Vercel Authentication protects every deployment URL except custom domains. Build: `npm ci` then `node scripts/vercel_build.mjs` (Build Output API). There is one function, `src/vercel.ts`, plus static assets on the CDN.
+Projects `fido` and `fido-staging` belong to team Eduradius LLC and use protected deployment URLs. Current build: `npm ci`, then `node scripts/vercel_build.mjs` (Build Output API), one dynamic `src/vercel.ts` function and static CDN assets. The Vercel path does not use the Dockerfile.
+
+| Existing Preview project | Observed baseline | Remaining acceptance |
+|---|---|---|
+| `fido` | Ephemeral PGlite; database/app-role/cron key names absent in its inspected Preview settings | Public HTTP/asset verification does not imply persistent application operation |
+| `fido-staging` | PostgreSQL, restricted `fido_staging_runtime` request login, encrypted database storage and 30 migrations; AI off and other providers mock | Prior head readiness 503 solely for no worker heartbeat. Updated scheduler/readiness, authorized transactions, sessions/documents across restart, key custody, recurring cadence and recovery require evidence |
 
 **Environments.** Set every variable per environment in the dashboard; never commit one. The full catalogue, one file per integration plus local, preview and production profiles, is in `env/` (`env/README.md`); `tests/env_catalog.test.ts` keeps it in step with the code.
 
@@ -62,15 +69,27 @@ Project `fido` (team Eduradius LLC). Vercel Authentication protects every deploy
 
 **Deploy a preview:** with `main` as the production branch (ADR-021), push the work branch and create a deployment for it, or run `vercel deploy` without `--prod`. Previews never run on the production database: the guard checks the host.
 
-**Checks after deploy** (an authorized session or a protection bypass token is required):
+**Checks after deploy** (use supported connected Vercel protected-HTTP access; do not extract secrets or weaken protection):
 - `GET /healthz` → 200.
-- `GET /readyz` → 200, with `storage: postgres-encrypted`, `runtime: vercel` and `app_role` ok.
-- Cron dry run: `curl -H "Authorization: Bearer $CRON_SECRET" $URL/cron/tick` → `{ok:true}`, and a row in `worker_runs`.
+- `GET /readyz`: retain the actual status/checks. PostgreSQL staging should report `db: pg` at health, `storage: postgres-encrypted`, `runtime: vercel-preview`, all applied migrations and the restricted app login. A worker failure remains a failure until authenticated execution satisfies the correct runtime contract.
+- Verify the exact deployment's source commit, project, Preview target and migration count against the delivered head. A READY platform build is not application-readiness or authenticated E2E proof.
 - `node scripts/vercel_smoke.mjs` runs the same checks against a local build.
+
+`GET /cron/tick` **executes queued synthetic work**; it is not a dry run or a harmless health probe. Do not substitute an ordinary protected-URL fetch or a fabricated heartbeat for an authenticated Schedule invocation. Browser destination approval was previously declined; no browser authentication or persona-flow attempt is implied by this runbook.
+
+### Native Preview Schedule verification
+
+The shared contract declares `fido-worker`, path `/cron/tick`, `requestMethod: GET`, default daily `17 7 * * *` UTC in build-output `schedules`. Path schedules preserve the `CRON_SECRET` bearer check; the method is explicit because native path schedules otherwise default to POST. See [configuration](https://vercel.com/docs/schedules/configuration) and [migration](https://vercel.com/docs/schedules/migrate-from-cron-jobs).
+
+When `FIDO_WORKER_EXPECTED=1`, Vercel requires durable successful `cron` history. `FIDO_CRON_MAX_AGE_S=90000` is the default allowance only for the default daily expression, whose explicit allowance cannot be shorter than 86400 seconds. Custom expressions require an explicit 60–2764800 second bound. Runtime schedule/window settings must match nonsecret baked `worker-schedule.json`; rebuild on a change. A current unfinished invocation is tolerated only with a fresh prior success and within function duration plus 60 seconds. An invalid/mismatched contract, absent success, latest failure, stale success or hung run remains unready. Trigger records `after_write` and `manual` do not satisfy this contract.
+
+From a correctly linked project, every management action must select Preview branch `integration/b07-b10-readiness` explicitly; unscoped Schedules commands target production. New static Preview schedules are inactive. The sequence is: inspect the exact deployed definition → invoke once → inspect the execution outcome and readiness → enable only the intended Preview schedule → retain actual recurring execution history. A manual invocation proves route execution, not active cadence. [Vercel's management guide](https://vercel.com/docs/schedules/manage) documents branch selection and these distinct actions.
+
+At this reconciliation, CLI 69.4's first-class Schedules path needed login, while the existing CLI 54 generic API client authenticated a read of `fido-staging`'s explicit Preview branch and returned an empty default namespace. Connected MCP deployment tools have no dedicated Schedules management method. An authenticated API management path is available for inspection; deployment, activation, invocation and outcomes must still be verified using the supported target-specific contract. No secret extraction or additional infrastructure provisioning is required merely to inspect that context. Record actual actions/results in `RELEASE_CERTIFICATION.md`.
 
 **Migrations:** applied on the first cold start under an advisory lock. Alternatively set `FIDO_MIGRATE_ON_BUILD=1` with `DATABASE_URL` to apply them during the build, and `FIDO_MIGRATE=build` so functions only verify.
 
-**Backups:** use the provider's PITR/daily backup, plus `scripts/backup.sh` from a trusted machine or CI (documents are inside the database dump when `FIDO_STORAGE=pg`). Verify with `node scripts/verify.ts`.
+**Backups:** verify and approve provider PITR/backup policy, then run `scripts/backup.sh` from the trusted operations runner described above. Documents are inside the dump when `FIDO_STORAGE=pg`. No hosted backup/restore or measured RTO/RPO is certified by this instruction.
 
 **Rollback:**
 1. No migration in the release: use "Instant Rollback" to the previous production deployment, or promote an earlier deployment.
@@ -92,7 +111,7 @@ Project `fido` (team Eduradius LLC). Vercel Authentication protects every deploy
 | `FIDO_E_STORAGE` | Private storage could not open (for example a malformed `FIDO_STORAGE_KEY`) | Fix the key (32 bytes, base64). |
 | `FIDO_E_INIT` | Seed or agent evaluation failed | Read the sanitized error in the log. |
 
-**Not yet verified hosted:** a preview with a database, the cron run, persistence across cold starts, load, and rollback. See ACCEPTANCE_SCENARIOS.md.
+**Hosted evidence boundary:** a PostgreSQL Preview already exists and passes database/role/migration probes. That does not prove a current-head worker invocation, enabled recurring schedule, authenticated session/document durability, cold-start recovery, hosted load, rollback, PITR or restoration. See `RELEASE_CERTIFICATION.md` and ACCEPTANCE_SCENARIOS.md for observed results and remaining acceptance.
 
 **Container path (local and CI only):** `Dockerfile` runs web (`src/main.ts`) and worker (`src/worker.ts`) against PostgreSQL 16 with SIGTERM drain. This was verified in B14; Trivy and the internal-asset checks run in CI.
 

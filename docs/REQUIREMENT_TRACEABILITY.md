@@ -1,5 +1,7 @@
 # Requirement traceability
 
+Current integration baseline is PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35` (30 migrations); PR #20–#22 are historical inputs with preserved histories. Final test counts, delivered source and deployment evidence are in `RELEASE_CERTIFICATION.md`. Counts in dated batch rows below describe their original executions, not the latest suite size.
+
 **Status:**
 - **verified:** an executed test proves it.
 - **partial:** some criteria are tested.
@@ -30,10 +32,10 @@ Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `t
 |---|---|---|---|---|
 | TO-01 | Task overview visible only to owner, manager and lawyer | `src/workspaces/tasks.ts`, `src/http/routes.ts` | `tests/tasks_overview.test.ts` role tests | verified in PGlite/PostgreSQL 16 |
 | TO-02 | Restricted matters hidden and counted; other firms never shown | RLS session in `taskOverview`, fixed scope queries | `tests/tasks_overview.test.ts` | verified in PGlite/PostgreSQL 16 |
-| TO-03 | Due buckets, unassigned work, 14-day completion and 30-day on-time metrics are date-correct | `src/workspaces/tasks.ts`, `src/http/views_tasks.ts` | `tests/tasks_overview.test.ts` | verified in PGlite/PostgreSQL 16 |
+| TO-03 | Due buckets, unassigned work, rolling 7-day completed KPI, 14-day completion chart and 30-day on-time rate are date-correct | `src/workspaces/tasks.ts`, `src/http/views_tasks.ts` | `tests/tasks_overview.test.ts` | verified in PGlite/PostgreSQL 16 |
 | TO-04 | Table filters validate against closed sets and do not alter KPI scope | `src/workspaces/tasks.ts` | `tests/tasks_overview.test.ts` | verified in PGlite/PostgreSQL 16 |
 | TO-05 | Desktop/phone layout and keyboard navigation remain usable | `src/http/views_tasks.ts`, `app/app.css` | `tests/tasks_overview.test.ts` | verified in Playwright |
-| SOC2-01..10 | Draft controls, evidence and remediation are documented with external blockers | `docs/SOC2_*`, PR #21 | `docs` checks and register review | partial; no attestation |
+| SOC2-01..10 | Draft controls, evidence and remediation are documented with external blockers | `docs/SOC2_*`, integrated in PR #23; initial draft in PR #21 | `docs` checks and register review | partial; no attestation |
 
 | BR | Metric | Evidence | Status |
 |---|---|---|---|
@@ -111,7 +113,7 @@ Tests: `TP` = `templates.test.ts`, `GP` = `gaps.test.ts`, `PV` = `providers.test
 |---|---|---|---|
 | Vercel function and static output | `src/vercel.ts`, `scripts/vercel_build.mjs`, `vercel.json` | `scripts/vercel_smoke.mjs`; Vercel build `dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu` | verified (build on Vercel) |
 | No local files or long-running processes | `src/storage/blob.ts` (`pgEncryptedStore`), `src/agents/runtime.ts` (`drain`), 020 | SV `serverless` | verified (local + PG16) |
-| Authenticated cron with leases and idempotency | `src/http/server.ts` `/cron/tick` | SV cron test | verified locally; hosted blocked (CRON_SECRET) |
+| Authenticated scheduled drain with leases and idempotency | `src/http/server.ts` `/cron/tick`, `src/ops/scheduler.ts` | SV authentication/drain tests; runtime-specific readiness tests | Verified locally; staging secret is configured. Native Preview Schedule activation, invocation and recurring-cadence evidence remain separate acceptance |
 | Environment isolation | `src/ops/health.ts` `deploymentGuard` | SV guard test; hosted 503 | verified (hosted) |
 | Concurrent migrations | `src/db/client.ts` `migrateNow` (advisory lock) | SV concurrent migrate | verified |
 | Split app login role | `src/db/client.ts` `openPg(url, appUrl)` | BY-05 | verified (PG16) |
