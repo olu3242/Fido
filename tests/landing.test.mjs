@@ -96,6 +96,9 @@ test('no horizontal overflow at phone, tablet, laptop and wide widths', async ()
 
 test('landing lifecycle, role, agent and trust interactions remain accessible', async () => {
   const { page } = await open({ width: 1360, height: 900 }, { reducedMotion: 'reduce' });
+  const duplicateIds = await page.$$eval('[id]', els => els.map(e => e.id).filter((id, i, ids) => ids.indexOf(id) !== i));
+  assert.deepEqual(duplicateIds, [], 'interactive controls have unique ID references');
+  assert.equal(await page.isVisible('#lc'), false, 'legacy lifecycle reference stays hidden');
   assert.equal(await page.$$eval('.outcome', e => e.length), 3);
   assert.equal(await page.$$eval('.life-tab', e => e.length), 6);
   await page.click('#life-tab-3');
@@ -116,13 +119,20 @@ test('landing lifecycle, role, agent and trust interactions remain accessible', 
   assert.equal(await page.textContent('#role-title'), 'Clients');
 
   assert.equal(await page.$$eval('#agent-list [data-agent]', e => e.length), 13);
+  await page.focus('#agent-list [data-agent="conflict"]');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.agent), 'conflict', 'agent selection preserves keyboard focus');
+  assert.equal(await page.textContent('#agent-spec h3'), 'Conflict agent');
+  assert.equal(await page.getAttribute('#agent-list [data-agent="conflict"]', 'aria-current'), 'true');
   await page.fill('#agent-search', 'deadline');
   assert.equal(await page.$$eval('#agent-list [data-agent]', e => e.length), 1);
+  assert.equal(await page.getAttribute('#agent-list [aria-current="true"]', 'data-agent'), 'deadline', 'search marks the selected visible agent');
   await page.click('#agent-list [data-agent]');
   assert.equal(await page.textContent('#agent-spec h3'), 'Deadline agent');
   await page.fill('#agent-search', '');
   await page.click('.agent-filter[data-filter="planned"]');
   assert.ok(await page.$$eval('#agent-list [data-agent]', e => e.length) >= 1);
+  assert.equal(await page.$$eval('#agent-list [aria-current="true"]', e => e.length), 1, 'filter marks one selected agent');
 
   assert.equal(await page.$$eval('.sec-card', e => e.length), 7);
   const first = page.locator('.sec-card').first();

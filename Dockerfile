@@ -7,10 +7,15 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
 WORKDIR /srv/fido
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
-# The npm CLI (and its bundled tar, pacote, sigstore, cross-spawn) is only needed to install; remove it so the
-# runtime image carries no package manager and none of its dependency CVEs.
+# Package managers and global development tools are only needed during installation.
+# The base uses NVM and a separate npm global prefix; resolve both instead of assuming /usr/local.
 RUN npm ci --omit=dev && npm cache clean --force \
- && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+ && global_root="$(npm root -g)" && global_prefix="$(npm prefix -g)" \
+ && node_prefix="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" \
+ && rm -rf "$global_root" "$node_prefix/lib/node_modules" /usr/local/lib/node_modules \
+ && for prefix in "$global_prefix" "$node_prefix" /usr/local; do \
+      for tool in npm npx corepack pnpm pnpx yarn yarnpkg eslint; do rm -f "$prefix/bin/$tool"; done; \
+    done
 COPY src ./src
 COPY db ./db
 COPY app ./app

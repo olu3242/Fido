@@ -11,10 +11,18 @@ Evidence levels: **implemented** (code exists) · **simulated** (mock provider o
 | PR #20 Task Overview | PR remains a draft at `d092afed2efa87813a0a1c7d82cc34fa24859a7e`; 6 PGlite and 6 PostgreSQL tests passed; mobile/keyboard and RLS checks passed |
 | PR #21 SOC 2 readiness | Preliminary register at `82589088555c729ab235a627aa0eac3ab86900aa`; draft is not attestation and remains separate from PR #20 |
 | Vercel preview | Deployment `dpl_9wcr2nkKTojXP85DgCAwMCu4d4Z5`, preview target, Ready; landing, health/readiness and public docs exercised through protected access |
-| Draft PR #22 | Commit `b75a525bdf2f0b9dd5a0e1a19907618c819af398`; PGlite 268/268, PostgreSQL 216/216, landing 13/13, docs/typecheck/build pass |
+| Draft PR #22 baseline | Landing implementation at `0fead8112398c97647294421f7a4195164dc6156`; local PGlite 269 pass, PostgreSQL 216 pass, landing 14/14, docs/typecheck/build pass |
 | Landing UX transformation | 14 landing Playwright tests pass locally; asset SHA, screenshot paths, six lifecycle stages, seven role selectors, 13-agent filter, configurator persistence and security accordions tested |
-| CI | GitHub Actions CI checks completed successfully for PR #20 commit `d092afed2efa87813a0a1c7d82cc34fa24859a7e` |
+| CI baseline | PR #22 run `49902334607` at `0fead8112398c97647294421f7a4195164dc6156`: application tests, dependency audit, full-history secret scan and CodeQL passed; container scan failed on global development tools from the replacement base image |
 | Production promotion | Not performed; `FIDO_E_RELEASE_GATE` and all live legal/financial constraints remain unchanged |
+
+### CI and landing continuation
+
+The failed container job `153792534370` reported 24 fixed HIGH and one fixed CRITICAL finding in `cross-spawn@7.0.6` (global ESLint) and `tar@7.5.23` (global pnpm). Both were under `/usr/local/share/npm-global/lib/node_modules`, outside the former `/usr/local` cleanup. The Debian package scan reported zero fixed HIGH/CRITICAL findings.
+
+The Dockerfile now resolves the global npm directory, global executable prefix and actual Node installation before removing development tooling. Application dependencies remain installed. CI verifies that the image runs as a non-root user, retains Node and PostgreSQL backup/restore tools, and contains no executable package managers or ESLint. Trivy retains `--exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL`; no vulnerability suppression was added.
+
+The landing continuation removes a duplicate lifecycle ID and keeps the legacy reference list hidden. Agent selection preserves keyboard focus and exposes the selected agent after filtering. Browser acceptance covers these behaviors. The final CI and protected-preview results are recorded with the continuation PR evidence.
 
 | Scope | Decision |
 |---|---|

@@ -114,6 +114,7 @@ section{padding:96px 0;position:relative}.alt{background:#fff}
 .feat .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 /* lifecycle */
 .lc{list-style:none;padding:0;margin:40px 0 0;display:grid;grid-template-columns:repeat(5,1fr);gap:14px;counter-reset:lc}
+.lc[hidden]{display:none}
 .lc li{position:relative;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 16px 14px;counter-increment:lc;transition:border-color .4s,box-shadow .4s,transform .4s var(--ease)}
 .lc li::before{content:counter(lc,decimal-leading-zero);font:600 12px var(--sans);color:var(--indigo);letter-spacing:.06em}
 .lc li b{display:block;font-family:var(--serif);font-weight:400;font-size:20px;line-height:1.2;margin:4px 0 8px}
@@ -439,7 +440,6 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <details class="revision-sim" id="revision-sim"><summary>Simulate a post-approval edit</summary><div class="revision-flow"><p id="revision-status">Revision 1 is approved. The command is permitted.</p><ol><li>Revision 1 approved</li><li>Document modified</li><li>Approval invalidated</li><li>Progression locked</li><li>Revision 2 reviewed</li><li>Eligible human reapproves</li></ol><button class="btn sm" id="revision-run">Run synthetic simulation</button><button class="btn sm ghost-dark" id="revision-reset">Reset</button></div></details>
 </div>
 <ol class="lc" id="lc" aria-label="Matter lifecycle reference" hidden>
-<ol class="lc" id="lc" aria-label="Matter lifecycle">
 <li class="rv"><b>Inquiry</b><small>Summary and party names</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span></li>
 <li class="rv" style="--i:1"><b>Intake</b><small>Contact and urgency confirmed</small><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Person decides</span></li>
 <li class="rv" style="--i:2"><b>Conflict screening</b><small>Matches flagged, decision recorded</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Lawyer decides</span></li>
@@ -702,13 +702,14 @@ let agentKey='intake';
 function renderAgents(){
 const query=$('agent-search').value.toLowerCase().trim(),filter=document.querySelector('.agent-filter[aria-pressed=true]').dataset.filter;
 const visible=agentData.filter(a=>(filter==='all'||a.status===filter)&&[a.name,a.trigger,a.output,a.approver,a.purpose].join(' ').toLowerCase().includes(query));
+if(visible.length&&!visible.some(a=>a.key===agentKey))agentKey=visible[0].key;
 $('agent-list').innerHTML=visible.map(a=>`<li><button data-agent="${a.key}" ${a.key===agentKey?'aria-current="true"':''}><strong>${a.name}</strong><small>${a.status==='pilot'?'Active in Pilot':'Planned'} · ${a.output}</small></button></li>`).join('')||'<li><span class="hint">No matching agents.</span></li>';
-[...$('agent-list').querySelectorAll('[data-agent]')].forEach(b=>b.onclick=()=>{agentKey=b.dataset.agent;renderAgents();renderAgentSpec();});
-if(visible.length&&!visible.some(a=>a.key===agentKey)){agentKey=visible[0].key;renderAgentSpec()}
+[...$('agent-list').querySelectorAll('[data-agent]')].forEach(b=>b.onclick=()=>{agentKey=b.dataset.agent;[...$('agent-list').querySelectorAll('[data-agent]')].forEach(x=>x.setAttribute('aria-current',x===b?'true':'false'));renderAgentSpec();});
+renderAgentSpec();
 }
 function renderAgentSpec(){const a=agentData.find(x=>x.key===agentKey)||agentData[0];$('agent-spec').innerHTML=`<span class="st ${a.status==='pilot'?'pilot':'road'}">${a.status==='pilot'?'Active in Pilot':'Planned'}</span><h3>${a.name}</h3><p>${a.purpose}</p><dl><dt>Trigger event</dt><dd>${a.trigger}</dd><dt>Prepared output</dt><dd>${a.output}</dd><dt>Mandatory human approver</dt><dd>${a.approver}</dd></dl><div class="proposal-sample"><b>Sample synthetic proposal</b><p>${a.sample}</p></div>`}
 document.querySelectorAll('.agent-filter').forEach(b=>b.onclick=()=>{document.querySelectorAll('.agent-filter').forEach(x=>x.setAttribute('aria-pressed','false'));b.setAttribute('aria-pressed','true');renderAgents()});
-$('agent-search').oninput=renderAgents;renderAgents();renderAgentSpec();
+$('agent-search').oninput=renderAgents;renderAgents();
 
 /* product demonstration carousel: real screenshots of the demo build; buttons, dots, arrow/Home/End keys, swipe, autoplay with pause */
 const S=[['Intake','Jordan, the intake coordinator, sees new inquiries and the intake agent\'s summary waiting to be checked.','screen-intake-queue','Intake coordinator confirms','Screenshot of the demo intake queue with an agent summary to check and two inquiries with owners and next actions.'],
