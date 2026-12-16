@@ -26,6 +26,7 @@ import * as R from '../workspaces/read.ts';
 import * as V from './views.ts';
 import * as VA from './views_admin.ts';
 import * as WL from '../platform/waitlist.ts';
+import * as VD from './views_demo.ts';
 import * as F from '../admin/firm.ts';
 import { html, type Html } from './html.ts';
 import { WORKSPACES, type Workspace } from '../domain/policy.ts';
@@ -122,8 +123,8 @@ async function authenticate(c: Ctx): Promise<Auth | 'mfa' | 'choose' | null> {
   return { sessionId: s.id, session, actor, method: s.method, platform: false, csrf, onboarding: fs.status === 'onboarding' };
 }
 
-async function landing(c: Ctx) {
-  const page = await readFile(join(ROOT, 'landing/index.html'), 'utf8');
+async function landing(c: Ctx, file = 'index.html') {
+  const page = await readFile(join(ROOT, 'landing', file), 'utf8');
   send(c.res, 200, page.replace('__FORM_TOKEN__', formToken()), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
 }
 
@@ -159,6 +160,28 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
   const path = url.pathname;
   const page = (title: string, body: Html, status = 200) => send(res, status, V.layout({ title, body }));
   if (path === '/' || path === '/index.html') { await landing(c); return true; }
+  if (path === '/tour' || path === '/tour/') {
+    if (!['GET', 'HEAD'].includes(req.method ?? '')) { send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, HEAD' }); return true; }
+    if (path === '/tour/') { redirect(res, '/tour'); return true; }
+    await landing(c, 'tour.html'); return true;
+  }
+  if (path === '/request-demo' || path === '/request-demo/') {
+    const render = (o: Omit<Parameters<typeof VD.requestDemo>[0], 'token' | 'mockEmail'> = {}, status = 200) =>
+      send(res, status, VD.requestDemo({ token: formToken(), mockEmail: (process.env.FIDO_EMAIL_MODE ?? 'mock') === 'mock', ...o }).__html, 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
+    if (req.method === 'GET' || req.method === 'HEAD') { render(); return true; }
+    if (req.method !== 'POST') { send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, HEAD, POST' }); return true; }
+    if (!sameOrigin(req)) { send(res, 403, 'Cross-origin request refused', 'text/plain'); return true; }
+    if (!(await S.allow(c.db, 'wl:ip:' + clientKey(req), 3600, 20))) { render({ errors: [{ field: 'form', message: 'Too many requests. Please try again later.' }] }, 429); return true; }
+    const f = await readForm(req);
+    if ((f.get('website') ?? '') !== '' || !checkFormToken(f.get('ft'))) { render({ confirmation: true }); return true; }
+    const v = WL.validateDemo(f);
+    if (!v.ok) {
+      const values = Object.fromEntries(['email', 'name', 'size', 'role', 'bottleneck'].map(k => [k, (f.get(k) ?? '').slice(0, k === 'email' ? 254 : 120)]));
+      render({ errors: v.errors, values }, 400); return true;
+    }
+    await WL.requestDemo(c.db, v.value, baseUrl(req));
+    render({ confirmation: true }); return true;
+  }
   if (path === '/webhooks/payments/mock' && req.method === 'POST') {
     // Provider → Fido. No cookies or CSRF: authenticity is the HMAC signature over the raw body.
     let raw = '';
@@ -457,7 +480,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
     if (lw && UUID.test(lw[1])) {
       const d = await c.db.tx({ firmId: null, personId: session.personId }, async q => { const l = await WL.lead(q, lw[1]); return l ? { l, ops: await WL.opsDetail(q, lw[1]) } : null; });
       if (!d) return view('Not found', V.notFoundView(), undefined, 404);
-      return view(d.l.r.firm_name, VA.waitlistLead(d.l, auth.csrf, err ?? undefined, d.ops, await WL.simulatedMessages(c.db, d.l.r as any)), 'waitlist');
+      return view(d.l.r.firm_name || 'Fido demo request', VA.waitlistLead(d.l, auth.csrf, err ?? undefined, d.ops, await WL.simulatedMessages(c.db, d.l.r as any)), 'waitlist');
     }
     return view('Not found', V.notFoundView(), undefined, 404);
   }

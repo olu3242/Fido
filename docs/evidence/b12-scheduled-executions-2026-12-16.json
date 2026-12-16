@@ -1,0 +1,155 @@
+{
+  "preAutomaticReadiness": {
+    "url": "https://fido-staging-6lffqojp9-eduradiusllc.vercel.app/readyz",
+    "observedAt": "Wed, 16 Dec 2026 23:18:47 GMT",
+    "status": 503,
+    "body": {
+      "ok": false,
+      "checks": {
+        "database": {
+          "ok": true
+        },
+        "migrations": {
+          "ok": true,
+          "detail": "31 applied"
+        },
+        "worker": {
+          "ok": false,
+          "detail": "cron invocation freshness: last success 3112s ago; window 2700s; schedule */15 * * * *"
+        },
+        "app_role": {
+          "ok": true,
+          "detail": "request role fido_staging_runtime: member of fido_app only"
+        },
+        "dead_letters": {
+          "ok": true,
+          "detail": "0 job(s) need review"
+        }
+      },
+      "integrations": {
+        "identity": "mock",
+        "saas_billing": "mock",
+        "email": "mock",
+        "payments": "mock",
+        "signing": "mock",
+        "ai": "off",
+        "bank_feed": "mock",
+        "storage": "postgres-encrypted",
+        "runtime": "vercel-preview"
+      }
+    }
+  },
+  "checkedAtUTC": "2026-12-16T23:40:40.7889383Z",
+  "branch": "feat/b11-b12-conversion-pilot",
+  "scheduleId": "sch_01MA0HX20H0DPR24EWW35NCXSJ",
+  "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+  "readinessObservations": [
+    {
+      "observedAtUTC": "2026-12-16T23:28:36Z",
+      "deploymentId": "dpl_nW4M9mx2MJtDnkrqmdr2GVSQrWyf",
+      "url": "https://fido-staging-43881f063-eduradiusllc.vercel.app/readyz",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "checks": {
+          "database": {
+            "ok": true
+          },
+          "migrations": {
+            "ok": true,
+            "detail": "31 applied"
+          },
+          "worker": {
+            "ok": true,
+            "detail": "cron invocation freshness: last success 233s ago; window 2700s; schedule */15 * * * *"
+          },
+          "app_role": {
+            "ok": true,
+            "detail": "request role fido_staging_runtime: member of fido_app only"
+          },
+          "dead_letters": {
+            "ok": true,
+            "detail": "0 job(s) need review"
+          }
+        },
+        "integrations": {
+          "identity": "mock",
+          "saas_billing": "mock",
+          "email": "mock",
+          "payments": "mock",
+          "signing": "mock",
+          "ai": "off",
+          "bank_feed": "mock",
+          "storage": "postgres-encrypted",
+          "runtime": "vercel-preview"
+        }
+      }
+    },
+    {
+      "observedAtUTC": "2026-12-16T23:40:47Z",
+      "deploymentId": "dpl_nW4M9mx2MJtDnkrqmdr2GVSQrWyf",
+      "url": "https://fido-staging-43881f063-eduradiusllc.vercel.app/readyz",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "checks": {
+          "database": {
+            "ok": true
+          },
+          "migrations": {
+            "ok": true,
+            "detail": "31 applied"
+          },
+          "worker": {
+            "ok": true,
+            "detail": "cron invocation freshness: last success 65s ago; window 2700s; schedule */15 * * * *"
+          },
+          "app_role": {
+            "ok": true,
+            "detail": "request role fido_staging_runtime: member of fido_app only"
+          },
+          "dead_letters": {
+            "ok": true,
+            "detail": "0 job(s) need review"
+          }
+        },
+        "integrations": {
+          "identity": "mock",
+          "saas_billing": "mock",
+          "email": "mock",
+          "payments": "mock",
+          "signing": "mock",
+          "ai": "off",
+          "bank_feed": "mock",
+          "storage": "postgres-encrypted",
+          "runtime": "vercel-preview"
+        }
+      }
+    }
+  ],
+  "history": {
+    "data": [
+      {
+        "executionId": "schx_7HARJM0RWZWYBAQEYE35T0CQ8M",
+        "invokeSource": "scheduled",
+        "status": "succeeded",
+        "firedAt": 1797464381116
+      },
+      {
+        "executionId": "schx_4PC8G2G8EG9MDZ7TW6V8NC9F88",
+        "invokeSource": "scheduled",
+        "status": "succeeded",
+        "firedAt": 1797463481097
+      }
+    ],
+    "metrics": {
+      "from": 1797378040279,
+      "to": 1797464440279,
+      "recordedInvocations": 2,
+      "failedInvocations": 0,
+      "errorRate": 0,
+      "averageDurationMs": 820.5
+    },
+    "cursor": null
+  }
+}

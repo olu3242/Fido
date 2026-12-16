@@ -1,11 +1,11 @@
 // Views for B01: MFA, invitations, firm administration, platform waitlist, early-access pages.
 import { html, raw, type Html } from './html.ts';
-import { AREAS, INTERESTS, PLATFORMS, ROLES as LEAD_ROLES, SIZES, ADMIN_TRANSITIONS, STATUSES, MATTERS_EST, DOCS_EST, DATA_KINDS, EXPORT, WINDOWS, qualify } from '../platform/waitlist.ts';
+import { AREAS, INTERESTS, PLATFORMS, ROLES as LEAD_ROLES, SIZES, DEMO_BOTTLENECKS, DEMO_PERSONAS, ADMIN_TRANSITIONS, STATUSES, MATTERS_EST, DOCS_EST, DATA_KINDS, EXPORT, WINDOWS, qualify } from '../platform/waitlist.ts';
 import { REVIEW_ACTIONS, onboardingSteps } from '../admin/firm.ts';
 import { facts, head, kpi, kpiRow, meters, tag, type Tone } from './ui.ts';
 
 const ROLE: Record<string, string> = { owner: 'Owner', manager: 'Practice manager', lawyer: 'Lawyer', intake: 'Intake', paralegal: 'Paralegal', finance: 'Finance' };
-const STATUS: Record<string, string> = { registered: 'Registered', email_verified: 'Email verified', qualified: 'Qualified', demo_scheduled: 'Demo scheduled',
+const STATUS: Record<string, string> = { registered: 'Registered', email_verified: 'Email verified', qualified: 'Qualified', demo_scheduled: 'Time proposed',
   demo_completed: 'Demo completed', migration_assessment: 'Migration assessment', pilot_approved: 'Pilot approved', invited: 'Invited', onboarding: 'Onboarding',
   activated: 'Activated', declined: 'Declined', withdrawn: 'Withdrawn', unsubscribed: 'Unsubscribed' };
 const ACTION: Record<string, string> = { conflict_clearance: 'Conflict clearance', engagement_approval: 'Engagement approval', open_matter: 'Matter opening',
@@ -143,7 +143,7 @@ export function waitlistQueue(rows: any[], a: any, status: string | undefined, c
   </div>
   <section class="card">${head('Leads', html`<form class="pa-filter" action="/app/platform/waitlist"><label>Status <select name="status"><option value="">All</option>${opts(Object.fromEntries(STATUSES.map(s => [s, STATUS[s]])), status)}</select></label><button class="btn">Filter</button></form>`)}
   ${rows.length ? html`<table class="tbl rt"><thead><tr><th>Firm</th><th>Contact</th><th>Size</th><th>Software</th><th>Status</th><th>Registered</th></tr></thead><tbody>
-  ${rows.map(r => html`<tr><td data-label="Firm"><a class="pa-name" href="/app/platform/waitlist/${r.id}">${r.firm_name}</a></td><td data-label="Contact">${r.full_name}<small class="pa-mail">${r.email}</small></td><td data-label="Size">${(SIZES as any)[r.firm_size]}</td><td data-label="Software">${(PLATFORMS as any)[r.current_platform]}</td><td data-label="Status">${statusTag(r.status)}</td><td data-label="Registered" class="nowrap">${day(r.created_at)}</td></tr>`)}
+  ${rows.map(r => html`<tr><td data-label="Firm"><a class="pa-name" href="/app/platform/waitlist/${r.id}">${r.firm_name || 'Demo request · firm name not provided'}</a>${r.demo_persona ? html`<small>${(DEMO_PERSONAS as any)[r.demo_persona]} · ${(DEMO_BOTTLENECKS as any)[r.demo_bottleneck]}</small>` : ''}</td><td data-label="Contact">${r.full_name || 'Name not provided'}<small class="pa-mail">${r.email}</small></td><td data-label="Size">${(SIZES as any)[r.firm_size]}</td><td data-label="Software">${(PLATFORMS as any)[r.current_platform]}</td><td data-label="Status">${statusTag(r.status)}</td><td data-label="Registered" class="nowrap">${day(r.created_at)}</td></tr>`)}
   </tbody></table>` : html`<p class="empty">No leads${status ? ' in this status' : ''}.</p>`}</section>`;
 }
 
@@ -155,18 +155,19 @@ function simulatedMail(msgs: { kind: string; to: string; subject: string; text: 
     <ul class="pa-log">${msgs.map(m => html`<li><p class="pa-meta">${tag(MAIL_KIND[m.kind] ?? m.kind, 'info')}<span class="pa-mail">${m.to}</span><span>${day(m.at)}</span></p>
       <p><b>${m.subject}</b></p><p class="sim-body">${m.text.split(URL_RE).map((part, i) => i % 2 ? html`<a href="${part}" rel="noopener">${part}</a>` : part)}</p></li>`)}</ul></section>`;
 }
-const MAIL_KIND: Record<string, string> = { waitlist_verify: 'Email verification', staff_invitation: 'Owner invitation', demo_scheduled: 'Demo scheduled' };
+const MAIL_KIND: Record<string, string> = { waitlist_verify: 'Email verification', staff_invitation: 'Owner invitation', demo_scheduled: 'Proposed demo time' };
 
 export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: any[]; migration: any }, mail: { kind: string; to: string; subject: string; text: string; at: string }[] = []) {
   const r = d.r;
   const fit = qualify(r);
   const next = ADMIN_TRANSITIONS[r.status] ?? [];
   const fitTone: Tone = fit.score >= 70 ? 'ok' : fit.score >= 40 ? 'warn' : 'bad';
-  return html`<header class="ph"><p class="crumb"><a href="/app/platform/waitlist">Early-access pipeline</a></p><h1 class="pa-title">${r.firm_name}</h1>
+  return html`<header class="ph"><p class="crumb"><a href="/app/platform/waitlist">Early-access pipeline</a></p><h1 class="pa-title">${r.firm_name || 'Demo request · firm name not provided'}</h1>
     <p class="pa-meta">${statusTag(r.status)}<span>${r.full_name}</span><span class="pa-mail">${r.email}</span>${r.contact_consent_at ? tag('Contact consent', 'ok') : tag('Consent withdrawn', 'bad')}</p></header>${flash(err, 'err')}
   <div class="pa-grid">
     <section class="card">${head('Qualification')}
       ${facts([['Firm size', (SIZES as any)[r.firm_size]], ['Role', (LEAD_ROLES as any)[r.role]], ['Current software', (PLATFORMS as any)[r.current_platform]],
+        ['Demo perspective', r.demo_persona ? (DEMO_PERSONAS as any)[r.demo_persona] : 'Not provided'], ['Operational bottleneck', r.demo_bottleneck ? (DEMO_BOTTLENECKS as any)[r.demo_bottleneck] : 'Not provided'],
         ['Interests', r.interests.map((i: string) => (INTERESTS as any)[i]).join(', ') || '—'], ['Jurisdiction', r.jurisdiction ?? '—'],
         ['Practice area', r.practice_area ? (AREAS as any)[r.practice_area] : '—'], ['Contact consent', r.contact_consent_at ? 'Given ' + day(r.contact_consent_at) : 'Withdrawn'],
         ['Marketing consent', r.marketing_consent ? 'Yes' : 'No']])}</section>
@@ -191,18 +192,19 @@ export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: 
   </div>`;
 }
 
-const DEMO_STATUS: Record<string, string> = { scheduled: 'Scheduled', completed: 'Completed', no_show: 'No show', cancelled: 'Cancelled' };
+const DEMO_STATUS: Record<string, string> = { scheduled: 'Time proposed', completed: 'Completed', no_show: 'No show', cancelled: 'Cancelled' };
 const demoTone: Record<string, Tone> = { scheduled: 'info', completed: 'ok', no_show: 'bad', cancelled: 'mute' };
 function demoCard(r: any, ops: { demos: any[] }, csrf: string) {
   const open = ops.demos.find(x => x.status === 'scheduled');
   const base = `/app/platform/waitlist/${r.id}`;
   return html`<section class="card">${head('Demonstration')}
-    ${ops.demos.length ? html`<ul class="pa-log">${ops.demos.map(x => html`<li><span>${new Date(x.scheduled_for).toUTCString()} · ${x.duration_min} min · ${x.channel}${x.outcome_note ? html`<span class="pa-note">${x.outcome_note}</span>` : ''}</span>${tag(DEMO_STATUS[x.status], demoTone[x.status])}</li>`)}</ul>` : html`<p class="empty">None scheduled.</p>`}
+    <p class="hint">Staff coordination only. No calendar booking is confirmed.</p>
+    ${ops.demos.length ? html`<ul class="pa-log">${ops.demos.map(x => html`<li><span>${new Date(x.scheduled_for).toUTCString()} · ${x.duration_min} min · ${x.channel}${x.outcome_note ? html`<span class="pa-note">${x.outcome_note}</span>` : ''}</span>${tag(DEMO_STATUS[x.status], demoTone[x.status])}</li>`)}</ul>` : html`<p class="empty">No proposed times.</p>`}
     ${['qualified', 'demo_scheduled'].includes(r.status) && r.contact_consent_at ? html`<form method="post" action="${base}/demo" class="pa-form">${k(csrf)}
-      <label class="pa-full">Date and time (UTC) <input name="when" type="datetime-local" required></label>
+      <label class="pa-full">Proposed date and time (UTC) <input name="when" type="datetime-local" required></label>
       <label>Duration <select name="duration">${opts({ '30': '30 minutes', '45': '45 minutes', '60': '60 minutes' })}</select></label>
       <label>Channel <select name="channel">${opts({ video: 'Video', phone: 'Phone' })}</select></label>
-      <div class="pa-act"><button class="btn">${open ? 'Reschedule' : 'Schedule demonstration'}</button></div></form>` : ''}
+      <div class="pa-act"><button class="btn">${open ? 'Update proposed time' : 'Propose demo time'}</button></div></form>` : ''}
     ${open ? html`<form method="post" action="${base}/demo-outcome" class="pa-form">${k(csrf)}<label>Outcome <select name="outcome">${opts({ completed: 'Completed', no_show: 'No show', cancelled: 'Cancelled' })}</select></label>
       <label>Note (no client information) <input name="note" maxlength="500"></label><div class="pa-act"><button class="btn">Record outcome</button></div></form>` : ''}</section>`;
 }

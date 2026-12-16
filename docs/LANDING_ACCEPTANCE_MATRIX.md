@@ -1,7 +1,21 @@
 # Fido landing-page acceptance matrix
 
-**Status:** B07–B10 local synthetic browser evidence, 2026-12-16. The delivered commit and CI results are recorded in `RELEASE_CERTIFICATION.md`.
-This matrix covers the current server-rendered `landing/index.html` implementation. It does not supersede approved public-document approval controls.
+**Status:** B11–B12 local synthetic browser continuation, 2026-12-16, from draft PR #23 `47a69f45575a09eed4a82a59e4da0d3a28469570`. Delivered commits, full CI and protected-preview observations are recorded in `RELEASE_CERTIFICATION.md`.
+This matrix covers concise `landing/index.html` at `/`, the role-based `/request-demo` page and the preserved original `landing/tour.html` at `/tour`. It does not supersede approved public-document approval controls.
+
+## Conversion surfaces and progressive disclosure
+
+| Component | Baseline | B11 result | Interaction / accessibility | Executed local evidence |
+|---|---|---|---|---|
+| Public home `/` | Long feature and demonstration page | Exact requested AI-native headline/subheadline; three outcomes; Why Fido, Security, FAQ, Log In and Request a Demo navigation; direct demo/tour CTAs | Responsive mobile menu, Escape/focus return, first skip link, native keyboard FAQ, reduced motion and usable no-JavaScript navigation | Six `public_conversion` browser tests; 360/390/768/1360 widths; captures at 390/768/1360 show zero overflow/broken images |
+| Deep product tour `/tour` | Existing eighteen-test landing experience | Original PR #23 page content retained in a dedicated route; no interaction rebuild | Existing six-stage snap rail/substeps, seven-role showcase, configurator, revision reapproval, 13-agent explorer, carousel and waitlist remain | Eighteen `landing.test.mjs` checks now open `/tour`; all passed |
+| Persona demonstration `/request-demo` | No dedicated conversion page | 60/40 desktop split; Managing Partner→Owner, Associate→Lawyer, Paralegal→Paralegal, Finance & Admin→Finance; four stages per persona | Canonical role colors, roving keyboard role controls, progressive native accordion, synthetic workspace screenshots, reduced motion and mobile stacking | Eight `request_demo` browser checks; marketing selection does not change seven-role application authorization |
+| Lead form | Existing waitlist and platform staff workflow | Work email, firm size, bottleneck, optional name, privacy consent; reused verification/review/qualification pipeline | Server validation, rate limits, deduplication, enumeration-safe response and truthful provider-mode disclosure | `demo_leads` on PGlite and PostgreSQL; browser form integration; no automatic meeting/calendar claim |
+| Agent activity and legal links | Governed synthetic agents and unpublished policies | Sample Agent Activity · Demo with actual agent/approval boundaries; pilot availability, fictional-data captions and appropriately unavailable legal items | Sample activity never presented as Live; every actual link has a real destination | Browser claim/disclosure/link checks; no new assurance or production claim |
+
+## Retained B07–B10 tour interactions
+
+The following interaction inventory now belongs to `/tour`. The new homepage links to it instead of duplicating its content.
 
 | Component | Preserved asset / source | New placement | Interaction | Responsive / accessibility | Evidence |
 |---|---|---|---|---|---|
@@ -22,20 +36,20 @@ This matrix covers the current server-rendered `landing/index.html` implementati
 - Existing demo screenshots remain served from `assets/fido/screens/`.
 - Hero and human-context photography remain served from `assets/fido/images/`.
 - Decorative filler is not deleted where useful; no logo, photo, screenshot or icon source was regenerated.
-- SHA-256 comparison of **all 89 tracked files under `assets/` and `landing/assets/`** found zero changed files. The mark remains `94d0eadff4a7d86961b7fbb136aa7f2c826a1f9c7f46ceffd20f1d81ee91e45e`.
-- The original inline icon symbol block is also byte-identical to baseline `8541eff`: SHA-256 `6a518017fcac4daa07c8e61e47ecad69628d84f9b72244e74f81f9fc0e81b72f`.
+- SHA-256 comparison of **all 89 original tracked files under `assets/` and `landing/assets/`** against the retained original working-tree byte snapshot found zero changed files. The mark remains `94d0eadff4a7d86961b7fbb136aa7f2c826a1f9c7f46ceffd20f1d81ee91e45e`. New request-demo CSS/JavaScript files are additions, not replacements for these 89 assets.
+- `landing/tour.html` matches PR #23's original page content (normalizing Git/Windows line endings). Its original inline icon symbol block is preserved; historical baseline `8541eff` SHA-256 was `6a518017fcac4daa07c8e61e47ecad69628d84f9b72244e74f81f9fc0e81b72f`.
 
 ## Executed browser evidence and limits
 
-- `npm run test:landing`: **18 passed, 0 failed, 0 skipped**, served through the real app and its CSP. This includes the existing waitlist, carousel, asset, link, claim and responsive checks.
-- Local screenshots at **390, 768 and 1360 px** had zero horizontal overflow and no broken visible images. Captures and the 89-file hash snapshot are temporary, ignored artifacts under `dist/b07-b10-landing/`; they are not a durable CI evidence archive.
+- Retained `npm run test:landing`: **18 passed, 0 failed, 0 skipped**, served through the real app and its CSP at `/tour`. This includes the existing waitlist, carousel, asset, link, claim and responsive checks. The focused public-plus-tour execution was **24/24**; separate request-demo browser acceptance was **8/8**.
+- New home screenshots at **390, 768 and 1360 px** had zero horizontal overflow and no broken images. Captures, desktop hero and measured asset comparison are ignored local artifacts under `dist/b11-b12-public/`; the original byte-hash snapshot remains under `dist/b07-b10-landing/`. Request-demo captures are recorded in the current release record. Temporary local captures are not a durable CI evidence archive or hosted-browser proof.
 - Each governance badge highlights for **220 ms**, in Agent → Human → Command order with 0/220/440 ms delays. Reduced-motion preferences remove these animations and configurator snapshots.
 - This is browser acceptance on synthetic local data, not a full WCAG audit or independent device review. Protected hosted browser authentication was not attempted in this cycle because destination approval had previously been declined. HTTP smoke evidence does not substitute for authenticated hosted acceptance.
 
 ## Synthetic and release disclosures
 
 - Revision simulation is browser-only and never changes matter state.
-- Agent proposals remain synthetic demo state.
+- Agent proposals and Sample Agent Activity remain synthetic demo state. The actual Request a Demo form persists a lead and consent through the platform pipeline; the simulation itself creates no application action, role or matter.
 - All 13 runtime agents are implemented; the Planned filter therefore has an explicit empty state. Live provider use remains planned and separately gated. The previous five-active/eight-planned marketing split was unsupported by the runtime registry.
 - Native trust funds remain unavailable.
 - SOC 2/ISO/compliance claims remain prohibited from marketing copy.

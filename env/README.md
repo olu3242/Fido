@@ -8,6 +8,8 @@ Do not copy staging secrets into the other project or a production environment. 
 `tests/env_catalog.test.ts` fails if a secret-bearing variable has a value, or if code reads a variable that no
 file declares.
 
+B12 used only the new `fido-staging` Preview branch's nonsecret `FIDO_CRON_SCHEDULE`/`FIDO_CRON_MAX_AGE_S` overrides for an expiring 15-minute recurring test. After two actual scheduled successes they were restored to daily `17 7 * * *` and `90000`; the temporary branch schedule was disabled. Final deployments must bake that restored contract. The existing integration-branch daily worker stays active; neither production nor the ephemeral `fido` schedule was activated. Exact samples and final verification belong in `docs/RELEASE_CERTIFICATION.md` and PR #24.
+
 ## Layout
 | Path | Purpose |
 |---|---|

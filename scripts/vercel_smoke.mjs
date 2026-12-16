@@ -23,6 +23,8 @@ await check('native Schedule matches baked runtime contract', async () => {
 await check('healthz 200', async () => (await fetch(base + '/healthz')).status === 200);
 await check('readyz ok', async () => (await (await fetch(base + '/readyz')).json()).ok === true);
 await check('landing 200', async () => (await fetch(base + '/')).status === 200);
+await check('preserved tour 200', async () => (await fetch(base + '/tour')).status === 200);
+await check('demo conversion form 200', async () => { const r = await fetch(base + '/request-demo'); return r.status === 200 && (await r.text()).includes('name="privacy"'); });
 await check('sign-in page 200', async () => (await fetch(base + '/app/sign-in')).status === 200);
 await check('cron without secret 401', async () => (await fetch(base + '/cron/tick')).status === 401);
 await check('cron drain ok', async () => (await (await fetch(base + '/cron/tick', { headers: { authorization: 'Bearer ' + process.env.CRON_SECRET } })).json()).ok === true);

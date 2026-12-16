@@ -11,7 +11,10 @@ import { seed } from '../src/seed/seed.ts';
 import { handler, workerRun } from '../src/http/server.ts';
 import * as OPS from '../src/ops/health.ts';
 import { schedulerContract, schedulesConfig } from '../src/ops/scheduler.ts';
-import { doc, firm, freshDb, freshUrl, person } from './helpers.ts';
+import * as Portal from '../src/portal/portal.ts';
+import * as Read from '../src/workspaces/read.ts';
+import * as Admin from '../src/admin/firm.ts';
+import { doc, firm, freshDb, freshUrl, person, matter, sess } from './helpers.ts';
 
 const PG = !!process.env.FIDO_TEST_PG_ADMIN_URL;
 // Generated per run: no literal secret-shaped value in the repository.
@@ -81,9 +84,9 @@ async function serve(db: any, blobs: any, o = {}) {
   await new Promise<void>(r => s.listen(0, '127.0.0.1', r));
   return { base: `http://127.0.0.1:${(s.address() as AddressInfo).port}`, close: () => new Promise(r => s.close(r)) };
 }
-async function signIn(base: string, p: string, f = 'juniper') {
+async function signIn(base: string, p: string, f: string | null = 'juniper') {
   const res = await fetch(base + '/app/sign-in', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base },
-    body: new URLSearchParams({ person: person(p), firm: firm(f) }) });
+    body: new URLSearchParams({ person: person(p), firm: f ? firm(f) : '' }) });
   assert.equal(res.status, 303);
   return res.headers.get('set-cookie')!.split(';')[0];
 }
@@ -215,7 +218,15 @@ test('cold start: a new instance sees everything the previous one wrote (Postgre
   await seed(a, blobsA);
   const put = await blobsA.put(firm('juniper'), 'coldstart/check.txt', Buffer.from('persisted across instances'));
   const srv = await serve(a, blobsA);
-  const cookie = await signIn(srv.base, 'priya');
+  const staff = [['dana', 'owner'], ['priya', 'manager'], ['sam', 'lawyer'], ['ava', 'paralegal'], ['jordan', 'intake'], ['rosa', 'finance']] as const;
+  const cookies = new Map<string, string>();
+  for (const [p] of staff) cookies.set(p, await signIn(srv.base, p));
+  cookies.set('morgan', await signIn(srv.base, 'morgan', null));
+  const invited = await Read.inSession(a, sess('lee'), async q => Portal.inviteClient(q, (await Read.loadActor(q, person('lee')))!, matter('m1004'), { email: 'restart-client@example.test', scopes: ['progress', 'documents'] }, srv.base));
+  const portalToken = /token=([A-Za-z0-9_-]+)/.exec(invited.message.text)![1];
+  const accepted = await fetch(srv.base + '/portal/accept', { method: 'POST', redirect: 'manual', headers: { origin: srv.base, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: portalToken, consent: '1' }) });
+  assert.equal(accepted.status, 303);
+  const portalCookie = accepted.headers.get('set-cookie')!.split(';')[0];
   assert.equal((await workerRun(a, blobsA, 'cron', 1000)).ok, true);
   await srv.close(); await a.close();  // instance A is gone
   const b = await openPg(url);
@@ -224,8 +235,20 @@ test('cold start: a new instance sees everything the previous one wrote (Postgre
   assert.equal((await blobsB.get(firm('juniper'), put.storageKey)).toString(), 'persisted across instances');
   assert.equal((await OPS.readiness(b, { workerExpected: true, env: { VERCEL: '1', CRON_SECRET: SECRET } })).ok, true, 'a cold start reads the prior successful cron invocation from PostgreSQL');
   const srv2 = await serve(b, blobsB);
-  const r = await fetch(srv2.base + '/app/w/manager', { redirect: 'manual', headers: { cookie } });
-  assert.equal(r.status, 200, 'the session created on instance A is valid on instance B');
+  const get = (path: string, cookie: string) => fetch(srv2.base + path, { redirect: 'manual', headers: { cookie } });
+  for (const [p, role] of staff) assert.equal((await get('/app/w/' + role, cookies.get(p)!)).status, 200, `${role} session survives replacement`);
+  assert.equal((await get('/app/platform/readiness', cookies.get('morgan')!)).status, 200, 'platform session survives replacement');
+  const portalHome = await get('/portal', portalCookie);
+  assert.equal(portalHome.status, 200, 'client session survives replacement');
+  assert.match(await portalHome.text(), /M-1004/);
+  assert.equal((await get('/app', portalCookie)).status, 303, 'portal cookie grants no staff session');
+  const restricted = `/app/documents/${doc('m1007', 'memo')}/1`;
+  assert.equal((await get(restricted, cookies.get('sam')!)).status, 200, 'authorized document survives replacement');
+  for (const p of ['dana', 'priya', 'rosa']) assert.equal((await get(restricted, cookies.get(p)!)).status, 404, `${p} still has no restricted document access`);
+  await Read.inSession(b, sess('lee'), async q => Portal.revokeGrant(q, (await Read.loadActor(q, person('lee')))!, invited.grantId));
+  assert.doesNotMatch(await (await get('/portal', portalCookie)).text(), /M-1004/, 'revocation still removes access after replacement');
+  await Read.inSession(b, sess('dana'), async q => Admin.deactivate(q, (await Read.loadActor(q, person('dana')))!, person('priya'), 'Synthetic restart acceptance'));
+  assert.equal((await get('/app/w/manager', cookies.get('priya')!)).status, 303, 'deactivation invalidates a persisted session immediately');
   await srv2.close(); await b.close();
 });
 

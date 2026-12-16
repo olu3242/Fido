@@ -32,7 +32,7 @@ async function open(viewport, opts = {}) {
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => m.type() === 'error' && !/fonts\.g/.test(m.text()) && errors.push(m.text()));
   await page.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.error('CSP violation: ' + e.violatedDirective + ' ' + e.blockedURI)));
-  await page.goto(BASE + '/');
+  await page.goto(BASE + '/tour');
   return { page, errors };
 }
 const count = page => page.textContent('#count');

@@ -54,6 +54,18 @@ jobs:
           path: dist/ci-evidence/
           if-no-files-found: error
           retention-days: 30
+      - name: Retain synthetic conversion browser evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: conversion-browser-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/b11-b12-public/home-*.png
+            dist/b11-b12-public/layout.json
+            dist/b11-b12-demo/request-demo-*.png
+            dist/b11-b12-demo/layout.json
+            dist/b11-b12-demo/preserved-assets.json
+          if-no-files-found: error
+          retention-days: 30
 
   dependencies:
     runs-on: ubuntu-24.04
