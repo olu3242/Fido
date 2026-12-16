@@ -69,6 +69,22 @@ test('mobile nav: menu toggles, Escape closes and returns focus, link click clos
   await page.close();
 });
 
+test('features cascade in four groups in lifecycle order, each card linking to its detail; photographs and screenshots only, no illustrations', async () => {
+  const { page } = await open({ width: 1360, height: 900 }, { reducedMotion: 'reduce' });
+  assert.deepEqual(await page.$$eval('.groups > .grp h3', h => h.map(x => x.textContent)), ['Take in work', 'Do the work', 'Handle money', 'Oversee and govern']);
+  const hrefs = await page.$$eval('.groups .fc', a => a.map(x => x.getAttribute('href')));
+  assert.equal(hrefs.length, 9);
+  for (const h of hrefs) assert.ok(await page.$(h), `${h} exists`);
+  assert.deepEqual(await page.$$eval('#features > .feat', a => a.map(x => x.id)), ['f-intake', 'f-matters', 'f-workflow', 'f-portal', 'f-billing', 'f-reporting']);
+  const ids = await page.$$eval('main > section', s => s.map(x => x.id));
+  const nav = await page.$$eval('#links a[href^="#"]:not(.mini)', a => a.map(x => x.hash.slice(1)));
+  assert.deepEqual(nav, ids.filter(id => nav.includes(id)), 'top navigation follows the page order');
+  assert.deepEqual(await page.$$eval('img', i => i.map(x => x.getAttribute('src')).filter(s => /\.svg$|scene-|hero-desk/.test(s ?? ''))), [], 'no illustration images');
+  assert.equal(await page.$$eval('#out ~ *, .persona svg, #avatar', e => e.length), 0, 'no generated portraits');
+  assert.deepEqual(await page.$$eval('main figure figcaption, main .ph-tag', f => [...new Set(f.map(x => x.textContent.trim()))].sort()), ['Demo build · fictional demo data', 'Illustrative photo']);
+  await page.close();
+});
+
 test('no horizontal overflow at phone, tablet, laptop and wide widths', async () => {
   for (const width of [360, 390, 768, 1024, 1440]) {
     const { page } = await open({ width, height: 900 }, { reducedMotion: 'reduce' });
@@ -78,6 +94,63 @@ test('no horizontal overflow at phone, tablet, laptop and wide widths', async ()
   }
 });
 
+test('landing lifecycle, role, agent and trust interactions remain accessible', async () => {
+  const { page } = await open({ width: 1360, height: 900 }, { reducedMotion: 'reduce' });
+  const duplicateIds = await page.$$eval('[id]', els => els.map(e => e.id).filter((id, i, ids) => ids.indexOf(id) !== i));
+  assert.deepEqual(duplicateIds, [], 'interactive controls have unique ID references');
+  assert.equal(await page.isVisible('#lc'), false, 'legacy lifecycle reference stays hidden');
+  assert.equal(await page.$$eval('.outcome', e => e.length), 3);
+  assert.equal(await page.$$eval('.life-tab', e => e.length), 6);
+  await page.click('#life-tab-3');
+  assert.equal(await page.textContent('#life-title'), 'Engagement');
+  await page.click('#life-next');
+  assert.equal(await page.textContent('#life-title'), 'Work & Time');
+  await page.click('#revision-sim summary');
+  await page.click('#revision-run');
+  assert.match(await page.textContent('#revision-status'), /approval invalidated|Revision 2/i);
+  await page.click('#revision-reset');
+  assert.match(await page.textContent('#revision-status'), /Revision 1 is approved/);
+
+  assert.equal(await page.$$eval('.role-tab', e => e.length), 7);
+  await page.click('#role-finance');
+  assert.equal(await page.textContent('#role-title'), 'Finance professionals');
+  assert.match(await page.textContent('#role-cannot'), /matter documents or history/i);
+  await page.click('#role-client');
+  assert.equal(await page.textContent('#role-title'), 'Clients');
+
+  assert.equal(await page.$$eval('#agent-list [data-agent]', e => e.length), 13);
+  await page.focus('#agent-list [data-agent="conflict"]');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.agent), 'conflict', 'agent selection preserves keyboard focus');
+  assert.equal(await page.textContent('#agent-spec h3'), 'Conflict agent');
+  assert.equal(await page.getAttribute('#agent-list [data-agent="conflict"]', 'aria-current'), 'true');
+  await page.fill('#agent-search', 'deadline');
+  assert.equal(await page.$$eval('#agent-list [data-agent]', e => e.length), 1);
+  assert.equal(await page.getAttribute('#agent-list [aria-current="true"]', 'data-agent'), 'deadline', 'search marks the selected visible agent');
+  await page.click('#agent-list [data-agent]');
+  assert.equal(await page.textContent('#agent-spec h3'), 'Deadline agent');
+  await page.fill('#agent-search', '');
+  await page.click('.agent-filter[data-filter="planned"]');
+  assert.ok(await page.$$eval('#agent-list [data-agent]', e => e.length) >= 1);
+  assert.equal(await page.$$eval('#agent-list [aria-current="true"]', e => e.length), 1, 'filter marks one selected agent');
+
+  assert.equal(await page.$$eval('.sec-card', e => e.length), 7);
+  const first = page.locator('.sec-card').first();
+  await first.locator('summary').click();
+  assert.equal(await first.getAttribute('open'), '');
+
+  await page.selectOption('#role', 'manager');
+  await page.selectOption('#tpl', 'imm');
+  await page.selectOption('#note', 'instant');
+  await page.reload({ waitUntil: 'load' });
+  assert.equal(await page.inputValue('#role'), 'manager');
+  assert.equal(await page.inputValue('#tpl'), 'imm');
+  assert.equal(await page.inputValue('#note'), 'instant');
+
+  assert.equal((await page.getAttribute('a[href="#pilot"]', 'href')), '#pilot');
+  await page.close();
+});
+
 test('carousel: real screenshots, next/previous wrap, dots, pause, only the active slide is exposed', async () => {
   const { page } = await open({ width: 1280, height: 800 });
   assert.equal(await count(page), `1 of ${SLIDES}`);
@@ -85,7 +158,7 @@ test('carousel: real screenshots, next/previous wrap, dots, pause, only the acti
   const imgs = await page.$$eval('#track img', i => i.map(x => x.getAttribute('src')));
   assert.equal(imgs.length, SLIDES);
   assert.ok(imgs.every(s => /^assets\/fido\/screens\/screen-[a-z-]+-1024\.webp$/.test(s)), 'slides use captured app screenshots');
-  assert.equal(await page.$$eval('#track figcaption', f => f.filter(x => /synthetic data/i.test(x.textContent)).length), SLIDES);
+  assert.equal(await page.$$eval('#track figcaption', f => f.filter(x => /fictional demo data/i.test(x.textContent)).length), SLIDES);
   await page.click('#next');
   assert.equal(await count(page), `2 of ${SLIDES}`);
   assert.equal(await page.textContent('#play'), 'Play', 'manual navigation stops autoplay');
@@ -162,8 +235,11 @@ test('every image and variant is independently served; manifest variants exist',
   await page.close();
 });
 
-test('images: alt text everywhere, photos labeled illustrative, screenshots labeled synthetic', async () => {
+test('images: alt text and page-level disclosures remain when repeated labels are removed', async () => {
   const { page } = await open({ width: 1280, height: 800 });
+  const disclosures = await page.locator('footer .legal').innerText();
+  assert.match(disclosures, /Photography is illustrative/i);
+  assert.match(disclosures, /Screenshots show the demo build with fictional sample data/i);
   const rows = await page.$$eval('img', imgs => imgs.map(i => {
     const box = i.closest('figure, .photo, .band');
     return { src: i.getAttribute('src'), alt: i.getAttribute('alt'), label: box ? (box.querySelector('figcaption, .ph-tag')?.textContent ?? '') : null };
@@ -171,8 +247,11 @@ test('images: alt text everywhere, photos labeled illustrative, screenshots labe
   for (const r of rows) {
     assert.notEqual(r.alt, null, `missing alt: ${r.src}`);
     if (r.src.includes('/fido/')) assert.ok(r.alt.length > 20, `content image needs a description: ${r.src}`);
-    if (r.src.includes('/fido/images/')) assert.match(r.label ?? '', /illustrative photo/i, r.src);
-    if (r.src.includes('/fido/screens/')) assert.match(r.label ?? '', /synthetic data/i, r.src);
+    if (r.src.includes('/fido/images/')) {
+      assert.match(r.alt, /illustrative photo/i, r.src);
+      assert.match((r.label || r.alt), /illustrative photo/i, r.src);
+    }
+    if (r.src.includes('/fido/screens/')) assert.match(r.label ?? '', /fictional demo data/i, r.src);
   }
   await page.close();
 });

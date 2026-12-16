@@ -82,15 +82,21 @@ section{padding:96px 0;position:relative}.alt{background:#fff}
 .st.pilot{background:#fff4de;color:#8a5a0f;border:1px solid var(--amber)}.st.ill{background:#eef1fa;color:var(--indigo);border:1px solid #c5cbe3}
 .st.road{background:#f1efe9;color:var(--muted);border:1px solid var(--line)}.st.dev{background:#f3ecfb;color:#5b3a8c;border:1px solid #cdb8ea}
 .legend{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:18px;font-size:13px;color:var(--muted);align-items:center}
-/* platform: cascading staircase cards */
-.stair{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:40px;padding-bottom:84px}
-.fc{position:relative;display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;text-decoration:none;box-shadow:0 1px 0 #0000000a;transition:transform .3s var(--ease),box-shadow .3s,border-color .3s}
-.fc:nth-child(4n+2){top:28px}.fc:nth-child(4n+3){top:56px}.fc:nth-child(4n+4){top:84px}
+/* platform: capability index, grouped by area and cascading in lifecycle order */
+.groups{list-style:none;margin:40px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:18px;align-items:start}
+.grp{display:flex;flex-direction:column;gap:12px;padding:18px;border-radius:20px;background:#fff6;border:1px solid var(--line)}
+.grp:nth-child(2){margin-top:22px}.grp:nth-child(3){margin-top:44px}.grp:nth-child(4){margin-top:66px}
+.gh{display:flex;gap:12px;align-items:flex-start;padding:2px 2px 10px;border-bottom:1px solid var(--line)}
+.gn{font:600 12px var(--sans);letter-spacing:.08em;color:#fff;background:var(--indigo);border-radius:999px;padding:4px 9px;flex:none}
+.gh h3{font-size:20px;margin:0}.gh p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+.gl{display:grid;gap:10px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.fc{position:relative;display:grid;grid-template-columns:auto 1fr;grid-template-areas:"ic h" "p p" "st st";align-items:center;gap:10px 12px;padding:16px!important;background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;text-decoration:none;box-shadow:0 1px 0 #0000000a;transition:transform .3s var(--ease),box-shadow .3s,border-color .3s}
 .fc::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(135deg,var(--indigo),var(--amber));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:0;transition:opacity .3s}
 .fc:hover,.fc:focus-visible{transform:translateY(-6px);box-shadow:0 22px 40px #13233f1f}.fc:hover::before,.fc:focus-visible::before{opacity:1}
 .fc:hover .ic,.fc:focus-visible .ic{transform:rotate(-8deg) scale(1.08);background:var(--indigo);color:#fff}
-.fc h3{font-size:21px}.fc p{margin:0;color:var(--muted);font-size:15px;flex:1}
-.fc .st{align-self:flex-start}.fc .more{font-size:14px;font-weight:600;color:var(--indigo);display:flex;align-items:center;gap:6px}
+.fc .ic{grid-area:ic}.fc>div{display:contents}.fc h4{grid-area:h;font:600 16px var(--sans);margin:0;color:var(--navy)}.fc p{grid-area:p;margin:0;color:var(--muted);font-size:14px}
+.fc .st{grid-area:st;justify-self:start}.fc .more{font-size:14px;font-weight:600;color:var(--indigo);display:flex;align-items:center;gap:6px}
 .fc .more svg{width:16px;height:16px;transition:transform .25s var(--ease)}.fc:hover .more svg{transform:translateX(4px)}
 /* alternating feature rows */
 .feat{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center;padding:56px 0;border-top:1px solid var(--line)}
@@ -108,6 +114,7 @@ section{padding:96px 0;position:relative}.alt{background:#fff}
 .feat .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 /* lifecycle */
 .lc{list-style:none;padding:0;margin:40px 0 0;display:grid;grid-template-columns:repeat(5,1fr);gap:14px;counter-reset:lc}
+.lc[hidden]{display:none}
 .lc li{position:relative;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 16px 14px;counter-increment:lc;transition:border-color .4s,box-shadow .4s,transform .4s var(--ease)}
 .lc li::before{content:counter(lc,decimal-leading-zero);font:600 12px var(--sans);color:var(--indigo);letter-spacing:.06em}
 .lc li b{display:block;font-family:var(--serif);font-weight:400;font-size:20px;line-height:1.2;margin:4px 0 8px}
@@ -150,7 +157,6 @@ label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}
 select{width:100%;padding:11px 12px;border:1px solid #9aa3b8;border-radius:10px;font:inherit;background:#fff;color:var(--ink)}
 .cfg{display:grid;grid-template-columns:1fr 1.35fr;gap:36px;margin-top:48px}.ctl{display:grid;gap:16px;align-content:start}
 .persona{display:flex;gap:14px;align-items:center;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fff}
-.persona svg{width:64px;height:64px;flex:none;border-radius:50%;background:#eef1fa}
 .persona small{display:block;color:var(--muted)}
 .out{position:relative;overflow:hidden;background:linear-gradient(160deg,var(--navy),#1c2f63);color:#fff;border-radius:18px;padding:26px;box-shadow:0 24px 50px #13233f33}
 .out::after{content:"";position:absolute;right:-60px;top:-60px;width:200px;height:200px;border-radius:50%;background:radial-gradient(#3447aa,transparent 70%);opacity:.7;pointer-events:none}
@@ -215,6 +221,7 @@ form{display:grid;gap:10px;max-width:420px;margin-top:18px}input{padding:11px;bo
 .mig-src>div{min-width:0}.srcs{list-style:none;margin:10px 0;padding:0;display:grid;gap:8px}.srcs li{flex-wrap:wrap;display:flex;justify-content:space-between;gap:12px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
 .mig-cta{background:linear-gradient(160deg,var(--navy),#1c2f63);color:#fff;border-radius:18px;padding:24px}.mig-cta p{margin:0 0 14px}
 .fine{font-size:13px;color:var(--muted)}
+.wl.closed h3{margin:0 0 8px;font-size:22px}.wl.closed p{margin:0;color:var(--muted)}
 .wl{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;display:grid;gap:12px;box-shadow:0 18px 40px #13233f14}
 .wl label{display:grid;gap:5px;font-weight:500;font-size:14.5px}.wl input,.wl select{font:inherit;padding:10px 12px;border:1px solid #c9cfdd;border-radius:10px;background:#fff;color:var(--navy);width:100%}
 .wl .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.wl fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0}.wl legend{font-weight:500;font-size:14.5px;padding:0 4px}
@@ -222,7 +229,37 @@ form{display:grid;gap:10px;max-width:420px;margin-top:18px}input{padding:11px;bo
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 @media (max-width:1060px){.mig{grid-template-columns:1fr 1fr}.mig-src{grid-template-columns:1fr}}
 @media (max-width:600px){.mig{grid-template-columns:1fr}.wl .two,.wl .opts{grid-template-columns:1fr}}
-.pilot-art{margin-top:26px;border-radius:18px;border:1px solid var(--line)}
+/* consolidated landing interactions */
+.outcomes{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:32px}
+.outcome{position:relative;min-height:220px;padding:24px;border:1px solid var(--line);border-radius:18px;background:#fff;box-shadow:0 12px 30px #13233f10}
+.outcome .on{position:absolute;right:18px;top:16px;font:600 12px var(--sans);letter-spacing:.08em;color:var(--indigo)}
+.outcome .ic{width:44px;height:44px;border-radius:12px;background:#eef1fa;color:var(--indigo);display:grid;place-items:center;margin-bottom:18px}
+.outcome h3{font-size:24px;margin:0 0 10px}.outcome p{margin:0;color:var(--muted)}
+.life{margin-top:32px;border:1px solid var(--line);border-radius:20px;background:#fff;overflow:hidden;box-shadow:0 18px 44px #13233f14}
+.life-tabs{display:grid;grid-template-columns:repeat(6,1fr);border-bottom:1px solid var(--line)}
+.life-tab{min-height:78px;border:0;border-right:1px solid var(--line);background:#fff;color:var(--muted);font:600 14px var(--sans);cursor:pointer;text-align:left;padding:14px}
+.life-tab:last-child{border-right:0}.life-tab b{display:block;font-size:11px;color:var(--indigo);margin-bottom:6px}
+.life-tab[aria-selected=true]{background:var(--navy);color:#fff}.life-tab[aria-selected=true] b{color:var(--amber)}
+.life-panel{display:grid;grid-template-columns:minmax(260px,.85fr) 1.15fr;gap:28px;align-items:center;padding:28px}
+.life-copy h3{font-size:34px;margin:8px 0}.life-copy p{color:var(--muted);min-height:56px}
+.life-status{display:inline-block;font-size:12px;font-weight:600;border:1px solid var(--amber);background:#fff4de;color:#7A4E06;border-radius:99px;padding:4px 9px}
+.governance{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.pill-agent,.pill-human{display:inline-flex;align-items:center;gap:7px;border-radius:99px;padding:7px 10px;font-size:12px;font-weight:600}
+.pill-agent{background:#fff4de;color:#7A4E06;border:1px solid var(--amber)}.pill-human{background:#eef1fa;color:#2B3A8C;border:1px solid #c5cbe3}
+.pill-agent svg,.pill-human svg{width:16px;height:16px}.life-actions{display:flex;gap:8px}.btn.sm{padding:8px 14px;font-size:14px}
+.life-shot{position:relative;margin:0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#fff}
+.life-shot img{width:100%;height:auto}.life-shot figcaption{position:absolute;right:10px;top:10px;font-size:11px;font-weight:600;background:var(--amber);color:var(--navy);padding:3px 8px;border-radius:99px}
+.revision-sim{margin:0;border-top:1px solid var(--line);padding:14px 28px}.revision-sim summary{font-weight:600}.revision-flow ol{margin:12px 0 16px;padding-left:22px;color:var(--muted)}.revision-flow p{color:var(--ink)}
+.ghost-dark{background:transparent!important;color:var(--navy)!important;border:1px solid var(--navy)!important;box-shadow:none!important}
+.role-explorer{margin-top:28px}.role-tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:thin}.role-tab{flex:none;border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:99px;padding:9px 14px;font:600 13px var(--sans);cursor:pointer}
+.role-tab[aria-selected=true]{background:var(--navy);color:#fff;border-color:var(--navy)}.role-panel{min-height:210px;border:1px solid var(--line);border-radius:18px;background:#fff;padding:24px;display:grid;grid-template-columns:.7fr 1.3fr;gap:24px;align-items:start;transition:opacity .18s ease,transform .18s ease}
+.role-panel h3{font-size:26px;margin:0 0 8px}.role-status{color:var(--muted);font-size:13px}.role-panel dl{display:grid;gap:10px;margin:0}.role-panel dl>div{display:grid;grid-template-columns:110px 1fr;border-bottom:1px solid var(--line);padding:8px 0}.role-panel dt{font-weight:600;color:var(--indigo)}.role-panel dd{margin:0;color:var(--muted)}
+.agent-explorer{display:grid;grid-template-columns:minmax(280px,.75fr) 1.25fr;gap:18px;margin-top:32px}.agent-tools{border:1px solid var(--line);border-radius:18px;background:#fff;padding:18px}.agent-tools label{display:block;margin-bottom:6px}.agent-tools input{width:100%;padding:10px 12px;border:1px solid #c9cfdd;border-radius:10px}
+.agent-filters{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}.agent-filter{border:1px solid var(--line);background:#fff;border-radius:99px;padding:7px 10px;font:600 12px var(--sans);cursor:pointer}.agent-filter[aria-pressed=true]{background:var(--indigo);color:#fff;border-color:var(--indigo)}
+.agent-list{list-style:none;margin:0;padding:0;display:grid;gap:7px;max-height:430px;overflow:auto}.agent-list button{width:100%;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:10px 12px;color:var(--ink);cursor:pointer}.agent-list button[aria-current=true]{border-color:var(--indigo);box-shadow:0 0 0 2px #3447aa22}.agent-list small{display:block;color:var(--muted);margin-top:3px}
+.agent-spec{border:1px solid var(--line);border-radius:18px;background:#fff;padding:24px;min-height:430px}.agent-spec h3{font-size:28px;margin:0 0 8px}.agent-spec dl{display:grid;grid-template-columns:150px 1fr;gap:10px;border-top:1px solid var(--line);padding-top:14px}.agent-spec dt{font-weight:600;color:var(--indigo)}.agent-spec dd{margin:0;color:var(--muted)}.proposal-sample{border-left:3px solid var(--amber);background:#fff7e6;padding:12px 14px;border-radius:0 10px 10px 0;margin-top:14px}
+.sec-accordions{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:28px}.sec-card{border:1px solid #ffffff26!important;background:#ffffff12!important;border-radius:14px!important;padding:0 16px!important;color:#fff}.sec-card summary{padding:14px 0;color:#fff}.sec-card summary span{display:flex;align-items:center;gap:9px}.sec-card summary svg{width:20px;height:20px;color:var(--amber)}.sec-card p{color:#dfe5f3!important;margin:0 0 14px!important}
+@media(max-width:900px){.outcomes{grid-template-columns:1fr}.life-tabs{grid-template-columns:repeat(3,1fr)}.life-panel{grid-template-columns:1fr}.agent-explorer{grid-template-columns:1fr}.agent-spec{min-height:300px}.role-panel{grid-template-columns:1fr}.sec-accordions{grid-template-columns:1fr}}
+@media(max-width:600px){.life-tabs{grid-template-columns:repeat(2,1fr)}.life-panel{padding:18px}.life-tab{min-height:68px}.role-panel dl>div{grid-template-columns:1fr}.agent-spec dl{grid-template-columns:1fr}.sec-accordions{grid-template-columns:1fr}}
 /* footer */
 footer{background:var(--navy);color:#c9d2e6;padding:56px 0 32px;font-size:14px}
 footer .cols{display:grid;grid-template-columns:1.4fr repeat(3,1fr);gap:28px}
@@ -272,12 +309,12 @@ footer .legal{border-top:1px solid #ffffff1f;margin-top:36px;padding-top:20px;di
 @media(max-width:900px){.hero .wrap,.row,.cfg,.feat,.sol{grid-template-columns:1fr}.row.flip>*:first-child{order:0}.feat:nth-of-type(even) .media{order:0}.feat{gap:28px;padding:40px 0}
 .stage{margin:0 12px 110px}.stage .card{right:-8px}
 .slide{grid-template-columns:1fr;gap:16px}.slide h3{font-size:26px}
-.stair{grid-template-columns:repeat(2,1fr);padding-bottom:28px}.fc:nth-child(n){top:0}.fc:nth-child(even){top:28px}
+.groups{grid-template-columns:repeat(2,1fr)}.grp:nth-child(n){margin-top:0}.grp:nth-child(even){margin-top:22px}
 .lc{grid-template-columns:repeat(2,1fr)}.sol .ph{position:relative;top:0;max-width:420px}.faq{grid-template-columns:1fr}
 footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 @media(max-width:600px){.stage .ph-tag{top:30px}.stage{margin:0 0 8px}.stage .card{position:relative;right:auto;bottom:auto;width:auto;margin:-44px 10px 0}.chip.c2{display:none}.chip.c1{top:-14px;right:8px}
 .flow{flex-direction:column;align-items:flex-start}.flow i{width:2px;height:14px;margin-left:22px;background:repeating-linear-gradient(var(--indigo) 0 4px,transparent 4px 7px);animation:none}.hero{padding-bottom:64px}
-.stair,.lc{grid-template-columns:1fr}.fc:nth-child(n){top:0}.recon{position:relative;right:auto;bottom:auto;width:auto;margin:-30px 10px 0}footer .cols{grid-template-columns:1fr}}
+.groups,.lc{grid-template-columns:1fr}.grp:nth-child(n){margin-top:0}.recon{position:relative;right:auto;bottom:auto;width:auto;margin:-30px 10px 0}footer .cols{grid-template-columns:1fr}}
 @media(max-width:820px){#menu{display:block}nav ul{display:none;position:absolute;top:64px;left:0;right:0;background:var(--navy);flex-direction:column;align-items:flex-start;padding:16px 24px 22px;gap:14px;box-shadow:0 20px 30px #0008}nav ul.open{display:flex;animation:rise .3s var(--ease)}nav ul li.opt{display:list-item}nav ul li.sep{width:100%;height:1px}
 .step.s2,.step.s3{margin-left:0}section{padding:64px 0}.hero{padding:56px 0 96px}.dots{margin-left:0}}
 </style></head><body class="no-js">
@@ -286,8 +323,8 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <header id="hdr"><div class="wrap"><nav aria-label="Main">
 <a class="brand" href="#top"><img src="assets/fido-mark.png" alt="" width="30" height="30">Fido</a>
 <button id="menu" aria-expanded="false" aria-controls="links">Menu</button>
-<ul id="links"><li><a href="#platform">Platform</a></li><li><a href="#solutions">Solutions</a></li><li><a href="#ai">AI workforce</a></li><li><a href="#trust">Trust accounting</a></li><li class="opt"><a href="#walkthrough">Demo</a></li><li><a href="#resources">Resources</a></li>
-<li class="sep" aria-hidden="true"></li><li><a href="/app/sign-in">Demo sign-in</a></li><li><a class="mini" href="#pilot">Join the waitlist</a></li></ul>
+<ul id="links"><li><a href="#platform">Platform</a></li><li><a href="#trust">Trust accounting</a></li><li><a href="#ai">AI workforce</a></li><li class="opt"><a href="#security">Security</a></li><li><a href="#solutions">Solutions</a></li><li class="opt"><a href="#walkthrough">Demo</a></li><li><a href="#resources">Resources</a></li>
+<li class="sep" aria-hidden="true"></li><!--app--><li><a href="/app/sign-in">Demo sign-in</a></li><!--/app--><li><a class="mini" href="#pilot">Join the waitlist</a></li></ul>
 </nav></div></header>
 <main id="top">
 <div class="hero hx">
@@ -295,14 +332,14 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <div class="wrap"><div class="hcopy">
 <span class="eyebrow2">Practice management for small U.S. law firms</span>
 <h1 id="headline">Every matter has a <em>next step.</em></h1>
-<p>From the first inquiry to the final trust reconciliation: one workspace that shows who owns each matter, what happens next, what is blocking it, and the evidence behind every decision.</p>
+<p>Fido unifies client intake, conflict checks, engagement letters, timekeeping, and billing in one workspace. AI agents draft the next step; your lawyers and staff approve every move.</p>
 <div class="cta"><a class="btn" href="#pilot">Join the waitlist<svg aria-hidden="true"><use href="#i-next"/></svg></a><a class="btn ghost" href="#platform">Explore the platform</a></div>
 <ul class="badges" aria-label="How Fido is built">
 <li><svg aria-hidden="true"><use href="#i-security"/></svg>Firm isolation and ethical walls</li>
 <li><svg aria-hidden="true"><use href="#i-agents"/></svg>Governed AI agents</li>
 <li><svg aria-hidden="true"><use href="#i-scale"/></svg>Trust accounting <small>in development</small></li>
 <li><svg aria-hidden="true"><use href="#i-bolt"/></svg>Intake-to-close workflow</li></ul>
-<p class="fine">Pilot stage. Demo data is synthetic.</p></div></div>
+<p class="fine">Pilot stage. Demo data is fictional.</p></div></div>
 <svg class="wave" viewBox="0 0 1440 110" preserveAspectRatio="none" aria-hidden="true"><path d="M0 64C240 104 470 30 720 52s520 70 720 4V110H0Z"/></svg>
 <a class="cue" href="#journey">Scroll to explore<svg aria-hidden="true"><use href="#i-chev"/></svg></a>
 </div>
@@ -324,62 +361,85 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <div class="jb"><svg class="jic" aria-hidden="true"><use href="#i-check"/></svg><h3>Matter resolution</h3><p>Close with a complete record, cleared blockers and audit-ready evidence.</p><span class="st demo">In demo build</span></div></li>
 </ol></div></section>
 
-<section id="product"><div class="wrap"><div class="row"><div class="rv"><div class="kicker">Product</div><h2>Four answers on every matter</h2><p class="lead">Fido is a standalone platform with its own matter records, workflows, configuration and audit history. It follows one lifecycle: inquiry, triage, conflict review, engagement, opening, active work, billing, closing, reopening, retention.</p></div>
-<div class="cascade" data-cascade>
-<div class="panel step rv" style="--i:0"><span class="ic"><svg aria-hidden="true"><use href="#i-owner"/></svg></span><div><h3>Who owns it?</h3><p>One responsible lawyer, a visible team, backup coverage.</p></div></div>
-<div class="panel step s2 rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-next"/></svg></span><div><h3>What happens next?</h3><p>A named next action with a due date.</p></div></div>
-<div class="panel step s3 rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-block"/></svg></span><div><h3>What is blocking it?</h3><p>The reason, and who can clear it.</p></div></div>
-<div class="panel step s2 rv" style="--i:3"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><div><h3>What evidence supports it?</h3><p>Source and revision attached to each decision.</p></div></div></div></div></div></section>
+<section id="product" class="alt"><div class="wrap"><div class="head rv"><div class="kicker">One workspace</div><h2>One connected record, from first contact to close</h2></div>
+<div class="outcomes">
+<article class="outcome rv"><span class="on">01</span><span class="ic"><svg aria-hidden="true"><use href="#i-next"/></svg></span><h3>Zero-Drop Handoffs</h3><p>Tasks, approvals and ownership remain connected across every matter stage.</p></article>
+<article class="outcome rv" style="--i:1"><span class="on">02</span><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><h3>Governance Built In</h3><p>Human authorization, restricted access and evidence-bound decisions.</p></article>
+<article class="outcome rv" style="--i:2"><span class="on">03</span><span class="ic"><svg aria-hidden="true"><use href="#i-audit"/></svg></span><h3>Audit-Ready by Design</h3><p>Traceable records, controlled approvals and reviewable histories.</p></article>
+</div></div></section>
 
-<section id="platform" class="alt"><div class="wrap"><div class="head rv"><div class="kicker">Platform</div><h2>One workspace, from first call to closed file</h2>
+<section id="platform"><div class="wrap"><div class="head rv"><div class="kicker">Platform</div><h2>One workspace, from first call to closed file</h2>
 <p class="lead">People, clients, matters, money and a governed AI workforce in one place. Each capability carries its real status.</p>
-<div class="legend"><span class="st demo">In demo build</span>runs in the demo with synthetic data <span class="st pilot">Pilot scope</span>planned for the pilot <span class="st dev">In development</span>built, not certified <span class="st road">Planned</span>separate release gate</div></div>
-<div class="stair">
-<a class="fc rv" style="--i:0" href="#f-intake"><span class="ic"><svg aria-hidden="true"><use href="#i-intake"/></svg></span><h3>Intelligent intake</h3><p>Inquiries arrive with an agent summary and party names for staff to confirm.</p><span class="st pilot">Pilot scope</span><span class="more">Intake and conflicts<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
-<a class="fc rv" style="--i:1" href="#f-matters"><span class="ic"><svg aria-hidden="true"><use href="#i-matters"/></svg></span><h3>Matter management</h3><p>Owner, next step, blockers and evidence on every open matter.</p><span class="st demo">In demo build</span><span class="more">Matters and deadlines<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
-<a class="fc rv" style="--i:2" href="#ai"><span class="ic"><svg aria-hidden="true"><use href="#i-agents"/></svg></span><h3>Agentic intelligence</h3><p>Agents prepare proposals with sources. People approve; commands execute.</p><span class="st pilot">Pilot scope</span><span class="more">AI workforce<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
-<a class="fc rv" style="--i:3" href="#f-workflow"><span class="ic"><svg aria-hidden="true"><use href="#i-documents"/></svg></span><h3>Document management</h3><p>Versioned, encrypted documents. Every download is checked and recorded.</p><span class="st demo">In demo build</span><span class="more">Evidence-bound workflow<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
-<a class="fc rv" style="--i:0" href="#trust"><span class="ic"><svg aria-hidden="true"><use href="#i-trust"/></svg></span><h3>Trust accounting</h3><p>Client trust ledgers and three-way reconciliation, kept apart from operating money.</p><span class="st dev">In development</span><span class="more">Trust accounting<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
-<a class="fc rv" style="--i:1" href="#f-billing"><span class="ic"><svg aria-hidden="true"><use href="#i-invoices"/></svg></span><h3>Billing and payments</h3><p>Flat-fee invoices and payment verification by finance.</p><span class="st pilot">Pilot scope</span><span class="more">Billing<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
-<a class="fc rv" style="--i:2" href="#f-portal"><span class="ic"><svg aria-hidden="true"><use href="#i-portal"/></svg></span><h3>Client experience</h3><p>Clients see their own requests, messages, invoices and shared files.</p><span class="st pilot">Pilot scope</span><span class="more">Client portal<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
-<a class="fc rv" style="--i:3" href="#security"><span class="ic"><svg aria-hidden="true"><use href="#i-security"/></svg></span><h3>Security and governance</h3><p>Firm isolation, ethical walls and an append-only audit trail.</p><span class="st demo">In demo build</span><span class="more">Security<svg aria-hidden="true"><use href="#i-next"/></svg></span></a>
-</div>
+<div class="legend"><span class="st demo">In demo build</span>runs in the demo with fictional sample data <span class="st pilot">Pilot scope</span>planned for the pilot <span class="st dev">In development</span>built, not certified <span class="st road">Planned</span>separate release gate</div></div>
+<ol class="groups" aria-label="Capabilities by area">
+<li class="grp rv" style="--i:0"><div class="gh"><span class="gn">01</span><div><h3>Take in work</h3><p>From first inquiry to an opened matter</p></div></div><div class="gl">
+<a class="fc rv" style="--i:0" href="#f-intake"><span class="ic"><svg aria-hidden="true"><use href="#i-intake"/></svg></span><div><h4>Intelligent intake</h4><p>Inquiries arrive with an agent summary and party names for staff to confirm.</p></div><span class="st pilot">Pilot scope</span><span class="sr">Intake and conflicts</span></a>
+<a class="fc rv" style="--i:1" href="#f-matters"><span class="ic"><svg aria-hidden="true"><use href="#i-matters"/></svg></span><div><h4>Matter management</h4><p>Owner, next step, blockers and evidence on every open matter.</p></div><span class="st demo">In demo build</span><span class="sr">Matters and deadlines</span></a>
+</div></li>
+<li class="grp rv" style="--i:1"><div class="gh"><span class="gn">02</span><div><h3>Do the work</h3><p>Documents, approvals and clients</p></div></div><div class="gl">
+<a class="fc rv" style="--i:0" href="#f-workflow"><span class="ic"><svg aria-hidden="true"><use href="#i-documents"/></svg></span><div><h4>Document management</h4><p>Versioned, encrypted documents. Every download is checked and recorded.</p></div><span class="st demo">In demo build</span><span class="sr">Evidence-bound workflow</span></a>
+<a class="fc rv" style="--i:1" href="#f-portal"><span class="ic"><svg aria-hidden="true"><use href="#i-portal"/></svg></span><div><h4>Client experience</h4><p>Clients see their own requests, messages, invoices and shared files.</p></div><span class="st pilot">Pilot scope</span><span class="sr">Client portal</span></a>
+</div></li>
+<li class="grp rv" style="--i:2"><div class="gh"><span class="gn">03</span><div><h3>Handle money</h3><p>Invoices, payments and client funds</p></div></div><div class="gl">
+<a class="fc rv" style="--i:0" href="#f-billing"><span class="ic"><svg aria-hidden="true"><use href="#i-invoices"/></svg></span><div><h4>Billing and payments</h4><p>Flat-fee invoices and payment verification by finance.</p></div><span class="st pilot">Pilot scope</span><span class="sr">Billing</span></a>
+<a class="fc rv" style="--i:1" href="#trust"><span class="ic"><svg aria-hidden="true"><use href="#i-trust"/></svg></span><div><h4>Trust accounting</h4><p>Client trust ledgers and three-way reconciliation, kept apart from operating money.</p></div><span class="st dev">In development</span><span class="sr">Trust accounting</span></a>
+</div></li>
+<li class="grp rv" style="--i:3"><div class="gh"><span class="gn">04</span><div><h3>Oversee and govern</h3><p>Visibility, AI and security</p></div></div><div class="gl">
+<a class="fc rv" style="--i:0" href="#f-reporting"><span class="ic"><svg aria-hidden="true"><use href="#i-matters"/></svg></span><div><h4>Firm intelligence</h4><p>Open matters by stage, blocked work and stale approvals, within each reader’s access.</p></div><span class="st demo">In demo build</span><span class="sr">Firm intelligence</span></a>
+<a class="fc rv" style="--i:1" href="#ai"><span class="ic"><svg aria-hidden="true"><use href="#i-agents"/></svg></span><div><h4>Agentic intelligence</h4><p>Agents prepare proposals with sources. People approve; commands execute.</p></div><span class="st pilot">Pilot scope</span><span class="sr">AI workforce</span></a>
+<a class="fc rv" style="--i:2" href="#security"><span class="ic"><svg aria-hidden="true"><use href="#i-security"/></svg></span><div><h4>Security and governance</h4><p>Firm isolation, ethical walls and an append-only audit trail.</p></div><span class="st demo">In demo build</span><span class="sr">Security</span></a>
+</div></li>
+</ol>
 
 <div id="features">
-<article class="feat" id="f-intake"><figure class="ph media rv"><img src="assets/scene-intake.svg" width="400" height="260" loading="lazy" alt="Illustration of a new sample inquiry with proposed party names marked as needing a person's check. Fictional."><figcaption>Illustration</figcaption></figure>
+<article class="feat" id="f-intake"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-intake-queue-1024.webp" srcset="assets/fido/screens/screen-intake-queue-640.webp 640w, assets/fido/screens/screen-intake-queue-1024.webp 1024w, assets/fido/screens/screen-intake-queue-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of the Fido demo intake queue: new inquiries with an agent summary waiting for the intake coordinator to check."><figcaption>Demo build · fictional demo data</figcaption></figure>
 <div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Intake and conflicts</div><span class="st pilot">Pilot scope</span></div><h3>Every inquiry becomes one owned request</h3>
 <p>An agent summarizes the inquiry and pulls out party names. The intake coordinator confirms contact and urgency, and a lawyer records the conflict decision.</p>
 <ul class="ticks"><li>A repeated submission creates one inquiry, not two.</li><li>Possible matches are flagged against current and past parties.</li><li>A new party clears the old decision until a lawyer decides again.</li></ul></div></article>
 
-<article class="feat" id="f-matters"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-candidate-deadline-1024.webp" srcset="assets/fido/screens/screen-candidate-deadline-640.webp 640w, assets/fido/screens/screen-candidate-deadline-1024.webp 1024w, assets/fido/screens/screen-candidate-deadline-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of a sample matter in the Fido demo: owner, next step, a blocker for an unverified candidate deadline, and the source letter it came from."><figcaption>Demo build · synthetic data</figcaption></figure>
+<article class="feat" id="f-matters"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-candidate-deadline-1024.webp" srcset="assets/fido/screens/screen-candidate-deadline-640.webp 640w, assets/fido/screens/screen-candidate-deadline-1024.webp 1024w, assets/fido/screens/screen-candidate-deadline-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of a sample matter in the Fido demo: owner, next step, a blocker for an unverified candidate deadline, and the source letter it came from."><figcaption>Demo build · fictional demo data</figcaption></figure>
 <div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Matters and deadlines</div><span class="st demo">In demo build</span></div><h3>Deadlines stay candidates until a lawyer confirms</h3>
 <p>Each matter shows its owner, next action, blockers and evidence. A date read from a letter shows its source page and timezone, and stays a candidate until the responsible lawyer confirms it.</p>
 <ul class="ticks"><li>One responsible lawyer, a visible team and backup coverage.</li><li>Tasks with a single named next step.</li><li>Workflow stage kept separate from billing state and holds.</li></ul></div></article>
 
-<article class="feat" id="f-workflow"><figure class="ph media rv"><img src="assets/scene-engagement.svg" width="400" height="260" loading="lazy" alt="Illustration of agreement revision 1 marked superseded and revision 2 approved by a second lawyer. Fictional."><figcaption>Illustration</figcaption></figure>
+<article class="feat" id="f-workflow"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-engagement-review-1024.webp" srcset="assets/fido/screens/screen-engagement-review-640.webp 640w, assets/fido/screens/screen-engagement-review-1024.webp 1024w, assets/fido/screens/screen-engagement-review-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of a sample matter in the Fido demo: the approval for revision 1 is set aside after the signed agreement changed, and revision 2 waits for a different lawyer."><figcaption>Demo build · fictional demo data</figcaption></figure>
 <div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Evidence-bound workflow</div><span class="st demo">In demo build</span></div><h3>Approvals cannot outlive their evidence</h3>
 <p>An approval names the exact action and document revision it covers. When a signed agreement or signer changes, the old approval is set aside, kept in history, and a different eligible lawyer reviews the new revision.</p>
 <ul class="ticks"><li>Documents are versioned and encrypted at rest.</li><li>Downloads are checked against access and recorded.</li><li>Approval actions open with the intake-to-close slice.</li></ul></div></article>
-
-<article class="feat" id="f-billing"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-finance-verification-1024.webp" srcset="assets/fido/screens/screen-finance-verification-640.webp 640w, assets/fido/screens/screen-finance-verification-1024.webp 1024w, assets/fido/screens/screen-finance-verification-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of the Fido demo finance queue: a reported mock payment waiting for verification, invoices, and read-only trust balances from an external authority."><figcaption>Demo build · synthetic data</figcaption></figure>
-<div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Billing and payments</div><span class="st pilot">Pilot scope</span></div><h3>Paid means verified by finance</h3>
-<p>The pilot covers one flat-fee engagement. Finance matches a payment to account, amount, currency and invoice. A mock result, redirect or screen state never counts as confirmation.</p>
-<ul class="ticks"><li>Payment providers run in labeled mock or live modes.</li><li>Refunds and disputes are tracked separately from workflow stage.</li><li>Hourly and contingency billing have their own release gates.</li></ul></div></article>
 
 <article class="feat" id="f-portal"><figure class="ph media rv"><img src="assets/fido/images/fido-client-consultation-1024.webp" srcset="assets/fido/images/fido-client-consultation-640.webp 640w, assets/fido/images/fido-client-consultation-1024.webp 1024w, assets/fido/images/fido-client-consultation-1448.webp 1448w" sizes="(max-width:900px) 92vw, 540px" width="1448" height="1086" loading="lazy" decoding="async" alt="A lawyer talking with a client across a desk in an office lined with law books. Illustrative photo."><figcaption>Illustrative photo</figcaption></figure>
 <div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Client portal</div><span class="st pilot">Pilot scope</span></div><h3>Clients see only what they are granted</h3>
 <p>Clients will see their own requests, messages, invoices and shared files through an explicit grant that the firm can revoke at any time.</p>
 <ul class="ticks"><li>Client-facing messages are drafted, then checked by staff before sending.</li><li>Two clients never see each other's records.</li><li>Not in the demo build yet.</li></ul></div></article>
 
-<article class="feat" id="f-reporting"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-owner-dashboard-1024.webp" srcset="assets/fido/screens/screen-owner-dashboard-640.webp 640w, assets/fido/screens/screen-owner-dashboard-1024.webp 1024w, assets/fido/screens/screen-owner-dashboard-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of the Fido demo owner dashboard: open matters, a count of restricted matters, stale approvals caught, and blocked matters with owners and next actions."><figcaption>Demo build · synthetic data</figcaption></figure>
+<article class="feat" id="f-billing"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-finance-verification-1024.webp" srcset="assets/fido/screens/screen-finance-verification-640.webp 640w, assets/fido/screens/screen-finance-verification-1024.webp 1024w, assets/fido/screens/screen-finance-verification-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of the Fido demo finance queue: a reported mock payment waiting for verification, invoices, and read-only trust balances from an external authority."><figcaption>Demo build · fictional demo data</figcaption></figure>
+<div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Billing and payments</div><span class="st pilot">Pilot scope</span></div><h3>Paid means verified by finance</h3>
+<p>The pilot covers one flat-fee engagement. Finance matches a payment to account, amount, currency and invoice. A mock result, redirect or screen state never counts as confirmation.</p>
+<ul class="ticks"><li>Payment providers run in labeled mock or live modes.</li><li>Refunds and disputes are tracked separately from workflow stage.</li><li>Hourly and contingency billing have their own release gates.</li></ul></div></article>
+
+<article class="feat" id="f-reporting"><figure class="ph shot media rv"><img src="assets/fido/screens/screen-owner-dashboard-1024.webp" srcset="assets/fido/screens/screen-owner-dashboard-640.webp 640w, assets/fido/screens/screen-owner-dashboard-1024.webp 1024w, assets/fido/screens/screen-owner-dashboard-1280.webp 1280w" sizes="(max-width:900px) 92vw, 540px" width="1280" height="800" loading="lazy" decoding="async" alt="Screenshot of the Fido demo owner dashboard: open matters, a count of restricted matters, stale approvals caught, and blocked matters with owners and next actions."><figcaption>Demo build · fictional demo data</figcaption></figure>
 <div class="rv" style="--i:1"><div class="top"><div class="kicker" style="margin:0">Firm intelligence</div><span class="st demo">In demo build</span></div><h3>See the whole firm without opening walled matters</h3>
 <p>Owners and practice managers see open matters by stage, blocked work, stale approvals and matters missing an owner. Restricted matters appear only as a count.</p>
 <ul class="ticks"><li>Reports respect the same access rules as every screen.</li><li>Practice managers route, staff and escalate.</li><li>Exports and scheduled reports are planned.</li></ul></div></article>
 </div></div></section>
 
-<section id="lifecycle"><div class="wrap"><div class="row" style="align-items:center"><div class="rv"><div class="kicker">Lifecycle</div><h2>Where agents help, and where people decide</h2>
-<p class="lead">One path from inquiry to closure. Agents prepare work with sources; eligible people make each decision, and it is checked again before it takes effect.</p></div><figure class="ph rv" style="--i:1"><img src="assets/fido/images/fido-legal-team-1024.webp" srcset="assets/fido/images/fido-legal-team-640.webp 640w, assets/fido/images/fido-legal-team-1024.webp 1024w, assets/fido/images/fido-legal-team-1600.webp 1600w" sizes="(max-width:900px) 92vw, 540px" width="1672" height="941" loading="lazy" decoding="async" alt="Six legal professionals talking around a conference table with laptops and case files. Illustrative photo."><figcaption>Illustrative photo</figcaption></figure></div>
-<ol class="lc" id="lc" aria-label="Matter lifecycle">
+<section id="lifecycle" class="alt"><div class="wrap"><div class="head rv"><div class="kicker">Lifecycle</div><h2>One matter, six connected stages</h2><p class="lead">Agents prepare work. Eligible people review the evidence and decide. The command executes only after a fresh check.</p></div>
+<div class="life" id="life">
+<div class="life-tabs" role="tablist" aria-label="Matter lifecycle stages">
+<button class="life-tab" role="tab" aria-selected="true" aria-controls="life-panel" id="life-tab-1" data-stage="0"><b>01</b> Intake</button>
+<button class="life-tab" role="tab" aria-selected="false" aria-controls="life-panel" id="life-tab-2" data-stage="1"><b>02</b> Conflict</button>
+<button class="life-tab" role="tab" aria-selected="false" aria-controls="life-panel" id="life-tab-3" data-stage="2"><b>03</b> Engagement</button>
+<button class="life-tab" role="tab" aria-selected="false" aria-controls="life-panel" id="life-tab-4" data-stage="3"><b>04</b> Work &amp; Time</button>
+<button class="life-tab" role="tab" aria-selected="false" aria-controls="life-panel" id="life-tab-5" data-stage="4"><b>05</b> Billing</button>
+<button class="life-tab" role="tab" aria-selected="false" aria-controls="life-panel" id="life-tab-6" data-stage="5"><b>06</b> Closure</button>
+</div>
+<div class="life-panel" role="tabpanel" id="life-panel" aria-live="polite" aria-labelledby="life-tab-1">
+<div class="life-copy"><span class="life-status" id="life-status">Pilot scope</span><h3 id="life-title">Intake</h3><p id="life-outcome">Capture the inquiry, extract party names and route the next handoff.</p><div class="governance"><span class="pill-agent" id="life-agent"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="pill-human" id="life-human"><svg aria-hidden="true"><use href="#i-person"/></svg>Intake coordinator decides</span></div><div class="life-actions"><button class="btn sm" id="life-prev">Previous</button><button class="btn sm" id="life-next">Next stage</button></div></div>
+<figure class="life-shot"><img id="life-image" src="assets/fido/screens/screen-intake-queue-1024.webp" alt="Screenshot of the Fido demo intake queue." width="1280" height="800" loading="lazy"><figcaption id="life-caption">Demo build · fictional demo data</figcaption></figure>
+</div>
+<details class="revision-sim" id="revision-sim"><summary>Simulate a post-approval edit</summary><div class="revision-flow"><p id="revision-status">Revision 1 is approved. The command is permitted.</p><ol><li>Revision 1 approved</li><li>Document modified</li><li>Approval invalidated</li><li>Progression locked</li><li>Revision 2 reviewed</li><li>Eligible human reapproves</li></ol><button class="btn sm" id="revision-run">Run synthetic simulation</button><button class="btn sm ghost-dark" id="revision-reset">Reset</button></div></details>
+</div>
+<ol class="lc" id="lc" aria-label="Matter lifecycle reference" hidden>
 <li class="rv"><b>Inquiry</b><small>Summary and party names</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span></li>
 <li class="rv" style="--i:1"><b>Intake</b><small>Contact and urgency confirmed</small><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Person decides</span></li>
 <li class="rv" style="--i:2"><b>Conflict screening</b><small>Matches flagged, decision recorded</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Lawyer decides</span></li>
@@ -392,62 +452,63 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <li class="rv" style="--i:4"><b>Closure</b><small>Closeout assembled, blockers cleared</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="mark hu"><svg aria-hidden="true"><use href="#i-person"/></svg>Lawyer decides</span></li>
 </ol></div></section>
 
-<section id="ai" class="alt"><div class="wrap"><div class="row flip"><div class="cascade" data-cascade>
-<div class="panel step rv" style="--i:0"><span class="ic"><svg aria-hidden="true"><use href="#i-owner"/></svg></span><div><h3>Intake</h3><p>Summarizes an inquiry, extracts party names, flags possible conflicts for a lawyer.</p></div></div>
-<div class="panel step s2 rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-next"/></svg></span><div><h3>Deadlines</h3><p>Proposes a candidate date with its source and location. A lawyer confirms it.</p></div></div>
-<div class="panel step s3 rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><div><h3>Client follow-up</h3><p>Drafts a message. Staff check content and recipient before it sends.</p></div></div>
-<div class="panel step s2 rv" style="--i:3"><span class="ic"><svg aria-hidden="true"><use href="#i-block"/></svg></span><div><h3>Closeout</h3><p>Gathers payment evidence, delivery and open tasks. Finance verifies, the responsible lawyer decides.</p></div></div></div>
-<div class="rv"><div class="kicker">AI workforce</div><h2>AI prepares. People decide.</h2>
-<div class="flow" aria-label="Agent proposes, a person reviews the source and revision, a command executes"><span class="p">Agent proposes</span><i aria-hidden="true"></i><span>Person reviews source + revision</span><i aria-hidden="true"></i><span>Re-checked, then executed</span></div>
-<p class="lead">Every proposal records its trigger, sources and versions, reviewer, decision and result. Approvals bind to an exact revision and are checked again before anything happens. Owners can pause agents, and the manual workflow stays available.</p><p class="lead">Conflict decisions, engagement, critical deadlines, client messages, financial approvals and closure stay with eligible people.</p></div></div>
-<div class="agents">
-<div class="agent rv"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-intake"/></svg></span><b>Intake agent</b></div><p>Inquiry summary and party extraction for the intake coordinator.</p><div class="af"><span class="st pilot">Pilot · sample proposals in demo</span></div></div>
-<div class="agent rv" style="--i:1"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-calendar"/></svg></span><b>Deadline agent</b></div><p>Candidate dates with source page and timezone. A lawyer confirms.</p><div class="af"><span class="st pilot">Pilot · sample proposals in demo</span></div></div>
-<div class="agent rv" style="--i:2"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-portal"/></svg></span><b>Client communication agent</b></div><p>Drafts follow-ups. Staff check content and recipient before sending.</p><div class="af"><span class="st pilot">Pilot scope</span></div></div>
-<div class="agent rv" style="--i:3"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-matters"/></svg></span><b>Matter agent</b></div><p>Assembles closeout evidence: payment, delivery, open tasks.</p><div class="af"><span class="st pilot">Pilot scope</span></div></div>
-<div class="agent rv"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-conflicts"/></svg></span><b>Conflict agent</b></div><p>Flags possible matches against current and past parties. A lawyer decides.</p><div class="af"><span class="st road">Planned</span></div></div>
-<div class="agent rv" style="--i:1"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><b>Engagement agent</b></div><p>Prepares engagement drafts from versioned templates. A lawyer authorizes.</p><div class="af"><span class="st road">Planned</span></div></div>
-<div class="agent rv" style="--i:2"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-documents"/></svg></span><b>Document agent</b></div><p>Organizes evidence and notices revision changes that affect approvals.</p><div class="af"><span class="st road">Planned</span></div></div>
-<div class="agent rv" style="--i:3"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-invoices"/></svg></span><b>Billing agent</b></div><p>Prepares invoices and matches reported payments for finance review.</p><div class="af"><span class="st road">Planned</span></div></div>
-<div class="agent rv"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-trust"/></svg></span><b>Trust accounting agent</b></div><p>Suggests matches and flags differences. Never releases funds or changes posted entries.</p><div class="af"><span class="st road">Planned</span></div></div>
-<div class="agent rv" style="--i:1"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-audit"/></svg></span><b>Compliance agent</b></div><p>Watches for overdue reviews, stale approvals and missed reconciliations.</p><div class="af"><span class="st road">Planned</span></div></div>
-<div class="agent rv" style="--i:2"><div class="ah"><span class="ic"><svg aria-hidden="true"><use href="#i-analytics"/></svg></span><b>Firm intelligence agent</b></div><p>Summarizes firm workload and blockers within each reader's access.</p><div class="af"><span class="st road">Planned</span></div></div>
-</div>
-<p class="callout rv">No agent acts on its own today. Every agent proposes; an eligible person approves; a command executes after a fresh check. Agent proposals in the demo are pre-loaded sample data.</p></div></section>
-
 <section id="trust"><div class="wrap"><div class="row"><div class="rv"><div class="top" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div class="kicker" style="margin:0">Trust accounting</div><span class="st dev">In development</span></div>
 <h2 style="margin-top:12px">Client money, kept separate and provable</h2>
 <p class="lead">A trust ledger built for small firms: every client's funds tracked on their own ledger, every movement approved and recorded, and the books reconciled three ways.</p>
 <ul class="ticks"><li>Client trust ledgers and retainer tracking</li><li>Deposits, disbursements and earned-fee transfers</li><li>Independent approval, bound to the exact amount and payee</li><li>Three-way reconciliation with outstanding items</li><li>Posted entries never change; corrections are reversals</li><li>Audit evidence for every movement</li></ul>
-<p class="callout">Not available for client funds. The pilot keeps trust balances with a firm-approved external system. The native ledger is in development, tested on synthetic data only, and live funds stay disabled until independent certification.</p></div>
+<p class="callout">Not available for client funds. The pilot keeps trust balances with a firm-approved external system. The native ledger is in development, tested with fictional data only, and live funds stay disabled until independent certification.</p></div>
 <div class="stage rv" style="--i:1"><figure class="ph"><img src="assets/fido/images/fido-trust-accounting-1024.webp" srcset="assets/fido/images/fido-trust-accounting-640.webp 640w, assets/fido/images/fido-trust-accounting-1024.webp 1024w, assets/fido/images/fido-trust-accounting-1448.webp 1448w" sizes="(max-width:900px) 92vw, 540px" width="1448" height="1086" loading="lazy" decoding="async" alt="Two professionals reviewing a printed record and a laptop at an office desk. Illustrative photo."><figcaption>Illustrative photo</figcaption></figure>
-<div class="recon glass" role="group" aria-label="Three-way reconciliation, illustration"><h4>Three-way reconciliation</h4>
+<div class="recon glass" role="group" aria-label="Three-way reconciliation"><h4>Three-way reconciliation</h4>
 <ol><li>Adjusted bank statement <span>outstanding items applied</span></li><li>Trust control ledger <span>double-entry</span></li><li>Sum of client ledgers <span>never below zero</span></li></ol>
-<small>All three must agree before a period can close. Illustration.</small></div></div></div></div></section>
+<small>All three must agree before a period can close.</small></div></div></div></div></section>
+
+<section id="ai" class="alt"><div class="wrap"><div class="head rv"><div class="kicker">AI workforce</div><h2>13 governed agents, not one autonomous operator</h2><p class="lead">AI prepares. Eligible people decide. Every proposal records the trigger, source versions, approver and result.</p></div>
+<div class="agent-explorer" id="agent-explorer">
+<div class="agent-tools"><label for="agent-search">Search agents</label><input id="agent-search" type="search" placeholder="Trigger, output or approver">
+<div class="agent-filters" role="group" aria-label="Filter agents"><button class="agent-filter" data-filter="all" aria-pressed="true">All</button><button class="agent-filter" data-filter="pilot" aria-pressed="false">Active in Pilot</button><button class="agent-filter" data-filter="planned" aria-pressed="false">Planned</button></div>
+<ul class="agent-list" id="agent-list" aria-label="Runtime agents"></ul></div>
+<article class="agent-spec" id="agent-spec" aria-live="polite"></article>
+</div><p class="callout rv">No agent acts on its own today. Every agent proposes; an eligible person approves; a command executes after a fresh check. Agent proposals in the demo are pre-loaded synthetic data.</p></div></section>
+
+<section id="security" class="band"><img src="assets/fido/images/fido-law-firm-exterior-1600.webp" srcset="assets/fido/images/fido-law-firm-exterior-640.webp 640w, assets/fido/images/fido-law-firm-exterior-1024.webp 1024w, assets/fido/images/fido-law-firm-exterior-1600.webp 1600w" sizes="100vw" width="1672" height="941" loading="lazy" decoding="async" alt="Entrance of a limestone and glass office building with a dark canopy, lit by low sun. Illustrative photo."><span class="ph-tag">Illustrative photo</span>
+<div class="wrap"><div class="head rv"><div class="kicker">Security and governance</div><h2>Controls that follow the matter and the person</h2><p class="lead">Access is checked on the server and again inside PostgreSQL. Open a control for the implementation boundary.</p></div>
+<div class="sec-accordions">
+<details class="sec-card"><summary><span><svg aria-hidden="true"><use href="#i-security"/></svg>Firm isolation</span></summary><p>Tenant rows and request transactions are separated by database row-level security, including search and downloads.</p></details>
+<details class="sec-card"><summary><span><svg aria-hidden="true"><use href="#i-block"/></svg>Restricted matters</span></summary><p>Only assigned or explicitly granted people can open them. Owners see a count, not restricted details.</p></details>
+<details class="sec-card"><summary><span><svg aria-hidden="true"><use href="#i-documents"/></svg>Encrypted documents</span></summary><p>Document blobs are encrypted at rest and bound to their firm. Downloads are checked and recorded.</p></details>
+<details class="sec-card"><summary><span><svg aria-hidden="true"><use href="#i-evidence"/></svg>Evidence-bound approvals</span></summary><p>An approval covers an exact action and evidence revision and is rechecked before effect.</p></details>
+<details class="sec-card"><summary><span><svg aria-hidden="true"><use href="#i-audit"/></svg>Append-only audit</span></summary><p>Decisions remain visible with the revision they applied to. Superseded decisions are not rewritten.</p></details>
+<details class="sec-card"><summary><span><svg aria-hidden="true"><use href="#i-owner"/></svg>Access that follows people</span></summary><p>Revoking a grant or deactivating a member takes effect on the next request.</p></details>
+<details class="sec-card"><summary><span><svg aria-hidden="true"><use href="#i-trust"/></svg>Three-way trust reconciliation</span></summary><p>Native trust remains synthetic and in development. Live client funds stay disabled until independent certification.</p></details>
+</div>
+<p class="lead rv" style="margin-top:26px;font-size:14px">Verified by automated tests on fictional data. This is not an independent audit or a compliance certification. Production sign-in and staff MFA are not built yet; the demo uses labeled sample personas.</p></div></section>
 
 <section id="solutions" class="alt"><div class="wrap"><div class="head rv"><div class="kicker">Solutions</div><h2>Built around the people in a small firm</h2>
 <p class="lead">One person can hold several roles. Permissions follow the role and the matter, never a profile setting.</p></div>
-<div class="sol"><figure class="ph rv"><img src="assets/fido/images/fido-managing-partner-640.webp" srcset="assets/fido/images/fido-managing-partner-640.webp 640w, assets/fido/images/fido-managing-partner-1024.webp 1024w, assets/fido/images/fido-managing-partner-1122.webp 1122w" sizes="(max-width:900px) 92vw, 360px" width="1122" height="1402" loading="lazy" decoding="async" alt="Portrait of a smiling lawyer in a navy suit, seated in her office. Illustrative photo."><figcaption>Illustrative photo</figcaption></figure>
-<div class="personas">
-<div class="pc rv"><span class="ic"><svg aria-hidden="true"><use href="#i-analytics"/></svg></span><b>Owners and managing partners</b><p>Set access, approval and AI policy. See authorized firm reports and pause agents.</p></div>
-<div class="pc rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-owner"/></svg></span><b>Practice managers</b><p>Staff matters, set review and backup coverage, route intake and escalate.</p></div>
-<div class="pc rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-lit"/></svg></span><b>Attorneys</b><p>Own matters, confirm deadlines, review against the current revision, close.</p></div>
-<div class="pc rv"><span class="ic"><svg aria-hidden="true"><use href="#i-intake"/></svg></span><b>Intake specialists</b><p>Own the inquiry queue and check agent summaries before routing.</p></div>
-<div class="pc rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-documents"/></svg></span><b>Paralegals</b><p>Work assigned tasks and organize evidence on the matters they support.</p></div>
-<div class="pc rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-payments"/></svg></span><b>Finance professionals</b><p>Verify payments and see billing records, without matter documents or history.</p></div>
-<div class="pc rv"><span class="ic"><svg aria-hidden="true"><use href="#i-portal"/></svg></span><b>Clients</b><p>See their own requests, messages, invoices and files by revocable grant. <span class="st pilot">Pilot scope</span></p></div>
-</div></div>
+<div class="role-explorer"><div class="role-tabs" id="role-tabs" role="tablist" aria-label="Firm roles">
+<button class="role-tab" role="tab" aria-selected="true" aria-controls="role-panel" id="role-owner" data-role="owner"><span>Owners</span></button>
+<button class="role-tab" role="tab" aria-selected="false" aria-controls="role-panel" id="role-manager" data-role="manager"><span>Practice managers</span></button>
+<button class="role-tab" role="tab" aria-selected="false" aria-controls="role-panel" id="role-attorney" data-role="attorney"><span>Attorneys</span></button>
+<button class="role-tab" role="tab" aria-selected="false" aria-controls="role-panel" id="role-intake" data-role="intake"><span>Intake</span></button>
+<button class="role-tab" role="tab" aria-selected="false" aria-controls="role-panel" id="role-paralegal" data-role="paralegal"><span>Paralegals</span></button>
+<button class="role-tab" role="tab" aria-selected="false" aria-controls="role-panel" id="role-finance" data-role="finance"><span>Finance</span></button>
+<button class="role-tab" role="tab" aria-selected="false" aria-controls="role-panel" id="role-client" data-role="client"><span>Clients</span></button>
+</div>
+<article class="role-panel" id="role-panel" role="tabpanel" aria-live="polite" aria-labelledby="role-owner">
+<div><h3 id="role-title">Owners and managing partners</h3><p id="role-status" class="role-status">Firm role</p></div>
+<dl><div><dt>Can Do</dt><dd id="role-can">Set access, approval and AI policy; view authorized firm reports; pause agents.</dd></div><div><dt>Cannot Do</dt><dd id="role-cannot">Open restricted matters or give legal approval without the implemented grant and role eligibility.</dd></div><div><dt>AI Handoff</dt><dd id="role-ai">Receive or approve governed proposals within the owner's actual roles and matter access.</dd></div></dl>
+</article></div>
 
 <div id="config"><div class="rv" style="margin-top:72px"><div class="kicker">Configuration</div><h2>Configure a firm, see the workspace</h2>
-<p class="lead">Pick a role, template and notification setting. Sample data and browser-local; nothing is saved.</p></div>
+<p class="lead">Pick a role, template and notification setting. Sample data is browser-local and selection is kept only on this device.</p></div>
 <div class="cfg"><div class="ctl rv">
-<div class="persona" aria-hidden="true"><span id="avatar"></span><div><strong id="pname"></strong><small>Fictional persona · sample data</small></div></div>
+<div class="persona" aria-hidden="true"><div><strong id="pname"></strong><small>Fictional persona · sample data</small></div></div>
 <div><label for="role">Firm role</label><select id="role"><option value="owner">Firm owner</option><option value="manager">Practice manager</option><option value="resp">Responsible lawyer</option><option value="rev">Reviewing lawyer</option><option value="asg">Assigned lawyer</option></select></div>
 <div><label for="tpl">Practice template (illustrative)</label><select id="tpl"><option value="estate">Estate planning, flat fee</option><option value="imm">Immigration</option><option value="lit">Civil litigation</option></select></div>
 <div><label for="note">Routine notifications</label><select id="note"><option value="digest">Daily digest</option><option value="instant">As they happen</option><option value="off">Minimal</option></select></div></div>
 <div class="out rv" style="--i:1" aria-live="polite" id="out"></div></div></div></div></section>
 
-<section id="walkthrough"><div class="wrap"><div class="rv"><div class="kicker">Product demonstration</div><h2>One matter, start to finish</h2><p class="lead">Screenshots of the demo build at a fictional firm, with synthetic data. Use the buttons, arrow keys or swipe to move through it.</p></div>
+<section id="walkthrough"><div class="wrap"><div class="rv"><div class="kicker">Product demonstration</div><h2>One matter, start to finish</h2><p class="lead">Screenshots of the demo build at a fictional firm, with fictional demo data. Use the buttons, arrow keys or swipe to move through it.</p></div>
 <div class="car rv" id="car" role="region" aria-roledescription="carousel" aria-label="Product demonstration" tabindex="0">
 <div class="vp"><div class="track" id="track" aria-live="polite"></div></div>
 <div class="bar" aria-hidden="true"><i id="bar"></i></div>
@@ -466,7 +527,7 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <div class="area rv" style="--i:7"><svg aria-hidden="true"><use href="#i-re"/></svg><b>Real estate</b><span class="st road">Roadmap</span></div></div>
 <p class="lead rv" style="margin-top:22px">Court-rule calculation, e-filing, hourly and contingency billing, native trust accounting and legal research each have separate release gates.</p></div></section>
 
-<section id="migrate" class="alt"><div class="wrap"><div class="rv"><div class="kicker">Migration</div><h2>Switch to Fido without starting over.</h2>
+<section id="migrate"><div class="wrap"><div class="rv"><div class="kicker">Migration</div><h2>Switch to Fido without starting over.</h2>
 <p class="lead">Bring your clients, matters, documents and financial history into one connected legal practice workspace through a guided, secure migration experience.</p></div>
 <ol class="mig">
 <li class="rv" style="--i:0"><span class="ic"><svg aria-hidden="true"><use href="#i-integrations"/></svg></span><b>Connect or upload</b><span>Upload a structured export from your current system.</span></li>
@@ -483,22 +544,9 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <div class="mig-cta"><p>Planning a move? Tell us what you use today.</p><a class="btn" href="#pilot">Join the waitlist<svg aria-hidden="true"><use href="#i-next"/></svg></a></div></div>
 </div></section>
 
-<section id="security" class="band"><img src="assets/fido/images/fido-law-firm-exterior-1600.webp" srcset="assets/fido/images/fido-law-firm-exterior-640.webp 640w, assets/fido/images/fido-law-firm-exterior-1024.webp 1024w, assets/fido/images/fido-law-firm-exterior-1600.webp 1600w" sizes="100vw" width="1672" height="941" loading="lazy" decoding="async" alt="Entrance of a limestone and glass office building with a dark canopy, lit by low sun. Illustrative photo."><span class="ph-tag">Illustrative photo</span>
-<div class="wrap"><div class="head rv"><div class="kicker">Security and governance</div><h2>Confidentiality enforced in the database</h2>
-<p class="lead">Access is checked on the server for every request, search and download, and again inside the database itself.</p></div>
-<div class="sec">
-<div class="rv"><span class="ic"><svg aria-hidden="true"><use href="#i-security"/></svg></span><b>Firm isolation</b><p>Each firm's records are separated by database row-level security, including search and downloads.</p></div>
-<div class="rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-block"/></svg></span><b>Restricted matters</b><p>Only assigned or explicitly granted people can open them. Owners see a count, not the matter.</p></div>
-<div class="rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-documents"/></svg></span><b>Encrypted documents</b><p>Files are encrypted at rest and bound to their firm. Every download is checked and recorded.</p></div>
-<div class="rv"><span class="ic"><svg aria-hidden="true"><use href="#i-evidence"/></svg></span><b>Evidence-bound approvals</b><p>An approval covers one action and one evidence revision, and is re-checked before it takes effect.</p></div>
-<div class="rv" style="--i:1"><span class="ic"><svg aria-hidden="true"><use href="#i-audit"/></svg></span><b>Append-only audit</b><p>History cannot be edited. Superseded decisions stay visible with the revision they applied to.</p></div>
-<div class="rv" style="--i:2"><span class="ic"><svg aria-hidden="true"><use href="#i-owner"/></svg></span><b>Access that follows people</b><p>Revoking a grant or deactivating a member takes effect on their next request.</p></div>
-</div>
-<p class="lead rv" style="margin-top:26px;font-size:14px">Verified by automated tests on synthetic data. This is not an independent audit or a compliance certification. Production sign-in and staff MFA are not built yet; the demo uses labeled sample personas.</p></div></section>
-
-<section id="pilot"><div class="wrap"><div class="row"><div class="rv"><div class="kicker">Early access</div><h2>Join the waitlist</h2><p class="lead">Be among the first law firms to use Fido. The pilot is one U.S. firm, one office, one practice workflow and one routine flat-fee engagement, set up with the product team.</p>
-<p class="lead">We confirm your email before anything else. Do not include client or matter information.</p><img class="pilot-art" src="assets/scene-closeout.svg" alt="" loading="lazy" width="400" height="260"></div>
-<form class="wl rv" style="--i:1" method="post" action="/early-access" novalidate>
+<section id="pilot" class="alt"><div class="wrap"><div class="row"><div class="rv"><div class="kicker">Early access</div><h2>Join the waitlist</h2><p class="lead">Be among the first law firms to use Fido. The pilot is one U.S. firm, one office, one practice workflow and one routine flat-fee engagement, set up with the product team.</p>
+<p class="lead">We confirm your email before anything else. Do not include client or matter information.</p></div>
+<!--app--><form class="wl rv" style="--i:1" method="post" action="/early-access" novalidate>
 <input type="hidden" name="ft" value="__FORM_TOKEN__"><div class="hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
 <label>Full name<input name="full_name" required maxlength="120" autocomplete="name"></label>
 <label>Business email<input name="email" type="email" required maxlength="254" autocomplete="email"></label>
@@ -516,7 +564,7 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <label class="ck"><input type="checkbox" name="marketing" value="yes">Also send me occasional product updates (optional).</label>
 <button class="btn">Join the waitlist<svg aria-hidden="true"><use href="#i-next"/></svg></button>
 <p class="fine">You can withdraw at any time with the link in our email. The privacy policy is not yet published; we use these details only to respond to this request. Email runs in a simulated mode in this pilot build.</p>
-</form></div></div></section>
+</form><!--/app--><!--public:<div class="wl rv closed" style="--i:1" role="note"><h3>The waitlist opens soon</h3><p>Sign-up is not open on this site yet, so nothing can be submitted here. Read the <a href="/docs/product/overview">product overview</a> and the <a href="/docs/product/limitations">current limitations</a> in the meantime.</p></div>--></div></div></section>
 
 <section id="resources"><div class="wrap"><div class="kicker rv">Resources</div><h2 class="rv">Questions firms ask</h2>
 <div class="faq">
@@ -540,11 +588,11 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 </main>
 <footer><div class="wrap"><div class="cols">
 <div><span class="brand" style="font-size:18px"><img src="assets/fido-mark.png" alt="" width="24" height="24">Fido</span><p style="margin:12px 0 0;max-width:34ch">Practice management for small U.S. law firms. Pilot stage. Sample content, not legal advice.</p></div>
-<nav aria-label="Product"><h2>Product</h2><ul><li><a href="#platform">Platform</a></li><li><a href="#ai">AI workforce</a></li><li><a href="#trust">Trust accounting</a></li><li><a href="#security">Security</a></li></ul></nav>
-<nav aria-label="Resources"><h2>Resources</h2><ul><li><a href="#walkthrough">Product demonstration</a></li><li><a href="#resources">Questions</a></li><li><a href="#migrate">Migration</a></li><li><a href="#pilot">Join the waitlist</a></li><li><a href="/app/sign-in">Demo sign-in</a></li></ul></nav>
+<nav aria-label="Product"><h2>Product</h2><ul><li><a href="#platform">Platform</a></li><li><a href="#trust">Trust accounting</a></li><li><a href="#ai">AI workforce</a></li><li><a href="#security">Security</a></li><li><a href="#solutions">Solutions</a></li></ul></nav>
+<nav aria-label="Resources"><h2>Resources</h2><ul><li><a href="#walkthrough">Product demonstration</a></li><li><a href="#resources">Questions</a></li><li><a href="#migrate">Migration</a></li><li><a href="#pilot">Join the waitlist</a></li><!--app--><li><a href="/app/sign-in">Demo sign-in</a></li><!--/app--></ul></nav>
 <div><h2>Company</h2><ul><li>Contact details: not yet published</li><li>Privacy policy: not yet published</li><li>Terms: not yet published</li></ul></div>
 </div>
-<div class="legal"><span>Synthetic data · Browser-local demos · Illustrations are fictional</span><span>Photography is illustrative and does not show Fido customers, staff or partner firms. Screenshots show the demo build with synthetic data.</span></div></div></footer>
+<div class="legal"><span>Fictional demo data · Browser-local demos · Personas are fictional</span><span>Photography is illustrative and does not show Fido customers, staff or partner firms. Screenshots show the demo build with fictional sample data.</span></div></div></footer>
 <script>
 document.body.classList.remove('no-js');
 const $=id=>document.getElementById(id);
@@ -575,10 +623,8 @@ document.querySelectorAll('.rv,[data-cascade]').forEach(el=>reduce?el.classList.
 const tick=()=>{steps.forEach((s,k)=>s.classList.toggle('on',k==n));n=(n+1)%steps.length};
 if(reduce)return;new IntersectionObserver(([e])=>{clearInterval(t);if(e.isIntersecting){tick();t=setInterval(tick,1600)}}).observe($('lc'))})();
 
-/* fictional persona portraits (generated, brand palette) */
-function portrait(skin,hair,style,shirt){const H={short:`<path d="M-21 -26 Q-23 -54 0 -54 Q23 -54 21 -26 Q16 -42 0 -42 Q-15 -42 -21 -26Z" fill="${hair}"/>`,long:`<path d="M-23 -22 Q-27 -56 0 -55 Q27 -56 23 -22 L25 10 Q12 6 14 -14 Q10 -40 0 -40 Q-10 -40 -14 -14 Q-12 6 -25 10Z" fill="${hair}"/>`,bun:`<circle cx="0" cy="-56" r="10" fill="${hair}"/><path d="M-21 -26 Q-23 -52 0 -51 Q23 -52 21 -26 Q16 -40 0 -40 Q-15 -40 -21 -26Z" fill="${hair}"/>`,curly:`<g fill="${hair}"><circle cx="-16" cy="-38" r="10"/><circle cx="-4" cy="-48" r="11"/><circle cx="10" cy="-46" r="11"/><circle cx="19" cy="-34" r="9"/><circle cx="-20" cy="-26" r="7"/></g>`}[style];
-return `<svg viewBox="-50 -70 100 100" aria-hidden="true"><g transform="translate(0 6)"><path d="M-46 74 Q-46 6 0 2 Q46 6 46 74Z" fill="${shirt}"/><path d="M-11 4 L0 22 L11 4Z" fill="#F8F6F1"/><rect x="-8" y="-8" width="16" height="16" rx="6" fill="${skin}"/><ellipse cx="0" cy="-26" rx="19" ry="22" fill="${skin}"/>${H}<g fill="#13233F"><circle cx="-7" cy="-26" r="2"/><circle cx="7" cy="-26" r="2"/></g><path d="M-5 -15 Q0 -11 5 -15" stroke="#13233F" stroke-width="2" fill="none" stroke-linecap="round"/></g></svg>`}
-const P={owner:['Dana · firm owner',portrait('#D8A47F','#B9B4AA','short','#13233F')],manager:['Priya · practice manager',portrait('#A86B47','#1B1B2A','long','#6B7FD7')],resp:['M. Ortega · responsible lawyer',portrait('#7A4A2E','#1B1B2A','short','#3447AA')],rev:['Sam · reviewing lawyer',portrait('#5A3520','#1B1B2A','curly','#3447AA')],asg:['Lee · assigned lawyer',portrait('#F1C7A3','#8A4B2E','bun','#6B7FD7')]};
+/* fictional personas (names only) */
+const P={owner:['Dana · firm owner'],manager:['Priya · practice manager'],resp:['M. Ortega · responsible lawyer'],rev:['Sam · reviewing lawyer'],asg:['Lee · assigned lawyer']};
 
 /* configurator (content unchanged from v0.1) */
 const R={owner:['Owner dashboard','Set firm policy, AI permissions, escalation; view authorized reporting.','Cannot open restricted matters without an explicit grant or give legal approval.','Pause or enable agent workflows.'],
@@ -591,8 +637,79 @@ const N={digest:'Daily digest of routine items',instant:'Routine items as they h
 function cfg(){const v=$('role').value,r=R[v],o=$('out');
 o.innerHTML=[['Workspace',r[0]+' · '+T[$('tpl').value]],['Can do',r[1]],['Cannot do',r[2]],['AI handoff','The agent proposes; you review the source and revision before anything executes.'],['Next step',r[3]],['Notifications',N[$('note').value]+'. Urgent alerts always arrive and cannot be turned off here.']].map(([h,p],k)=>`<h3 style="--i:${2*k}">${h}</h3><p style="--i:${2*k+1}">${p}</p>`).join('');
 o.classList.remove('swap');void o.offsetWidth;o.classList.add('swap');
-$('avatar').innerHTML=P[v][1];$('pname').textContent=P[v][0]}
+$('pname').textContent=P[v][0];
+try{localStorage.setItem('fido-firm-config',JSON.stringify({role:v,tpl:$('tpl').value,note:$('note').value}))}catch(_){}}
+try{const saved=JSON.parse(localStorage.getItem('fido-firm-config')||'null');if(saved){if(R[saved.role])$('role').value=saved.role;if(T[saved.tpl])$('tpl').value=saved.tpl;if(N[saved.note])$('note').value=saved.note}}catch(_){}
 ['role','tpl','note'].forEach(i=>$(i).onchange=cfg);cfg();
+
+/* six-stage lifecycle experience */
+const lifeStages=[
+{title:'Intake',status:'Pilot scope',outcome:'Capture the inquiry, extract party names and route the next handoff.',agent:'Agent assists',human:'Intake coordinator decides',screen:'screen-intake-queue',alt:'Screenshot of the demo intake queue.'},
+{title:'Conflict',status:'Pilot scope',outcome:'Surface possible matches; the responsible lawyer records a clearance decision.',agent:'Agent summarizes',human:'Lawyer decides',screen:'screen-conflict-review',alt:'Screenshot of a sample matter blocked in conflict review.'},
+{title:'Engagement',status:'In demo build',outcome:'Prepare a versioned agreement and bind approval to the exact signed revision.',agent:'Agent drafts',human:'Eligible lawyer approves',screen:'screen-engagement-review',alt:'Screenshot of an evidence-bound engagement revision review.'},
+{title:'Work & Time',status:'In demo build',outcome:'Keep tasks, candidate deadlines and documents connected to the matter.',agent:'Agent prepares',human:'Lawyer or staff executes',screen:'screen-candidate-deadline',alt:'Screenshot of a sample matter with candidate and verified deadlines.'},
+{title:'Billing',status:'Pilot scope',outcome:'Prepare invoices and route reported payments for finance verification.',agent:'Agent drafts',human:'Finance verifies',screen:'screen-finance-verification',alt:'Screenshot of the demo finance verification queue.'},
+{title:'Closure',status:'In demo build',outcome:'Clear blockers, assemble evidence and close with an eligible human decision.',agent:'Agent assembles',human:'Responsible lawyer decides',screen:'screen-owner-dashboard',alt:'Screenshot of the demo owner dashboard and closeout blockers.'}
+];
+let lifeIndex=0;
+function showLife(n,announce=true){
+lifeIndex=(n+lifeStages.length)%lifeStages.length;const s=lifeStages[lifeIndex];
+document.querySelectorAll('.life-tab').forEach((b,k)=>b.setAttribute('aria-selected',k===lifeIndex?'true':'false'));
+$('life-title').textContent=s.title;$('life-status').textContent=s.status;$('life-outcome').textContent=s.outcome;
+$('life-agent').innerHTML='<svg aria-hidden="true"><use href="#i-agents"/></svg>'+s.agent;$('life-human').innerHTML='<svg aria-hidden="true"><use href="#i-person"/></svg>'+s.human;
+$('life-image').src='assets/fido/screens/'+s.screen+'-1024.webp';$('life-image').alt=s.alt;$('life-caption').textContent='Demo build · fictional demo data';
+$('life-panel').setAttribute('aria-labelledby','life-tab-'+(lifeIndex+1));if(announce)$('life-panel').setAttribute('aria-label',s.title+' stage');
+}
+document.querySelectorAll('.life-tab').forEach(b=>b.addEventListener('click',()=>showLife(Number(b.dataset.stage))));
+document.querySelectorAll('.life-tab').forEach((b,k)=>b.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?5:e.key==='ArrowRight'?(k+1)%6:(k+5)%6;document.querySelectorAll('.life-tab')[n].focus();showLife(n)}}));
+$('life-prev').onclick=()=>showLife(lifeIndex-1);$('life-next').onclick=()=>showLife(lifeIndex+1);
+function resetRevision(){ $('revision-status').textContent='Revision 1 is approved. The command is permitted.'}
+$('revision-run').onclick=()=>{$('revision-status').textContent='Revision 1 approved → document modified → approval invalidated → progression locked. Revision 2 is waiting for an eligible human reapproval.'};
+$('revision-reset').onclick=resetRevision;showLife(0,false);
+
+/* role permission selector, based on implemented role boundaries */
+const roles={
+owner:{title:'Owners and managing partners',status:'Firm role',can:'Set access, approval and AI policy; view authorized firm reports; pause agents.',cannot:'Open restricted matters or give legal approval without the implemented grant and role eligibility.',ai:'Review governed proposals within owner roles and matter access.'},
+manager:{title:'Practice managers',status:'Firm role',can:'Staff matters, set review and backup coverage, route intake and escalate.',cannot:'See confidential matter detail or restricted work without separate matter access.',ai:'Route proposals to eligible staff; no legal or financial decision authority.'},
+attorney:{title:'Attorneys',status:'Matter role',can:'Own or prepare matters, confirm deadlines, review assigned evidence and close where eligible.',cannot:'Self-approve work or act outside assigned scope and independent-review rules.',ai:'Review source and evidence, then decide or return a proposal.'},
+intake:{title:'Intake specialists',status:'Queue role',can:'Own the inquiry queue and check agent summaries before routing.',cannot:'Decide conflicts, open matters or access unrelated confidential matters.',ai:'Review an intake summary or routing proposal.'},
+paralegal:{title:'Paralegals',status:'Matter role',can:'Work assigned tasks and organize evidence on matters they support.',cannot:'Make legal decisions or open restricted matters outside access.',ai:'Receive prepared drafts and route them for eligible review.'},
+finance:{title:'Finance professionals',status:'Restricted role',can:'Verify payments and see authorized billing records.',cannot:'Open matter documents or history outside the finance scope.',ai:'Review proposed invoices or trust movements; no agent posts funds.'},
+client:{title:'Clients',status:'Portal role · Pilot scope',can:'See their own requests, messages, invoices and granted files by revocable grant.',cannot:'See another client, unrelated firm records or staff-only matter detail.',ai:'No agent acts directly for the client; staff review messages and sends.'}
+};
+function showRole(key){const r=roles[key];$('role-title').textContent=r.title;$('role-status').textContent=r.status;$('role-can').textContent=r.can;$('role-cannot').textContent=r.cannot;$('role-ai').textContent=r.ai;
+document.querySelectorAll('.role-tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.role===key?'true':'false'));$('role-panel').setAttribute('aria-labelledby','role-'+key);}
+const roleTabs=[...document.querySelectorAll('.role-tab')];
+roleTabs.forEach((b,k)=>{b.onclick=()=>showRole(b.dataset.role);b.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?6:e.key==='ArrowRight'?(k+1)%7:(k+6)%7;roleTabs[n].focus();showRole(roleTabs[n].dataset.role)}}});
+
+/* all 13 runtime agent definitions */
+const agentData=[
+{key:'intake',name:'Intake agent',status:'pilot',trigger:'inquiry.created',output:'Route inquiry proposal',approver:'Manager or owner',sample:'Responsible and reviewing people selected from least-loaded eligible staff.',purpose:'Suggests routing for new inquiries.'},
+{key:'conflict',name:'Conflict agent',status:'pilot',trigger:'conflict.searched',output:'Conflict summary',approver:'Lawyer',sample:'Potential party matches summarized for a lawyer to decide.',purpose:'Summarizes hits; never decides.'},
+{key:'engagement',name:'Engagement agent',status:'planned',trigger:'conflict.cleared',output:'Engagement agreement draft',approver:'Eligible lawyer',sample:'Engagement draft prepared from matter fields for review.',purpose:'Drafts agreement text for lawyer review.'},
+{key:'matter',name:'Matter agent',status:'planned',trigger:'matter.opened',output:'Opening checklist tasks',approver:'Lawyer or paralegal',sample:'Collect asset inventory, beneficiaries, drafts and signing meeting.',purpose:'Creates a proposed opening checklist.'},
+{key:'deadline',name:'Deadline agent',status:'pilot',trigger:'document uploaded or revised',output:'Candidate deadline',approver:'Lawyer',sample:'Candidate date tied to exact document revision and source location.',purpose:'Finds dates and proposes candidate deadlines.'},
+{key:'document',name:'Document agent',status:'pilot',trigger:'document uploaded or revised',output:'Document summary',approver:'Lawyer or paralegal',sample:'Mock summary plus embedded-instruction screening.',purpose:'Summarizes text while fencing it from instructions.'},
+{key:'billing',name:'Billing agent',status:'planned',trigger:'billing.time_recorded',output:'Draft invoice proposal',approver:'Finance or owner',sample:'Propose a draft only after unbilled work passes the threshold.',purpose:'Suggests invoice drafts.'},
+{key:'trust',name:'Trust agent',status:'planned',trigger:'invoice.sent',output:'Earned-fee transfer proposal',approver:'Finance and independent owner/approver',sample:'Proposal only; it never posts or approves.',purpose:'Checks trust balance and proposes a transfer.'},
+{key:'communication',name:'Communication agent',status:'pilot',trigger:'portal.message_received',output:'Client reply draft',approver:'Lawyer or paralegal',sample:'Draft acknowledgment for staff to edit and send.',purpose:'Drafts portal message replies.'},
+{key:'compliance',name:'Compliance agent',status:'planned',trigger:'matter.closing',output:'Closeout blocker flag',approver:'Lawyer or owner',sample:'List open tasks or other closeout blockers.',purpose:'Surfaces closeout blockers.'},
+{key:'firm_intelligence',name:'Firm intelligence agent',status:'planned',trigger:'schedule.daily',output:'Workload insight',approver:'Owner or manager',sample:'Informational summary of people with overdue tasks.',purpose:'Summarizes workload within role scope.'},
+{key:'migration',name:'Migration agent',status:'planned',trigger:'migration.staged',output:'Mapping suggestion',approver:'Owner or manager',sample:'List quarantined source rows with sample errors.',purpose:'Suggests mapping remediation; never cuts over.'},
+{key:'onboarding',name:'Onboarding agent',status:'planned',trigger:'firm or practice setup changed',output:'Onboarding checklist',approver:'Owner',sample:'Remaining firm setup steps for an owner to review.',purpose:'Lists remaining setup tasks.'}
+];
+let agentKey='intake';
+function renderAgents(){
+const query=$('agent-search').value.toLowerCase().trim(),filter=document.querySelector('.agent-filter[aria-pressed=true]').dataset.filter;
+const visible=agentData.filter(a=>(filter==='all'||a.status===filter)&&[a.name,a.trigger,a.output,a.approver,a.purpose].join(' ').toLowerCase().includes(query));
+if(visible.length&&!visible.some(a=>a.key===agentKey))agentKey=visible[0].key;
+$('agent-list').innerHTML=visible.map(a=>`<li><button data-agent="${a.key}" ${a.key===agentKey?'aria-current="true"':''}><strong>${a.name}</strong><small>${a.status==='pilot'?'Active in Pilot':'Planned'} · ${a.output}</small></button></li>`).join('')||'<li><span class="hint">No matching agents.</span></li>';
+[...$('agent-list').querySelectorAll('[data-agent]')].forEach(b=>b.onclick=()=>{agentKey=b.dataset.agent;[...$('agent-list').querySelectorAll('[data-agent]')].forEach(x=>x.setAttribute('aria-current',x===b?'true':'false'));renderAgentSpec();});
+renderAgentSpec();
+}
+function renderAgentSpec(){const a=agentData.find(x=>x.key===agentKey)||agentData[0];$('agent-spec').innerHTML=`<span class="st ${a.status==='pilot'?'pilot':'road'}">${a.status==='pilot'?'Active in Pilot':'Planned'}</span><h3>${a.name}</h3><p>${a.purpose}</p><dl><dt>Trigger event</dt><dd>${a.trigger}</dd><dt>Prepared output</dt><dd>${a.output}</dd><dt>Mandatory human approver</dt><dd>${a.approver}</dd></dl><div class="proposal-sample"><b>Sample synthetic proposal</b><p>${a.sample}</p></div>`}
+document.querySelectorAll('.agent-filter').forEach(b=>b.onclick=()=>{document.querySelectorAll('.agent-filter').forEach(x=>x.setAttribute('aria-pressed','false'));b.setAttribute('aria-pressed','true');renderAgents()});
+$('agent-search').oninput=renderAgents;renderAgents();
 
 /* product demonstration carousel: real screenshots of the demo build; buttons, dots, arrow/Home/End keys, swipe, autoplay with pause */
 const S=[['Intake','Jordan, the intake coordinator, sees new inquiries and the intake agent\'s summary waiting to be checked.','screen-intake-queue','Intake coordinator confirms','Screenshot of the demo intake queue with an agent summary to check and two inquiries with owners and next actions.'],
@@ -603,7 +720,7 @@ const S=[['Intake','Jordan, the intake coordinator, sees new inquiries and the i
 ['Firm view','The owner sees every open matter they can access, stale approvals caught, and restricted matters only as a count.','screen-owner-dashboard','Owner oversees','Screenshot of the demo owner dashboard with matter counts and blocked matters.']];
 const car=$('car'),track=$('track'),DUR=6000;let i=0,timer=null,playing=!reduce,hover=false;
 const src=(f,w)=>`assets/fido/screens/${f}-${w}.webp`;
-track.innerHTML=S.map((s,k)=>`<div class="slide" role="group" aria-roledescription="slide" aria-label="${k+1} of ${S.length}: ${s[0]}"><figure><img src="${src(s[2],1024)}" srcset="${src(s[2],640)} 640w, ${src(s[2],1024)} 1024w, ${src(s[2],1280)} 1280w" sizes="(max-width:900px) 90vw, 600px" alt="${s[4]}" width="1280" height="800" ${k?'loading="lazy"':''}><figcaption>Demo build · synthetic data</figcaption></figure><div class="txt"><span class="n">Step ${k+1} of ${S.length}</span><h3>${s[0]}</h3><p>${s[1]}</p><span class="who">${s[3]}</span><br><a class="full" href="${src(s[2],1280)}">Open full-size screenshot</a></div></div>`).join('');
+track.innerHTML=S.map((s,k)=>`<div class="slide" role="group" aria-roledescription="slide" aria-label="${k+1} of ${S.length}: ${s[0]}"><figure><img src="${src(s[2],1024)}" srcset="${src(s[2],640)} 640w, ${src(s[2],1024)} 1024w, ${src(s[2],1280)} 1280w" sizes="(max-width:900px) 90vw, 600px" alt="${s[4]}" width="1280" height="800" ${k?'loading="lazy"':''}><figcaption>Demo build · fictional demo data</figcaption></figure><div class="txt"><span class="n">Step ${k+1} of ${S.length}</span><h3>${s[0]}</h3><p>${s[1]}</p><span class="who">${s[3]}</span><br><a class="full" href="${src(s[2],1280)}">Open full-size screenshot</a></div></div>`).join('');
 const slides=[...track.children];
 S.forEach((s,k)=>{const b=document.createElement('button');b.textContent=k+1;b.setAttribute('aria-label','Step '+(k+1)+': '+s[0]);b.onclick=()=>{show(k);stop()};$('dots').appendChild(b)});
 function show(n){i=(n+S.length)%S.length;track.style.transform=`translateX(${-i*100}%)`;

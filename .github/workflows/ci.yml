@@ -16,13 +16,6 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:16
-        env: { POSTGRES_PASSWORD: ci-only-password }
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       FIDO_TEST_PG_ADMIN_URL: postgres://fido_owner:ci-only-password@localhost:5432/postgres
     steps:
@@ -34,6 +27,12 @@ jobs:
       - run: npx tsc -p .
       - name: Documentation validation (links, images, visibility, release states)
         run: npm run docs:check
+      - name: Install PostgreSQL 16 locally
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16 postgresql-client
+          sudo pg_ctlcluster 16 main start
+          sudo -u postgres psql -c "alter user postgres password 'ci-only-password'"
       - name: Test roles (owner may create databases and the request login role)
         run: psql "postgres://postgres:ci-only-password@localhost:5432/postgres" -c "create role fido_owner login password 'ci-only-password' createdb createrole"
       - name: Browser for landing and accessibility tests
@@ -70,8 +69,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t fido:ci .
+      - name: Runtime tools and non-root user
+        run: |
+          docker run --rm --entrypoint sh fido:ci -ec '
+            test "$(id -u)" -ne 0
+            node --version
+            pg_dump --version
+            pg_restore --version
+            for tool in npm npx corepack pnpm pnpx yarn yarnpkg eslint; do
+              if command -v "$tool"; then
+                echo "Unexpected build tool in runtime image: $tool" >&2
+                exit 1
+              fi
+            done
+          '
       - name: trivy image scan (fixed HIGH/CRITICAL fail the build)
-        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL fido:ci
+        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.58.1 image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL fido:ci
       - name: Internal assets never enter the image
         run: |
           ! docker run --rm --entrypoint sh fido:ci -c 'ls -d /srv/fido/assets /srv/fido/docs /srv/fido/tests /srv/fido/.env /srv/fido/var 2>/dev/null' | grep .

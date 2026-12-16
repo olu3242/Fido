@@ -23,6 +23,8 @@ import * as P from '../portal/portal.ts';
 import * as VP from './views_portal.ts';
 import * as AR from '../agents/runtime.ts';
 import { agentsView } from './views_agents.ts';
+import { taskOverview } from '../workspaces/tasks.ts';
+import { taskOverviewView } from './views_tasks.ts';
 
 type Back = (to: string, e?: unknown, ok?: string) => void;
 type View = (title: string, body: Html, active?: string, status?: number) => void;
@@ -132,6 +134,13 @@ export const extraRoutes = {
         const csv = await R.inSession(c.db, auth.session, q => T.exportLedgerCsv(q, auth.actor, account));
         send(c.res, 200, csv, 'text/csv; charset=utf-8', { 'content-disposition': 'attachment; filename="trust-ledger-synthetic.csv"' });
       } catch (e) { if ((e as any).status !== 403) throw e; send(c.res, 403, 'Not available', 'text/plain; charset=utf-8'); }
+      return true;
+    }
+    if (path === '/app/tasks') {
+      const sp = c.url.searchParams;
+      try { const d = await R.inSession(c.db, auth.session, q => taskOverview(q, auth.actor, { scope: sp.get('scope') ?? undefined, bucket: sp.get('bucket') ?? undefined, assignee: sp.get('assignee') ?? undefined }));
+        view('Task overview', taskOverviewView(d), 'tasks');
+      } catch (e) { if ((e as any).status !== 403) throw e; view('Not available', html`<header class="ph"><h1>Not available</h1><p>The task overview is for owners, practice managers and lawyers.</p></header>`, undefined, 403); }
       return true;
     }
     if (path === '/app/workload') {

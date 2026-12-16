@@ -417,6 +417,7 @@ function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, sta
     : [{ href: '/app/notifications', label: a.actor.unread ? `Notifications (${a.actor.unread} unread)` : 'Notifications', key: 'notifications' },
        ...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }, { href: '/app/intake/public', label: 'Public intake', key: 'intake-public' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
+       ...(a.actor.roles.some(r => ['owner', 'manager', 'lawyer'].includes(r)) ? [{ href: '/app/tasks', label: 'Task overview', key: 'tasks' }] : []),
        { href: '/app/agents', label: 'Agents', key: 'agents' },
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }, { href: '/app/admin/workflows', label: 'Workflow templates', key: 'workflows' }, { href: '/app/admin/policies', label: 'Policies', key: 'policies' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'finance') ? [{ href: '/app/trust', label: 'Trust accounting', key: 'trust' }] : []),
@@ -426,7 +427,7 @@ function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, sta
        ...(a.actor.roles.some(r => ['owner', 'manager', 'lawyer', 'paralegal'].includes(r)) ? [{ href: '/app/admin/clauses', label: 'Clause library', key: 'clauses' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/workload', label: 'Workload', key: 'workload' }, { href: '/app/migrate', label: 'Migration', key: 'migrate' }, { href: '/app/admin', label: 'Administration', key: 'admin' }] : []),
        { href: '/docs', label: 'Documentation', key: 'docs' }];
-  const badge = a.method === 'demo' ? 'Demo persona · synthetic data' : a.method === 'mock_idp' ? 'Test identity (mock) · staging' : a.actor.environment === 'production' ? 'Signed in' : 'Signed in · staging';
+  const badge = a.method === 'demo' ? 'Demo persona · fictional demo data' : a.method === 'mock_idp' ? 'Test identity (mock) · staging' : a.actor.environment === 'production' ? 'Signed in' : 'Signed in · staging';
   return send(c.res, status, V.layout({ title, actor: a.actor, active, body, q, nav, badge, noSearch: a.platform }));
 }
 export type Render = (title: string, body: Html, active?: string, status?: number) => void;

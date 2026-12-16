@@ -24,6 +24,17 @@ Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `t
 | R52 | Intake→closure with approved synthetic provider evidence | all | E2E (both engines) | verified (mock providers) |
 | R53 | Unauthorized external effect blocks release | release gate | AG registry gate, forbidden kinds | verified (mock model) |
 
+### Post-V0.1 additions
+
+| Req | Acceptance | Code | Tests | Status |
+|---|---|---|---|---|
+| TO-01 | Task overview visible only to owner, manager and lawyer | `src/workspaces/tasks.ts`, `src/http/routes.ts` | `tests/tasks_overview.test.ts` role tests | verified in PGlite/PostgreSQL 16 |
+| TO-02 | Restricted matters hidden and counted; other firms never shown | RLS session in `taskOverview`, fixed scope queries | `tests/tasks_overview.test.ts` | verified in PGlite/PostgreSQL 16 |
+| TO-03 | Due buckets, unassigned work, 14-day completion and 30-day on-time metrics are date-correct | `src/workspaces/tasks.ts`, `src/http/views_tasks.ts` | `tests/tasks_overview.test.ts` | verified in PGlite/PostgreSQL 16 |
+| TO-04 | Table filters validate against closed sets and do not alter KPI scope | `src/workspaces/tasks.ts` | `tests/tasks_overview.test.ts` | verified in PGlite/PostgreSQL 16 |
+| TO-05 | Desktop/phone layout and keyboard navigation remain usable | `src/http/views_tasks.ts`, `app/app.css` | `tests/tasks_overview.test.ts` | verified in Playwright |
+| SOC2-01..10 | Draft controls, evidence and remediation are documented with external blockers | `docs/SOC2_*`, PR #21 | `docs` checks and register review | partial; no attestation |
+
 | BR | Metric | Evidence | Status |
 |---|---|---|---|
 | BR1 | No matter without owner and next action | WS "BR1…" | verified (seed) |

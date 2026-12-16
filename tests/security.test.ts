@@ -27,7 +27,17 @@ async function signIn(p: string, f: string | null = 'juniper'): Promise<string> 
   assert.equal(r.status, 303, `sign-in ${p}`);
   return r.headers.get('set-cookie')!.split(';')[0];
 }
-const get = (path: string, cookie?: string) => fetch(base + path, { redirect: 'manual', headers: cookie ? { cookie } : {} });
+const get = async (path: string, cookie?: string) => {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await fetch(base + path, { redirect: 'manual', headers: cookie ? { cookie } : {} });
+    } catch (e) {
+      const cause = (e as { cause?: { code?: string } }).cause;
+      if (cause?.code !== 'ECONNRESET' || attempt === 1) throw e;
+    }
+  }
+  throw new Error('unreachable');
+};
 const unescape = (s: string) => s.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
 
 type Crawl = { pages: Map<string, { status: number; body: string }>; forms: Set<string> };

@@ -1,0 +1,25 @@
+# Fido SOC 2 control matrix
+
+**Status:** draft, management review required; no SOC 2 attestation.
+
+| TSC / control | Draft control objective | Implementation evidence | Responsible owner | Verification procedure | Evidence artifact | Frequency | Status / residual risk |
+|---|---|---|---|---|---|---|---|
+| CC1 Governance | Management defines security objectives and assigns accountability | PRD/BRD, gap register, release gate, role policies | Management / GRC | Policy approval, owner assignment, annual and triggered review | Approved policies and review minutes | Annual + change | NOT_EVIDENCED: no signed management record |
+| CC3 Risk assessment | Risks are identified, assessed and owned | Gap/security register, threat-sensitive tests | Security lead | Repository and risk-register review | Risk register and remediation tickets | Quarterly | PARTIAL: no formal fraud/vendor/BCP treatment |
+| CC4 Monitoring | Activities and control exceptions are monitored | Security events, metrics, CI, readiness endpoints | Operations / Security | Alert sample, event retention review, ticket closure | CI logs, alert records, incident tickets | Continuous/weekly | PARTIAL: hosted alert routing not measured |
+| CC5 Control activities | Preventive/detective controls are enforced | RLS, role checks, approval rechecks, release gate | Engineering / Security | Mutation and authorization test | Test logs and migration hashes | Per change | CODE_EVIDENCE for local CI |
+| CC6-1 Identity | Authorized identities access assigned resources | TOTP/OIDC contract, server sessions, role/matter checks | IAM owner | Sign-in, MFA, revocation, JML test | IdP config, session and access-review exports | Quarterly + each change | BLOCKED_EXTERNAL: production IdP policy absent |
+| CC6-2 Privileged access | Privileged access is restricted and reviewed | Platform role, no-firm platform actor, migration/app roles | IAM / Platform | Role inventory and login-role test | Role grants and access review | Quarterly | PARTIAL: hosted review absent |
+| CC6-3 Encryption | Sensitive data is protected in transit and at rest | HTTPS headers, AES-GCM document encryption, secret preflight | Security / Platform | Encryption and key-custody test | Encryption test, KMS/vendor evidence | Per release + annual | PARTIAL: key custody/rotation not evidenced |
+| CC6-4 Audit integrity | Security/audit events are protected | Append-only audit design and database controls | Engineering / Security | Direct-write/audit mutation test | Audit exports and test evidence | Per change + monthly | PARTIAL: retention and hosted immutability absent |
+| CC7-1 Vulnerability management | Vulnerabilities are detected and remediated | CodeQL, gitleaks, npm audit, Trivy | Security / Engineering | Scan policy, ticket SLA, retest | Scan reports and tickets | Per build + monthly | PARTIAL: no formal hosted scan/SLAs |
+| CC7-2 Incident response | Security incidents are detected and handled | Security event logs, fail-closed startup | Operations / Security | Tabletop and incident drill | Timeline, tickets and corrective actions | Annual + incidents | NOT_EVIDENCED |
+| CC7-3/CC7-4 Monitoring/remediation | Anomalies are escalated and resolved | Metrics, readiness, alert route implementation | Operations | Alert delivery test and closure sample | Alert/incident records | Continuous/weekly | BLOCKED_EXTERNAL: collector and routing unapproved |
+| CC8 Change management | Changes are reviewed and deployable only by approval | PR, CI, migration/rollback, release gate | Engineering | Branch protection, review and deployment evidence | PRs, CI logs, deploy IDs | Every change | PARTIAL: branch protection snapshot absent |
+| CC9 Vendors | Providers and subprocessors are assessed | Provider mode contracts and adapter boundaries | Management / Legal | Due diligence, contract, SOC report review | Vendor register and contracts | Annual + onboarding | NOT_EVIDENCED |
+| A1 Availability | Service recovery objectives are met | Health/readiness, worker leases, backup scripts | Platform / Operations | Restore and RTO/RPO exercise | Restore log, monitor, backup/PITR evidence | Quarterly + release | BLOCKED_EXTERNAL |
+| PI1 Processing integrity | Transactions and approvals remain accurate | Approval rechecks, idempotency, reconciliation | Product / Finance | Golden and replay tests | Test outputs and exception reports | Per change + monthly | PARTIAL: hosted operation absent |
+| C1 Confidentiality | Data is classified and restricted | RLS, matter wall, encrypted blobs, scoped exports | Security / Legal | Tenant/restricted-matter negative tests | RLS tests and access samples | Per change + quarterly | PARTIAL: classification and review absent |
+| P1-P8 Privacy | Notice, consent and rights are governed | Waitlist/portal consent and retention code | Privacy / Legal | Notice review, DSR/erasure test | Notice, consent, DSR records | Quarterly + request | PARTIAL/BLOCKED_EXTERNAL |
+
+No row is auditor-verified until an independent reviewer inspects the artifact and operating period.

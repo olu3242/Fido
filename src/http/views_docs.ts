@@ -66,7 +66,7 @@ export function home(c: Center, v: Viewer): Html {
   return shell(c, v, 'home', html`<header class="ph dc-hero"><p class="dc-kick">Fido Documentation Center</p><h1>Product, procedures and releases</h1>
     <p>Guides for each role, standard operating procedures, the AI agent workforce and the release record, built from the repository and checked on every change.</p></header>
     ${searchForm(navCategories(c, v))}
-    ${v.kind === 'anon' ? html`<aside class="dc-note"><p><strong>Published documentation appears here once a reviewer approves it.</strong> ${vis.length ? '' : 'Nothing has been approved for public release yet.'} Staff can <a href="/app/sign-in">sign in</a> to read drafts and internal procedures their role allows.</p></aside>`
+    ${v.kind === 'anon' ? html`<aside class="dc-note"><p><strong>Published documentation appears here once a reviewer approves it.</strong> ${vis.length ? '' : 'Nothing has been approved for public release yet.'} ${v.publicSite ? '' : html`Staff can <a href="/app/sign-in">sign in</a> to read drafts and internal procedures their role allows.`}</p></aside>`
       : drafts ? html`<aside class="dc-note"><p><strong>${drafts} draft${drafts === 1 ? '' : 's'} visible to you.</strong> Drafts are generated from the repository and have not been approved for publication; anonymous visitors cannot see them.</p></aside>` : ''}
     <ul class="dc-cats">${cats.map(k => html`<li class="dc-rv"><a href="/docs/${k}"><h2>${CATEGORY_INFO[k].title}</h2><p>${CATEGORY_INFO[k].blurb}</p>
       <small>${k === 'readiness' ? 'Live status · platform admins' : `${vis.filter(d => d.category === k).length} article${vis.filter(d => d.category === k).length === 1 ? '' : 's'}`}</small></a></li>`)}</ul>

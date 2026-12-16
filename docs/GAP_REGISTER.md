@@ -2,6 +2,8 @@
 
 As of 2026-12-10, branch `claude/optimistic-meitner-9s7eae`.
 
+Updated 2026-12-16 for PR #20 Task Overview and PR #21 preliminary SOC 2 readiness. PR #20 and PR #21 remain separate drafts; neither merge nor production activation is implied.
+
 **Status vocabulary**
 - **verified:** an executed test proves it.
 - **schema-only:** tables and RLS exist and tests cover access, but there is no workflow.

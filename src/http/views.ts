@@ -40,7 +40,7 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
   <a class="brand" href="/app"><img src="${mark}" alt="">Fido</a>
   <div class="who"><strong>${a.name}</strong><small>${a.title ?? ''} · ${a.firmName}</small>
     <div class="chips">${a.roles.length ? a.roles.map(r => roleChip(r)) : roleChip('platform')}</div>
-    <span class="demo">${o.badge ?? 'Demo persona · synthetic data'}</span></div>
+    <span class="demo">${o.badge ?? 'Demo persona · fictional demo data'}</span></div>
   <nav><ul>
     ${a.workspaces.map((w: Workspace) => html`<li><a class="wsl r-${w}" href="/app/w/${w}" ${o.active === w ? raw('aria-current="page"') : ''}><i aria-hidden="true"></i>${WORKSPACES[w].label}</a></li>`)}
     ${a.firmId ? html`<li><a href="/app/matters" ${o.active === 'matters' ? raw('aria-current="page"') : ''}>Matters</a></li>` : ''}
@@ -54,7 +54,7 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
   ${a && !o.noSearch ? html`<form class="search" role="search" action="/app/search"><label for="q" class="sr">Search matters and documents</label>
     <input id="q" name="q" type="search" placeholder="Search matters, clients, documents" value="${o.q ?? ''}"></form>` : ''}
   ${o.body}
-  <footer class="foot">Synthetic data only · Providers run in mock mode · Not legal advice</footer>
+  <footer class="foot">Fictional demo data · Providers run in mock mode · Not legal advice</footer>
 </main></body></html>`.__html;
 }
 
@@ -66,7 +66,7 @@ export function signInPage(dir: { person_id: string; name: string; firm_id: stri
     ${idp.mock ? html`<form method="post" action="/app/sign-in" class="row"><input type="hidden" name="provider" value="mock"><label class="sr" for="mockemail">Email</label>
       <input id="mockemail" name="email" type="email" placeholder="you@firm.example" required><button class="btn">Test identity sign-in</button></form>
       <p class="note">Test identity provider (mock): staging only, not production authentication, followed by real TOTP MFA. Refused in production.</p>` : ''}
-    ${dir.length ? html`<h2 style="color:#fff">Seeded workspaces</h2><p>Sign in as a fictional persona to see the workspace their roles allow. Every firm, person and matter is synthetic.</p>
+    ${dir.length ? html`<h2 style="color:#fff">Seeded workspaces</h2><p>Sign in as a fictional persona to see the workspace their roles allow. Firms, people and matters here are fictional demo data.</p>
     <p class="note">Demo sign-in for demo firms only, without MFA. Disabled in production.</p>` : ''}
     ${error ? html`<p class="err" role="alert">${error}</p>` : ''}</div>
     ${firms.map(f => html`<h2>${f}</h2><ul class="personas">${dir.filter(d => d.firm === f).map(d => html`<li>
@@ -122,7 +122,7 @@ export function ownerView(d: any) {
   ${kpiRow([kpi('Open matters', d.matters.length, 'you can see'), kpi('Restricted matters (no access)', d.restrictedHidden, 'counted, not shown', 'info'),
     kpi('Stale approvals', d.staleCaught, 'caught after evidence changed', d.staleCaught ? 'warn' : undefined), kpi('Agent proposals', d.agentProposals, 'awaiting review', d.agentProposals ? 'info' : undefined),
     kpi('Missing owner or next action', d.br1.length, d.br1.length ? 'needs attention' : 'none', tone(d.br1.length)), waitingKpi(d.clients)])}
-  <p class="hint">Restricted matters are counted, not shown. Owners open them only with an explicit grant.</p>
+  <p class="hint">Restricted matters are counted, not shown. Owners open them only with an explicit grant. <a href="/app/tasks">Open the task overview</a></p>
   <div class="pa-grid">
     <section class="card">${head('By stage', html`<span class="hint">${open} open</span>`)}${meters(stages.map(([s, v]) => ({ label: STAGE[s] ?? s, n: v })), open, 'Open matters by stage', 'No open matters.')}</section>
     <section class="card">${head('AI controls', tag(d.agentsPaused ? 'Paused' : 'Enabled', d.agentsPaused ? 'warn' : 'ok'))}<p>Agents propose; people decide. Pausing stops new proposals for the whole firm, and the manual workflow always stays available.</p>
@@ -152,7 +152,7 @@ export function lawyerView(d: any) {
   <section class="card">${head('Candidate deadlines to confirm', n(d.deadlines))}${d.deadlines.length ? html`<ul class="list">${d.deadlines.map((x: any) => html`<li><a href="/app/matters/${x.matter_id}#deadlines">${x.number}</a> ${x.title} · <b>${x.due_on}</b>
     <small>${tag('Candidate · unverified', 'warn')} ${x.doc_title} r${x.source_revision}, ${x.source_location}</small></li>`)}</ul>` : html`<p class="empty">No candidate deadlines.</p>`}</section></div>
   <section class="card">${head('My matters', n(d.matters))}${matterTable(d.matters, 'No current assignments.')}</section>
-  <section class="card">${head('My tasks', n(d.tasks))}${tasksList(d.tasks)}</section>`);
+  <section class="card">${head('My tasks', html`${n(d.tasks)} <a href="/app/tasks">Task overview</a>`)}${tasksList(d.tasks)}</section>`);
 }
 export function intakeView(d: any) {
   return page('Intake queue', 'Inquiries you own and agent summaries to check.', html`
