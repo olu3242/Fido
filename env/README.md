@@ -30,7 +30,7 @@ file declares.
 | Trust bank feeds | `trust-bank-feed` | `FIDO_BANK_FEED_MODE` | mock only; live refused | a selected, verified bank-feed provider (none chosen) |
 | E-signature (DocuSign) | `signing-docusign` | `FIDO_SIGNING_MODE` | mock | demo account, JWT grant consent, Connect secret |
 | AI drafting (Anthropic) | `ai-anthropic` | `FIDO_AI_MODE` | mock locally; `off` observed on PostgreSQL staging | API key, evaluation run, `anthropic` in `FIDO_LIVE_PROVIDERS` |
-| Worker and schedules | `worker-cron` | `FIDO_WORKER`, `FIDO_WORKER_EXPECTED`, `CRON_SECRET`, cadence contract | Staging cron key is configured; previous head lacked a worker heartbeat. Native `fido-worker` Schedule and runtime-specific readiness require deployment/activation evidence | Correct Preview branch activation, authenticated invocation, recurring cadence and durable queue/recovery acceptance |
+| Worker and schedules | `worker-cron` | `FIDO_WORKER`, `FIDO_WORKER_EXPECTED`, `CRON_SECRET`, cadence contract | `fido-staging` implementation `20d3123`: authenticated native Schedule invocation changed readiness 503 → 200; intended Preview schedule activated at 22:28 UTC on 2026-12-16 | Observe actual recurring cadence and complete authenticated durability/queue/recovery acceptance |
 | Metrics and alerts | `observability` | tokens set or blank | off | scrape token, alert endpoint |
 
 ## Rules
@@ -61,3 +61,11 @@ Native Schedules replace the legacy build-output `crons` list. New static Previe
 select the project and Preview branch explicitly before activation or invocation. See the scoped procedure
 and authenticated management context in `docs/RUNBOOK.md` and [Vercel's management guide](https://vercel.com/docs/schedules/manage).
 No schedule activation, provider enablement or production approval is implied by these templates.
+
+Observed staging evidence, 2026-12-16: implementation `20d312395117da3218c789103c06a16fedec54e0` at
+`fido-staging-li55dscrj-eduradiusllc.vercel.app` reports PostgreSQL health 200 and readiness 200 after
+authenticated manual invocation. At 22:27:23 UTC, the last successful invocation was 29 seconds old under
+the 90000-second daily window. Native `fido-worker` Schedule `sch_01MA0FA50X9F3BEWZM6J7NB0AW` was activated
+at 22:28 UTC only for `fido-staging`, branch `integration/b07-b10-readiness`, namespace `default`.
+Recurring execution has not yet been observed; no production or ephemeral `fido` schedule was activated.
+Exact implementation CI and hosted proof are in `docs/RELEASE_CERTIFICATION.md` and EV-025/EV-026.
