@@ -7,11 +7,13 @@
 // Refuses to ship the internal visual archive, masters, secrets or tests.
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
+import { schedulerContract, schedulesConfig } from '../src/ops/scheduler.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const OUT = join(ROOT, '.vercel/output');
 const FN = join(OUT, 'functions/index.func');
+const scheduler = schedulerContract();
 const FORBIDDEN = [/\.zip$/i, /masters\//i, /\.psd$/i, /(^|\/)\.env/i, /\.key$/i, /\.pem$/i, /(^|\/)tests?\//i, /(^|\/)assets\/fido\/archive/i];
 const walk = d => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
 
@@ -29,13 +31,20 @@ mkdirSync(join(FN, 'landing'), { recursive: true });
 cpSync(join(ROOT, 'landing/index.html'), join(FN, 'landing/index.html'));
 writeFileSync(join(FN, 'package.json'), JSON.stringify({ type: 'module', private: true }));
 writeFileSync(join(FN, 'index.mjs'), "export { default } from './src/vercel.ts';\n");
+writeFileSync(join(FN, 'worker-schedule.json'), JSON.stringify({ schema: 1, ...scheduler }, null, 2));
 
 // Production dependencies only (no TypeScript, test or build tooling).
-const deps = execFileSync('npm', ['ls', '--omit=dev', '--all', '--parseable'], { cwd: ROOT, encoding: 'utf8' })
+// Windows cannot exec a .cmd shim directly. Invoke the installed npm JavaScript CLI
+// through Node, without a shell or changing dependency resolution on Unix builders.
+const npmCommand = process.platform === 'win32' ? process.execPath : 'npm';
+const npmArgs = process.platform === 'win32'
+  ? [process.env.npm_execpath || join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')]
+  : [];
+const deps = execFileSync(npmCommand, [...npmArgs, 'ls', '--omit=dev', '--all', '--parseable'], { cwd: ROOT, encoding: 'utf8' })
   .split('\n').filter(p => p.includes('node_modules'));
 for (const p of deps) cpSync(p, join(FN, relative(ROOT, p)), { recursive: true, dereference: true });
 
-const shipped = [...walk(join(OUT, 'static')), ...walk(FN).filter(p => !p.includes('/node_modules/'))].map(p => relative(OUT, p));
+const shipped = [...walk(join(OUT, 'static')), ...walk(FN).filter(p => !relative(FN, p).split(/[/\\]/).includes('node_modules'))].map(p => relative(OUT, p).replaceAll('\\', '/'));
 const bad = shipped.filter(f => FORBIDDEN.some(r => r.test(f)));
 if (bad.length) { console.error(JSON.stringify({ level: 'fatal', msg: 'internal files in build output', bad })); process.exit(1); }
 
@@ -52,8 +61,8 @@ writeFileSync(join(OUT, 'config.json'), JSON.stringify({
     { handle: 'filesystem' },
     { src: '^/(.*)$', dest: '/index' },
   ],
-  // Hobby plans allow one run a day; on Pro set FIDO_CRON_SCHEDULE (e.g. "*/5 * * * *").
-  crons: [{ path: '/cron/tick', schedule: process.env.FIDO_CRON_SCHEDULE ?? '17 7 * * *' }],
+  // Static Preview schedules start inactive. Activation and observed recurring executions are separate evidence.
+  schedules: schedulesConfig(scheduler),
 }, null, 2));
 
 if (process.env.FIDO_MIGRATE_ON_BUILD === '1') {

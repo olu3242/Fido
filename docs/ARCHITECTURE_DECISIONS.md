@@ -1,5 +1,7 @@
 # Architecture decisions
 
+Current integration baseline: PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35`, 2026-12-16. Dated context below is historical where explicitly marked; current source, verification and deployment results are in `RELEASE_CERTIFICATION.md`. Approved public Documentation Center articles are unchanged.
+
 ## ADR-001 Stack stays TypeScript + PostgreSQL, server-rendered, no build step (accepted)
 - **Context:** The repository already runs on Node 22 native TypeScript with `pg`/PGlite behind one `Db` interface, and serves HTML from the server through a tagged template. The master prompt forbids silently switching to Next.js or Supabase. The user's default stack names Next.js + Supabase.
 - **Decision:** Keep the existing stack.
@@ -94,8 +96,9 @@
 - The agent worker is a long-running process with heartbeats; documents live in an encrypted local store. Serverless-only platforms (for example Vercel functions) do not fit without a queue-triggered worker and an object-storage adapter. A container host with volumes (for example Railway) fits as built. No host is selected; no deploy was made.
 - Superseded: the owner approved Vercel. Railway configs were removed; the container image stays for local and CI use only.
 
-## ADR-016 The worker is a separate process; the web service is the only migrator (accepted, B14)
+## ADR-016 The worker is a separate process; the web service is the only migrator (accepted for resident/container execution, B14)
 - `src/worker.ts` runs the outbox/agent loop; it waits for every migration file to be applied (`FIDO_WORKER_SCHEMA_WAIT_MS`) and never migrates. Both processes drain on SIGTERM; the worker awaits its in-flight tick. Rollback is image rollback; migrations are additive so the previous image runs on the newer schema.
+- Vercel uses bounded scheduled/after-write drains instead of this resident process (ADR-020/ADR-024). The Dockerfile remains a local/CI path and is not used by Vercel deployment.
 
 ## ADR-017 Live providers need an explicit approval list (accepted, B13)
 - A live adapter refuses to construct unless its name is in `FIDO_LIVE_PROVIDERS` and its credentials are present; preflight names what is missing. Mock and redirects never count as confirmation. LawPay has no adapter until its contract is verified.
@@ -114,7 +117,7 @@
   - The in-process state that remains is caches only: the pool, metric deltas flushed at most every 5 s, and the DocuSign token.
 - **Durable work without a long-running process:**
   - Jobs stay in the PostgreSQL outbox with leases, bounded retries, dead letters and idempotency keys.
-  - They are drained by (a) authenticated Vercel Cron (`/cron/tick`, `Authorization: Bearer $CRON_SECRET`, time-budgeted, recorded in `worker_runs`) and (b) a single-flight after-write drain kept alive with `waitUntil`.
+  - They are drained by (a) native Vercel Schedule `fido-worker` targeting `GET /cron/tick` with `Authorization: Bearer $CRON_SECRET`, time-budgeted and recorded in `worker_runs`, and (b) a single-flight after-write drain kept alive with `waitUntil`. The original legacy `crons` declaration is replaced by `schedules` (ADR-024).
   - Leases make concurrent drains safe (SV-03).
 - **Migrations:** each file runs in its own transaction under `pg_advisory_xact_lock`. Concurrent cold starts apply each file once. `FIDO_MIGRATE=build` makes the function only check for missing migrations.
 - **Connections:** pool max 3 per instance on Vercel; a pooled (transaction-mode) connection string is required. A separate login role (DATABASE_APP_URL) means `RESET ROLE` cannot escalate (S7).
@@ -125,24 +128,24 @@
 - **Limits checked against Vercel:**
   - Request body is 4.5 MB, so uploads are capped at 4 MB.
   - Function duration is set by FIDO_MAX_DURATION_S (default 60 s).
-  - Hobby allows cron at most once a day (daily 07:17 UTC); more frequent cron needs Pro.
-  - Hobby is for non-commercial use, so a pilot with paying firms needs Pro.
+  - The original platform review selected daily 07:17 UTC. That cadence remains unchanged; current Schedules limits, commercial-plan eligibility and any cadence change need review before a pilot commitment.
 - **Database and storage provider:** Supabase was evaluated:
   - It offers PostgreSQL 15+ with RLS, a transaction-mode pooler (Supavisor), private Storage buckets, point-in-time recovery on paid plans, and branches for isolated staging.
   - Fido needs only plain PostgreSQL. It does not use Supabase Auth, PostgREST or Storage; documents stay in PostgreSQL behind RLS and app-layer encryption. This keeps the provider replaceable (for example Neon).
-  - **Not provisioned:** this waits on owner approval.
+  - This was a historical vendor evaluation, not a statement that all staging infrastructure is absent. Separate `fido-staging` now has PostgreSQL, a restricted request login and encrypted database storage; `fido` Preview remains ephemeral PGlite. Hosted transaction/recovery and production-provider approval remain separate acceptance.
 - **Consequences:**
   - Document size is limited by the request body and database size. Large-file object storage needs a separate decision.
-  - Interval scheduling on Hobby is daily plus after-write; interactive latency for queued agent work comes from the after-write drain.
+  - The default cadence is daily plus after-write; interactive latency for queued work comes from the after-write drain. Neither mechanism by itself establishes a hosted recurring-operation or recovery result.
   - The persistent worker (`src/worker.ts`) remains for container hosts and tests.
 
-## ADR-021 Git deployments and the production branch (accepted 2026-12-11; Vercel Git link pending in the dashboard)
-- Vercel treats a Git deployment from the repository's default branch as production. The only branch, `claude/optimistic-meitner-9s7eae`, is the default, so every Git build becomes a production target. The guard refuses it (verified), but no protected preview exists yet.
-- **Proposal:**
+## ADR-021 Git deployments and the production branch (accepted 2026-12-11; historical setup completed)
+- **Historical context:** the repository initially had only the default branch `claude/optimistic-meitner-9s7eae`, so its Git builds targeted production and were refused by the release gate. That historical absence of a protected Preview no longer describes the current integration.
+- **Original setup sequence (retained as history):**
   1. Create `main` from the certified commit and set it as the project's production branch.
   2. `git.deploymentEnabled` is `main: true, "claude/*": true, "*": false`: the implementation branch builds once the project is Git-linked. Until `main` is the production branch, those builds target production and fail closed (`FIDO_E_RELEASE_GATE`); after it, they are protected previews.
   3. Do not change the GitHub default branch or merge without owner approval.
-- **Status:** `main` created at `9133550` (CI green) with owner approval. Production deployment `dpl_2gWeo5gpzdKfCBeNLe7Wp87VZyqW` is built from `main` and fails closed at the release gate. The Vercel project is not Git-linked, and no available tool links it or sets its production branch, so that step is done in the dashboard (Settings → Git → connect `olu3242/Fido`; Settings → Environments → Production → branch `main`). Work reaches `main` only through reviewed pull requests.
+- **Historical proof:** `main` was created at `9133550` with owner approval; production deployment `dpl_2gWeo5gpzdKfCBeNLe7Wp87VZyqW` failed closed at the release gate.
+- **Current status:** the projects are Git-linked and have protected Preview deployments; `main` is the production branch, while PR #23's integration branch is deployed as Preview. Repository branch deployment rules still govern automatic builds; use the supported explicit Preview path when needed. Preserve separate `fido`/`fido-staging` configurations, current CI/review gates and `FIDO_E_RELEASE_GATE`. No merge, production promotion or default-branch change is implied.
 
 ## ADR-022 Liveness, readiness and fail-closed startup (accepted)
 - A function instance that cannot serve safely stays alive and is never ready. `/healthz` returns 200 `{alive:true, ready:false, codes}`; `/readyz` returns 503 `{ready:false, codes}`; every other function route returns 503 with the code (JSON, or a short HTML page for browsers that says nothing was submitted). The marketing page `/` is static and still renders, without a form token, so the waitlist cannot be submitted; its POST returns 503. Landing assets are served by the CDN.
@@ -163,3 +166,13 @@
   - revokes the request role's rights on `schema_migrations` and `worker_heartbeats`, which only the owner connection uses;
   - replaces `trust_recon_matches`'s unique constraint with an equivalent primary key.
 - The map and the end-to-end flow are in `DATA_ARCHITECTURE.md`.
+
+## ADR-024 Scheduled invocation health differs from resident worker heartbeat (implementation contract, 2026-12-16)
+
+- **Problem:** the previous PostgreSQL Preview was operationally unready solely for no heartbeat. A resident worker's 120-second freshness rule cannot describe an idle daily serverless schedule. Staging already has `CRON_SECRET`; removing checks or changing provider/release gates is not a correction.
+- **Schedule:** shared `src/ops/scheduler.ts` defines native `fido-worker`, `GET /cron/tick`, default `17 7 * * *` in UTC. Build Output API `schedules` replaces the legacy `crons` list; the existing authenticated bounded drain remains. See [configuration](https://vercel.com/docs/schedules/configuration) and [migration guidance](https://vercel.com/docs/schedules/migrate-from-cron-jobs), checked 2026-12-16.
+- **Node:** `FIDO_WORKER_EXPECTED=1` retains the resident heartbeat requirement of 120 seconds.
+- **Vercel:** expected work requires a recent successful durable `worker_runs` record with trigger `cron`. Missing, latest failed or stale runs fail readiness. After-write/manual trigger records cannot supply scheduler freshness. A current in-flight invocation may use a still-fresh prior success only within function duration plus 60 seconds; a hung invocation fails closed.
+- **Cadence contract:** `FIDO_CRON_MAX_AGE_S` defaults to 90000 (25 hours) for the unchanged daily expression only; an explicit default-daily allowance cannot be below 86400. Custom numeric five-field expressions require an explicit bound of 60–2764800 seconds. Build output includes nonsecret `worker-schedule.json`; runtime schedule/window overrides must match that baked metadata, otherwise checks fail closed until rebuilt. The allowance must match the approved operational cadence.
+- **Evidence boundary:** Preview schedules need explicit activation. A successful manually invoked Schedule can prove authenticated route execution and invocation freshness, but not enabled recurring cadence. The [management procedure](https://vercel.com/docs/schedules/manage) distinguishes these actions. An existing authenticated API context can inspect the target branch; activation/execution still need actual verification. No new hosted pass is asserted here.
+- **Verification:** runtime-specific readiness, latest-failure/stale/hung invocation and invalid-contract regressions, plus build/smoke checks. Exact final results and deployment evidence belong in `RELEASE_CERTIFICATION.md`; authenticated hosted persona/restart/backup acceptance remains separate.

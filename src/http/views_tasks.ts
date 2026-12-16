@@ -71,7 +71,7 @@ export function taskOverviewView(d: TaskOverview): Html {
     kpi('Due today', T.today, T.today ? 'need attention today' : 'none', T.today ? 'warn' : undefined),
     kpi('Due in 7 days', T.week, 'after today'),
     kpi('Unassigned', T.unassigned, T.unassigned ? 'no one owns them' : 'every task has an owner', T.unassigned ? 'warn' : 'ok'),
-    kpi('Completed this week', T.doneWeek, T.onTimePct === null ? 'no dated tasks done in 30 days' : `${T.onTimePct}% on time over 30 days (${T.onTimeOf} dated)`, T.onTimePct !== null && T.onTimePct < 80 ? 'warn' : undefined),
+    kpi('Completed, last 7 days', T.doneWeek, T.onTimePct === null ? 'no dated tasks done in 30 days' : `${T.onTimePct}% on time over 30 days (${T.onTimeOf} dated)`, T.onTimePct !== null && T.onTimePct < 80 ? 'warn' : undefined),
   ])}
   ${firm && d.restrictedHidden ? html`<p class="hint">${d.restrictedHidden} restricted matter${d.restrictedHidden === 1 ? ' is' : 's are'} counted, not shown. Their tasks are not included.</p>` : ''}
   <div class="pa-grid">

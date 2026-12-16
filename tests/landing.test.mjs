@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { world } from './helpers.ts';
 import { createApp } from '../src/http/server.ts';
+import { AGENTS } from '../src/agents/registry.ts';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -131,7 +132,9 @@ test('landing lifecycle, role, agent and trust interactions remain accessible', 
   assert.equal(await page.textContent('#agent-spec h3'), 'Deadline agent');
   await page.fill('#agent-search', '');
   await page.click('.agent-filter[data-filter="planned"]');
-  assert.ok(await page.$$eval('#agent-list [data-agent]', e => e.length) >= 1);
+  assert.equal(await page.$$eval('#agent-list [data-agent]', e => e.length), 0, 'all runtime agents are already implemented in the synthetic demo');
+  assert.match(await page.textContent('#agent-spec'), /All 13 registry agents are implemented/);
+  await page.click('.agent-filter[data-filter="demo"]');
   assert.equal(await page.$$eval('#agent-list [aria-current="true"]', e => e.length), 1, 'filter marks one selected agent');
 
   assert.equal(await page.$$eval('.sec-card', e => e.length), 7);
@@ -148,6 +151,119 @@ test('landing lifecycle, role, agent and trust interactions remain accessible', 
   assert.equal(await page.inputValue('#note'), 'instant');
 
   assert.equal((await page.getAttribute('a[href="#pilot"]', 'href')), '#pilot');
+  await page.close();
+});
+
+test('lifecycle snap navigation, cascading substeps and revision reapproval work at supported widths', async () => {
+  const { page, errors } = await open({ width: 390, height: 844 }, { reducedMotion: 'reduce' });
+  const titles = ['Intake', 'Conflict', 'Engagement', 'Work & Time', 'Billing', 'Closure'];
+  for (const width of [390, 768, 1360]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (let k = 0; k < titles.length; k++) {
+      await page.click(`#life-tab-${k + 1}`);
+      assert.equal(await page.textContent('#life-title'), titles[k]);
+      assert.equal(await page.$$eval('.life-tab', tabs => tabs.filter(tab => tab.tabIndex === 0).length), 1, 'tab list has one tab stop');
+      assert.equal(await page.locator('#life-substeps details').count(), 3);
+      const substep = page.locator('#life-substeps details').first();
+      await substep.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await substep.getAttribute('open'), '');
+      assert.equal(await substep.locator('p').isVisible(), true);
+      await page.keyboard.press('Space');
+      assert.equal(await substep.getAttribute('open'), null);
+    }
+    await page.focus('#life-tab-6'); await page.keyboard.press('ArrowRight');
+    assert.equal(await page.textContent('#life-title'), 'Intake');
+    await page.keyboard.press('End');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'life-tab-6');
+    assert.equal(await page.$eval('.life-tabs', el => getComputedStyle(el).scrollSnapType), 'x mandatory');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 1));
+  }
+  await page.locator('#revision-sim summary').focus(); await page.keyboard.press('Enter');
+  await page.click('#revision-run');
+  assert.equal(await page.isDisabled('#revision-effect'), true, 'changed evidence locks the command');
+  assert.equal(await page.isDisabled('#revision-reapprove'), false);
+  assert.match(await page.textContent('#revision-history'), /Revision 1 approved.*decision retained/);
+  await page.click('#revision-reapprove');
+  assert.equal(await page.isDisabled('#revision-effect'), false, 'eligible reapproval unlocks the synthetic command');
+  assert.match(await page.textContent('#revision-history'), /reviewed and approved revision 2/);
+  await page.click('#revision-effect');
+  assert.match(await page.textContent('#revision-status'), /approved revision 2.*No matter state changed/);
+  await page.click('#revision-reset');
+  assert.equal(await page.isDisabled('#revision-reapprove'), true);
+  assert.equal(await page.locator('#revision-history li').count(), 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('role carousel snaps, wraps and keeps configurator state through keyboard navigation', async () => {
+  const { page } = await open({ width: 390, height: 844 }, { reducedMotion: 'reduce' });
+  await page.selectOption('#role', 'manager'); await page.selectOption('#tpl', 'imm'); await page.selectOption('#note', 'instant');
+  const roles = ['owner', 'manager', 'attorney', 'intake', 'paralegal', 'finance', 'client'];
+  await page.focus('#role-owner');
+  for (const key of roles) {
+    assert.equal(await page.getAttribute(`#role-${key}`, 'aria-selected'), 'true');
+    assert.equal(await page.getAttribute('#role-panel', 'aria-labelledby'), `role-${key}`);
+    assert.ok((await page.textContent('#role-cannot')).length > 20);
+    assert.ok((await page.textContent('#role-ai')).length > 20);
+    assert.equal(await page.$$eval('.role-tab', tabs => tabs.filter(tab => tab.tabIndex === 0).length), 1);
+    await page.keyboard.press('ArrowRight');
+  }
+  assert.equal(await page.getAttribute('#role-owner', 'aria-selected'), 'true', 'arrow navigation wraps');
+  await page.click('#role-prev'); assert.equal(await page.textContent('#role-title'), 'Clients');
+  await page.click('#role-next'); assert.equal(await page.textContent('#role-title'), 'Owners and managing partners');
+  assert.equal(await page.$eval('.role-tabs', el => getComputedStyle(el).scrollSnapType), 'x mandatory');
+  await page.click('#life-tab-5');
+  assert.deepEqual(await page.$$eval('#role, #tpl, #note', controls => controls.map(el => el.value)), ['manager', 'imm', 'instant']);
+  await page.reload();
+  assert.deepEqual(await page.$$eval('#role, #tpl, #note', controls => controls.map(el => el.value)), ['manager', 'imm', 'instant']);
+  assert.equal(await page.locator('.cfg-previous').count(), 0, 'reduced motion leaves no animated snapshot');
+  await page.close();
+});
+
+test('agent explorer matches all runtime definitions and separates synthetic availability from planned live use', async () => {
+  const { page } = await open({ width: 1360, height: 900 }, { reducedMotion: 'reduce' });
+  assert.deepEqual(await page.$$eval('#agent-list [data-agent]', buttons => buttons.map(b => b.dataset.agent)), AGENTS.map(a => a.key));
+  for (const agent of AGENTS) {
+    await page.click(`#agent-list [data-agent="${agent.key}"]`);
+    assert.equal(await page.textContent('#agent-spec h3'), agent.name);
+    assert.equal(await page.textContent('#agent-spec dd:first-of-type'), agent.triggers.join(', '));
+    assert.equal(await page.textContent('#agent-spec .st'), 'In demo build');
+    assert.ok((await page.textContent('#agent-spec dd:nth-of-type(3)')).length > 3);
+  }
+  await page.click('.agent-filter[data-filter="demo"]');
+  assert.equal(await page.locator('#agent-list [data-agent]').count(), AGENTS.length);
+  await page.click('.agent-filter[data-filter="planned"]');
+  assert.equal(await page.locator('#agent-list [data-agent]').count(), 0);
+  assert.match(await page.textContent('#agent-spec'), /Live provider use remains separately gated/);
+  await page.click('.agent-filter[data-filter="all"]');
+  await page.fill('#agent-search', 'no-such-runtime-agent');
+  assert.match(await page.textContent('#agent-spec h3'), /No matching agents/);
+  assert.equal(await page.textContent('#agent-results'), '0 matching agents');
+  await page.fill('#agent-search', '');
+  assert.equal(await page.locator('#agent-list [data-agent]').count(), 13);
+  assert.equal(await page.locator('#agent-list [aria-current="true"]').count(), 1);
+  await page.close();
+});
+
+test('governance highlights and configurator crossfade stay within the interaction motion budget', async () => {
+  const { page } = await open({ width: 1360, height: 900 });
+  await page.click('#life-tab-3');
+  const timings = await page.$$eval('#life-governance > span', spans => spans.map(el => ({ duration: getComputedStyle(el).animationDuration, delay: getComputedStyle(el).animationDelay })));
+  assert.deepEqual(timings, [{ duration: '0.22s', delay: '0s' }, { duration: '0.22s', delay: '0.22s' }, { duration: '0.22s', delay: '0.44s' }]);
+  const fade = await page.evaluate(() => {
+    const select = document.querySelector('#role'); select.value = 'manager'; select.dispatchEvent(new Event('change', { bubbles: true }));
+    const snapshot = document.querySelector('.cfg-previous');
+    return { hidden: snapshot?.getAttribute('aria-hidden'), inert: snapshot?.inert, duration: snapshot && getComputedStyle(snapshot).animationDuration };
+  });
+  assert.deepEqual(fade, { hidden: 'true', inert: true, duration: '0.22s' });
+  await page.waitForFunction(() => !document.querySelector('.cfg-previous'));
+  assert.match(await page.textContent('#out'), /Practice manager dashboard/);
+  for (const card of await page.locator('.sec-card').all()) {
+    await card.locator('summary').focus(); await page.keyboard.press('Enter');
+    assert.equal(await card.getAttribute('open'), '');
+    await page.keyboard.press('Space'); assert.equal(await card.getAttribute('open'), null);
+  }
   await page.close();
 });
 

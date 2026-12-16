@@ -2,6 +2,16 @@
 
 Scope: synthetic demo workspaces only. This is an internal engineering assessment, **not** an independent penetration test or audit. No SOC 2 or ISO claim is made.
 
+## B07–B10 integration evidence (2026-12-16)
+
+The new findings and corrections are S14–S18 in `GAP_REGISTER.md`: restricted task access and completion metrics, current agent governance/lease publication, exact evaluation cases, late provider usage and task validation/repair/locking. The full closeout regression also verifies delegated paralegal work without granting matter/document access. New definer helpers use `search_path = public, pg_temp`, revoke PUBLIC execution, and are tested against temporary-table shadowing. Final full-suite/CI results are in `RELEASE_CERTIFICATION.md`; these are internal synthetic tests, not independent certification.
+
+`scripts/load.ts`, 25 concurrent users for 30 seconds on a separate local PostgreSQL 18 test database: **8,719 requests**, **290 req/s**, p50 **79 ms**, p95 **166 ms**, p99 **211 ms**, max **545 ms**, **zero 5xx, unexpected 4xx or transport errors**. Eight synthetic persona sessions exercised 31 distinct paths. All repository load targets passed (p95 ≤500 ms, p99 ≤1500 ms, throughput ≥50 req/s). This is a small seeded Windows/loopback benchmark, not hosted performance, production capacity or an SLO. Local result: ignored `dist/b07-b10-evidence/local-load.json`.
+
+Landing acceptance: 18 Chromium tests and local 390/768/1360px captures; all 89 asset hashes unchanged, no horizontal overflow/broken visible images. Native keyboard controls, reduced motion, 220ms sequencing/crossfade, accordions and synthetic revision reapproval are tested. This does not replace a full independent WCAG audit, real-device review or hosted browser acceptance.
+
+Read-only GitHub inspection found main unprotected with no repository rulesets (S19, open P1). CI scanners and release gates remain present; enforcement of independent review and required checks needs owner approval/configuration. Separate `fido-staging` has working PostgreSQL and a restricted runtime login, but readiness fails for no worker heartbeat. Hosted authenticated durability/recovery/monitoring and independent penetration testing remain unverified; the available PostgreSQL connection does not close those acceptance items.
+
 ## Performance targets and measured results
 Command: `node scripts/load.ts <base> <users> <seconds>`. The script exits non-zero if any target is missed.
 
@@ -59,5 +69,5 @@ All six fixes were mutation-checked: reverting any one of them makes `tests/secu
 
 **Open critical or high findings: none known.** The following remain before production:
 - an independent penetration test;
-- dependency and container image scanning in CI (no CI pipeline exists yet);
+- retained dependency/container/static/secret scan history and owner-approved branch enforcement (CI scanning is implemented);
 - a review of rate limits under a distributed source.

@@ -162,7 +162,8 @@ select{width:100%;padding:11px 12px;border:1px solid #9aa3b8;border-radius:10px;
 .out::after{content:"";position:absolute;right:-60px;top:-60px;width:200px;height:200px;border-radius:50%;background:radial-gradient(#3447aa,transparent 70%);opacity:.7;pointer-events:none}
 .out h3{color:var(--amber);font-size:13px;letter-spacing:.06em;text-transform:uppercase;margin:16px 0 4px;font-family:var(--sans);font-weight:600}.out h3:first-child{margin-top:0}.out p{margin:0;color:#dfe5f3}
 .out>*{position:relative;z-index:1}
-.out.swap>*{animation:rise .5s var(--ease) both;animation-delay:calc(var(--i,0)*45ms)}
+.out.swap>:not(.cfg-previous){animation:crossfade-in .22s ease both}
+.out>.cfg-previous{position:absolute;inset:26px;z-index:2;pointer-events:none;animation:crossfade-out .22s ease both}
 /* practice areas */
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:32px}
 .area{position:relative;border:1px solid var(--line);border-radius:14px;padding:18px;background:#fff;overflow:hidden;transition:transform .25s var(--ease),box-shadow .25s}
@@ -236,30 +237,33 @@ form{display:grid;gap:10px;max-width:420px;margin-top:18px}input{padding:11px;bo
 .outcome .ic{width:44px;height:44px;border-radius:12px;background:#eef1fa;color:var(--indigo);display:grid;place-items:center;margin-bottom:18px}
 .outcome h3{font-size:24px;margin:0 0 10px}.outcome p{margin:0;color:var(--muted)}
 .life{margin-top:32px;border:1px solid var(--line);border-radius:20px;background:#fff;overflow:hidden;box-shadow:0 18px 44px #13233f14}
-.life-tabs{display:grid;grid-template-columns:repeat(6,1fr);border-bottom:1px solid var(--line)}
-.life-tab{min-height:78px;border:0;border-right:1px solid var(--line);background:#fff;color:var(--muted);font:600 14px var(--sans);cursor:pointer;text-align:left;padding:14px}
+.life-tabs{position:relative;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;scrollbar-width:thin;border-bottom:1px solid var(--line)}
+.life-tab{flex:1 0 150px;scroll-snap-align:start;min-height:78px;border:0;border-right:1px solid var(--line);background:#fff;color:var(--muted);font:600 14px var(--sans);cursor:pointer;text-align:left;padding:14px;transition:background .22s,color .22s}
 .life-tab:last-child{border-right:0}.life-tab b{display:block;font-size:11px;color:var(--indigo);margin-bottom:6px}
 .life-tab[aria-selected=true]{background:var(--navy);color:#fff}.life-tab[aria-selected=true] b{color:var(--amber)}
-.life-panel{display:grid;grid-template-columns:minmax(260px,.85fr) 1.15fr;gap:28px;align-items:center;padding:28px}
+.life-panel{display:grid;grid-template-columns:minmax(260px,.85fr) minmax(0,1.15fr);gap:28px;align-items:start;padding:28px}.life-copy{min-width:0}
+.life-panel.swap,.role-panel.swap{animation:crossfade-in .22s ease both}
 .life-copy h3{font-size:34px;margin:8px 0}.life-copy p{color:var(--muted);min-height:56px}
 .life-status{display:inline-block;font-size:12px;font-weight:600;border:1px solid var(--amber);background:#fff4de;color:#7A4E06;border-radius:99px;padding:4px 9px}
-.governance{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.pill-agent,.pill-human{display:inline-flex;align-items:center;gap:7px;border-radius:99px;padding:7px 10px;font-size:12px;font-weight:600}
+.governance{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.pill-agent,.pill-human,.pill-command{display:inline-flex;align-items:center;gap:7px;border-radius:99px;padding:7px 10px;font-size:12px;font-weight:600}
 .pill-agent{background:#fff4de;color:#7A4E06;border:1px solid var(--amber)}.pill-human{background:#eef1fa;color:#2B3A8C;border:1px solid #c5cbe3}
-.pill-agent svg,.pill-human svg{width:16px;height:16px}.life-actions{display:flex;gap:8px}.btn.sm{padding:8px 14px;font-size:14px}
+.pill-command{background:#e8f4ee;color:#1d6b45;border:1px solid #9fd0b6}.governance.replay>span{animation:governance-step .22s ease both;animation-delay:calc(var(--step)*220ms)}
+.governance svg{width:16px;height:16px}.life-actions,.role-actions,.revision-actions{display:flex;flex-wrap:wrap;gap:8px}.life-actions{margin-top:18px}.role-actions{margin-top:14px}.btn.sm{padding:8px 14px;font-size:14px}
+.life-substeps{display:grid;gap:8px;margin:18px 0}.life-substeps details{margin:0;border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:0 12px}.life-substeps details:nth-child(2){margin-left:8px}.life-substeps details:nth-child(3){margin-left:16px}.life-substeps summary{padding:10px 0;font-size:14px}.life-substeps p{font-size:14px;min-height:0;margin:0 0 12px}.life-substeps details[open] p,.sec-card[open] p{animation:crossfade-in .22s ease both}
 .life-shot{position:relative;margin:0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#fff}
 .life-shot img{width:100%;height:auto}.life-shot figcaption{position:absolute;right:10px;top:10px;font-size:11px;font-weight:600;background:var(--amber);color:var(--navy);padding:3px 8px;border-radius:99px}
-.revision-sim{margin:0;border-top:1px solid var(--line);padding:14px 28px}.revision-sim summary{font-weight:600}.revision-flow ol{margin:12px 0 16px;padding-left:22px;color:var(--muted)}.revision-flow p{color:var(--ink)}
+.revision-sim{margin:0;border-top:1px solid var(--line);padding:14px 28px}.revision-sim summary{font-weight:600}.revision-flow ol{margin:12px 0 16px;padding-left:22px;color:var(--muted)}.revision-flow p{color:var(--ink)}.revision-actions{margin:14px 0}
 .ghost-dark{background:transparent!important;color:var(--navy)!important;border:1px solid var(--navy)!important;box-shadow:none!important}
-.role-explorer{margin-top:28px}.role-tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:thin}.role-tab{flex:none;border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:99px;padding:9px 14px;font:600 13px var(--sans);cursor:pointer}
+.role-explorer{margin-top:28px;min-width:0}.role-tabs{position:relative;display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;padding:4px 2px 12px;scrollbar-width:thin}.role-tab{flex:none;scroll-snap-align:start;border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:99px;padding:9px 14px;font:600 13px var(--sans);cursor:pointer;transition:background .22s,color .22s}
 .role-tab[aria-selected=true]{background:var(--navy);color:#fff;border-color:var(--navy)}.role-panel{min-height:210px;border:1px solid var(--line);border-radius:18px;background:#fff;padding:24px;display:grid;grid-template-columns:.7fr 1.3fr;gap:24px;align-items:start;transition:opacity .18s ease,transform .18s ease}
 .role-panel h3{font-size:26px;margin:0 0 8px}.role-status{color:var(--muted);font-size:13px}.role-panel dl{display:grid;gap:10px;margin:0}.role-panel dl>div{display:grid;grid-template-columns:110px 1fr;border-bottom:1px solid var(--line);padding:8px 0}.role-panel dt{font-weight:600;color:var(--indigo)}.role-panel dd{margin:0;color:var(--muted)}
 .agent-explorer{display:grid;grid-template-columns:minmax(280px,.75fr) 1.25fr;gap:18px;margin-top:32px}.agent-tools{border:1px solid var(--line);border-radius:18px;background:#fff;padding:18px}.agent-tools label{display:block;margin-bottom:6px}.agent-tools input{width:100%;padding:10px 12px;border:1px solid #c9cfdd;border-radius:10px}
 .agent-filters{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}.agent-filter{border:1px solid var(--line);background:#fff;border-radius:99px;padding:7px 10px;font:600 12px var(--sans);cursor:pointer}.agent-filter[aria-pressed=true]{background:var(--indigo);color:#fff;border-color:var(--indigo)}
 .agent-list{list-style:none;margin:0;padding:0;display:grid;gap:7px;max-height:430px;overflow:auto}.agent-list button{width:100%;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:10px 12px;color:var(--ink);cursor:pointer}.agent-list button[aria-current=true]{border-color:var(--indigo);box-shadow:0 0 0 2px #3447aa22}.agent-list small{display:block;color:var(--muted);margin-top:3px}
 .agent-spec{border:1px solid var(--line);border-radius:18px;background:#fff;padding:24px;min-height:430px}.agent-spec h3{font-size:28px;margin:0 0 8px}.agent-spec dl{display:grid;grid-template-columns:150px 1fr;gap:10px;border-top:1px solid var(--line);padding-top:14px}.agent-spec dt{font-weight:600;color:var(--indigo)}.agent-spec dd{margin:0;color:var(--muted)}.proposal-sample{border-left:3px solid var(--amber);background:#fff7e6;padding:12px 14px;border-radius:0 10px 10px 0;margin-top:14px}
-.sec-accordions{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:28px}.sec-card{border:1px solid #ffffff26!important;background:#ffffff12!important;border-radius:14px!important;padding:0 16px!important;color:#fff}.sec-card summary{padding:14px 0;color:#fff}.sec-card summary span{display:flex;align-items:center;gap:9px}.sec-card summary svg{width:20px;height:20px;color:var(--amber)}.sec-card p{color:#dfe5f3!important;margin:0 0 14px!important}
-@media(max-width:900px){.outcomes{grid-template-columns:1fr}.life-tabs{grid-template-columns:repeat(3,1fr)}.life-panel{grid-template-columns:1fr}.agent-explorer{grid-template-columns:1fr}.agent-spec{min-height:300px}.role-panel{grid-template-columns:1fr}.sec-accordions{grid-template-columns:1fr}}
-@media(max-width:600px){.life-tabs{grid-template-columns:repeat(2,1fr)}.life-panel{padding:18px}.life-tab{min-height:68px}.role-panel dl>div{grid-template-columns:1fr}.agent-spec dl{grid-template-columns:1fr}.sec-accordions{grid-template-columns:1fr}}
+.sec-accordions{display:grid;grid-template-columns:repeat(2,1fr);align-items:start;gap:10px;margin-top:28px}.sec-card{border:1px solid #ffffff26!important;background:#ffffff12!important;border-radius:14px!important;padding:0 16px!important;color:#fff}.sec-card:nth-child(even){margin-top:12px}.sec-card summary{padding:14px 0;color:#fff}.sec-card summary span{display:flex;align-items:center;gap:9px}.sec-card summary svg{width:20px;height:20px;color:var(--amber)}.sec-card p{color:#dfe5f3!important;margin:0 0 14px!important}
+@media(max-width:900px){.outcomes{grid-template-columns:1fr}.life-panel{grid-template-columns:1fr}.agent-explorer{grid-template-columns:1fr}.agent-spec{min-height:300px}.role-panel{grid-template-columns:1fr}.sec-accordions{grid-template-columns:1fr}.sec-card:nth-child(even){margin-top:0}}
+@media(max-width:600px){.life-panel{padding:18px}.life-tab{min-height:68px}.role-panel dl>div{grid-template-columns:1fr}.agent-spec dl{grid-template-columns:1fr}.sec-accordions{grid-template-columns:1fr}}
 /* footer */
 footer{background:var(--navy);color:#c9d2e6;padding:56px 0 32px;font-size:14px}
 footer .cols{display:grid;grid-template-columns:1.4fr repeat(3,1fr);gap:28px}
@@ -273,6 +277,9 @@ footer .legal{border-top:1px solid #ffffff1f;margin-top:36px;padding-top:20px;di
 @keyframes pulse{0%{box-shadow:0 0 0 0 #e9ad4999}70%{box-shadow:0 0 0 10px #e9ad4900}100%{box-shadow:0 0 0 0 #e9ad4900}}
 @keyframes dash{to{background-position:20px 0}}
 @keyframes fill{to{width:100%}}
+@keyframes crossfade-in{from{opacity:0}to{opacity:1}}
+@keyframes crossfade-out{from{opacity:1}to{opacity:0}}
+@keyframes governance-step{from{opacity:.55;box-shadow:0 0 0 3px #e9ad4940}to{opacity:1;box-shadow:0 0 0 0 transparent}}
 /* hero (template layout): full-bleed photo, navy shade, badges, wave */
 .hero.hx{padding:104px 0 170px;min-height:560px}.hero.hx::before{display:none}
 .hbg{position:absolute;inset:0;margin:0;z-index:-2}.hbg img{width:100%;height:100%;object-fit:cover;object-position:72% 28%;animation:settle 2.4s var(--ease) both}
@@ -434,10 +441,10 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <button class="life-tab" role="tab" aria-selected="false" aria-controls="life-panel" id="life-tab-6" data-stage="5"><b>06</b> Closure</button>
 </div>
 <div class="life-panel" role="tabpanel" id="life-panel" aria-live="polite" aria-labelledby="life-tab-1">
-<div class="life-copy"><span class="life-status" id="life-status">Pilot scope</span><h3 id="life-title">Intake</h3><p id="life-outcome">Capture the inquiry, extract party names and route the next handoff.</p><div class="governance"><span class="pill-agent" id="life-agent"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="pill-human" id="life-human"><svg aria-hidden="true"><use href="#i-person"/></svg>Intake coordinator decides</span></div><div class="life-actions"><button class="btn sm" id="life-prev">Previous</button><button class="btn sm" id="life-next">Next stage</button></div></div>
+<div class="life-copy"><span class="life-status" id="life-status">Pilot scope</span><h3 id="life-title">Intake</h3><p id="life-outcome">Capture the inquiry, extract party names and route the next handoff.</p><div class="governance" id="life-governance" aria-label="Agent, human and command handoff"><span class="pill-agent" id="life-agent" style="--step:0"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span><span class="pill-human" id="life-human" style="--step:1"><svg aria-hidden="true"><use href="#i-person"/></svg>Intake coordinator decides</span><span class="pill-command" style="--step:2"><svg aria-hidden="true"><use href="#i-check"/></svg>Command rechecks</span></div><div class="life-substeps" id="life-substeps" aria-label="Intake substeps"><details><summary>Capture the inquiry</summary><p>Record contact details and the request in the intake queue.</p></details><details><summary>Check the summary</summary><p>Staff check the agent summary and extracted party names against the source.</p></details><details><summary>Route the handoff</summary><p>A manager selects eligible people; replaying the request does not create another matter.</p></details></div><div class="life-actions"><button class="btn sm" id="life-prev" aria-controls="life-panel">Previous stage</button><button class="btn sm" id="life-next" aria-controls="life-panel">Next stage</button></div></div>
 <figure class="life-shot"><img id="life-image" src="assets/fido/screens/screen-intake-queue-1024.webp" alt="Screenshot of the Fido demo intake queue." width="1280" height="800" loading="lazy"><figcaption id="life-caption">Demo build · fictional demo data</figcaption></figure>
 </div>
-<details class="revision-sim" id="revision-sim"><summary>Simulate a post-approval edit</summary><div class="revision-flow"><p id="revision-status">Revision 1 is approved. The command is permitted.</p><ol><li>Revision 1 approved</li><li>Document modified</li><li>Approval invalidated</li><li>Progression locked</li><li>Revision 2 reviewed</li><li>Eligible human reapproves</li></ol><button class="btn sm" id="revision-run">Run synthetic simulation</button><button class="btn sm ghost-dark" id="revision-reset">Reset</button></div></details>
+<details class="revision-sim" id="revision-sim"><summary>Simulate a post-approval edit</summary><div class="revision-flow"><p class="fine">Browser-only simulation. No matter state changes.</p><p id="revision-status" role="status" aria-live="polite">Revision 1 is approved. The command is permitted.</p><ol id="revision-history"><li>Revision 1 approved (synthetic)</li></ol><div class="revision-actions"><button class="btn sm" id="revision-run">Run synthetic simulation</button><button class="btn sm ghost-dark" id="revision-reapprove" disabled>Review &amp; approve revision 2</button><button class="btn sm ghost-dark" id="revision-effect">Try synthetic command</button><button class="btn sm ghost-dark" id="revision-reset">Reset</button></div></div></details>
 </div>
 <ol class="lc" id="lc" aria-label="Matter lifecycle reference" hidden>
 <li class="rv"><b>Inquiry</b><small>Summary and party names</small><span class="mark ag"><svg aria-hidden="true"><use href="#i-agents"/></svg>Agent assists</span></li>
@@ -465,10 +472,10 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <section id="ai" class="alt"><div class="wrap"><div class="head rv"><div class="kicker">AI workforce</div><h2>13 governed agents, not one autonomous operator</h2><p class="lead">AI prepares. Eligible people decide. Every proposal records the trigger, source versions, approver and result.</p></div>
 <div class="agent-explorer" id="agent-explorer">
 <div class="agent-tools"><label for="agent-search">Search agents</label><input id="agent-search" type="search" placeholder="Trigger, output or approver">
-<div class="agent-filters" role="group" aria-label="Filter agents"><button class="agent-filter" data-filter="all" aria-pressed="true">All</button><button class="agent-filter" data-filter="pilot" aria-pressed="false">Active in Pilot</button><button class="agent-filter" data-filter="planned" aria-pressed="false">Planned</button></div>
-<ul class="agent-list" id="agent-list" aria-label="Runtime agents"></ul></div>
+<div class="agent-filters" role="group" aria-label="Filter agents"><button class="agent-filter" data-filter="all" aria-pressed="true">All</button><button class="agent-filter" data-filter="demo" aria-pressed="false">In demo build</button><button class="agent-filter" data-filter="planned" aria-pressed="false">Planned</button></div><p class="fine" id="agent-availability">All 13 registry agents run on synthetic data in the demo. Live provider use remains planned and requires separate approval.</p><p class="sr" id="agent-results" role="status" aria-live="polite"></p>
+<ul class="agent-list" id="agent-list" aria-label="Runtime agents" aria-describedby="agent-availability"></ul></div>
 <article class="agent-spec" id="agent-spec" aria-live="polite"></article>
-</div><p class="callout rv">No agent acts on its own today. Every agent proposes; an eligible person approves; a command executes after a fresh check. Agent proposals in the demo are pre-loaded synthetic data.</p></div></section>
+</div><p class="callout rv">No agent acts on its own today. Every agent proposes; an eligible person approves; a command executes after a fresh check. This explorer shows synthetic sample proposals.</p></div></section>
 
 <section id="security" class="band"><img src="assets/fido/images/fido-law-firm-exterior-1600.webp" srcset="assets/fido/images/fido-law-firm-exterior-640.webp 640w, assets/fido/images/fido-law-firm-exterior-1024.webp 1024w, assets/fido/images/fido-law-firm-exterior-1600.webp 1600w" sizes="100vw" width="1672" height="941" loading="lazy" decoding="async" alt="Entrance of a limestone and glass office building with a dark canopy, lit by low sun. Illustrative photo."><span class="ph-tag">Illustrative photo</span>
 <div class="wrap"><div class="head rv"><div class="kicker">Security and governance</div><h2>Controls that follow the matter and the person</h2><p class="lead">Access is checked on the server and again inside PostgreSQL. Open a control for the implementation boundary.</p></div>
@@ -481,7 +488,7 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <details class="sec-card"><summary><span><svg aria-hidden="true"><use href="#i-owner"/></svg>Access that follows people</span></summary><p>Revoking a grant or deactivating a member takes effect on the next request.</p></details>
 <details class="sec-card"><summary><span><svg aria-hidden="true"><use href="#i-trust"/></svg>Three-way trust reconciliation</span></summary><p>Native trust remains synthetic and in development. Live client funds stay disabled until independent certification.</p></details>
 </div>
-<p class="lead rv" style="margin-top:26px;font-size:14px">Verified by automated tests on fictional data. This is not an independent audit or a compliance certification. Production sign-in and staff MFA are not built yet; the demo uses labeled sample personas.</p></div></section>
+<p class="lead rv" style="margin-top:26px;font-size:14px">Verified by automated tests on fictional data. This is not an independent audit or a compliance certification. Approved production identity and staff MFA remain release gates; the demo uses labeled sample personas.</p></div></section>
 
 <section id="solutions" class="alt"><div class="wrap"><div class="head rv"><div class="kicker">Solutions</div><h2>Built around the people in a small firm</h2>
 <p class="lead">One person can hold several roles. Permissions follow the role and the matter, never a profile setting.</p></div>
@@ -497,7 +504,7 @@ footer .cols{grid-template-columns:1fr 1fr}.recon{right:8px}}
 <article class="role-panel" id="role-panel" role="tabpanel" aria-live="polite" aria-labelledby="role-owner">
 <div><h3 id="role-title">Owners and managing partners</h3><p id="role-status" class="role-status">Firm role</p></div>
 <dl><div><dt>Can Do</dt><dd id="role-can">Set access, approval and AI policy; view authorized firm reports; pause agents.</dd></div><div><dt>Cannot Do</dt><dd id="role-cannot">Open restricted matters or give legal approval without the implemented grant and role eligibility.</dd></div><div><dt>AI Handoff</dt><dd id="role-ai">Receive or approve governed proposals within the owner's actual roles and matter access.</dd></div></dl>
-</article></div>
+</article><div class="role-actions"><button class="btn sm ghost-dark" id="role-prev" aria-controls="role-panel">Previous role</button><button class="btn sm ghost-dark" id="role-next" aria-controls="role-panel">Next role</button></div></div>
 
 <div id="config"><div class="rv" style="margin-top:72px"><div class="kicker">Configuration</div><h2>Configure a firm, see the workspace</h2>
 <p class="lead">Pick a role, template and notification setting. Sample data is browser-local and selection is kept only on this device.</p></div>
@@ -635,8 +642,10 @@ asg:['Lawyer workspace · assigned','Prepare work, organize evidence, submit to 
 const T={estate:'Estate planning, flat fee (fictional)',imm:'Immigration (illustrative)',lit:'Civil litigation (illustrative)'};
 const N={digest:'Daily digest of routine items',instant:'Routine items as they happen',off:'Minimal routine notices'};
 function cfg(){const v=$('role').value,r=R[v],o=$('out');
+const previous=reduce?'':[...o.children].filter(e=>!e.classList.contains('cfg-previous')).map(e=>e.outerHTML).join('');
 o.innerHTML=[['Workspace',r[0]+' · '+T[$('tpl').value]],['Can do',r[1]],['Cannot do',r[2]],['AI handoff','The agent proposes; you review the source and revision before anything executes.'],['Next step',r[3]],['Notifications',N[$('note').value]+'. Urgent alerts always arrive and cannot be turned off here.']].map(([h,p],k)=>`<h3 style="--i:${2*k}">${h}</h3><p style="--i:${2*k+1}">${p}</p>`).join('');
-o.classList.remove('swap');void o.offsetWidth;o.classList.add('swap');
+o.classList.remove('swap');
+if(previous){const ghost=document.createElement('div');ghost.className='cfg-previous';ghost.setAttribute('aria-hidden','true');ghost.inert=true;ghost.innerHTML=previous;o.appendChild(ghost);void o.offsetWidth;o.classList.add('swap');ghost.addEventListener('animationend',()=>ghost.remove(),{once:true})}
 $('pname').textContent=P[v][0];
 try{localStorage.setItem('fido-firm-config',JSON.stringify({role:v,tpl:$('tpl').value,note:$('note').value}))}catch(_){}}
 try{const saved=JSON.parse(localStorage.getItem('fido-firm-config')||'null');if(saved){if(R[saved.role])$('role').value=saved.role;if(T[saved.tpl])$('tpl').value=saved.tpl;if(N[saved.note])$('note').value=saved.note}}catch(_){}
@@ -651,20 +660,34 @@ const lifeStages=[
 {title:'Billing',status:'Pilot scope',outcome:'Prepare invoices and route reported payments for finance verification.',agent:'Agent drafts',human:'Finance verifies',screen:'screen-finance-verification',alt:'Screenshot of the demo finance verification queue.'},
 {title:'Closure',status:'In demo build',outcome:'Clear blockers, assemble evidence and close with an eligible human decision.',agent:'Agent assembles',human:'Responsible lawyer decides',screen:'screen-owner-dashboard',alt:'Screenshot of the demo owner dashboard and closeout blockers.'}
 ];
+const lifeSubsteps=[
+[['Capture the inquiry','Record contact details and the request in the intake queue.'],['Check the summary','Staff check the agent summary and extracted party names against the source.'],['Route the handoff','A manager selects eligible people; replaying the request does not create another matter.']],
+[['Review the parties','A lawyer reviews possible matches against the current party list.'],['Record a decision','Clearance or a hold is a human decision, never an agent conclusion.'],['Recheck changed evidence','A changed party list invalidates the earlier clearance before engagement.']],
+[['Prepare the agreement','The agent drafts from matter fields for a lawyer to edit.'],['Review signed evidence','The eligible reviewer checks the signed document and its exact revision.'],['Authorize opening','An evidence change invalidates approval; revision 2 needs a fresh human review.']],
+[['Assign the work','Tasks have an owner, due date and matter context.'],['Verify candidate deadlines','A lawyer checks the source and timezone before a candidate date becomes verified.'],['Review the submission','An eligible reviewer checks the evidence; independence rules prevent self-approval.']],
+[['Prepare the invoice','The demo drafts an invoice for the appropriate human review.'],['Check reported payment','A redirect or mock response never confirms that money moved.'],['Verify the result','Finance verifies payment evidence; operating and trust money stay separate.']],
+[['Clear closeout blockers','Open work, holds and unresolved financial items block closure.'],['Approve closure','The responsible lawyer reviews the complete record and authorizes closure.'],['Apply retention rules','Retention and disposal follow the firm policy and any active hold.']]
+];
+function replay(el,name='swap'){el.classList.remove(name);if(!reduce){void el.offsetWidth;el.classList.add(name)}}
+function selectTab(tabs,selected,scroll){tabs.forEach(b=>{const on=b===selected;b.setAttribute('aria-selected',on?'true':'false');b.tabIndex=on?0:-1});if(scroll)selected.parentElement.scrollTo({left:selected.offsetLeft-2,behavior:reduce?'auto':'smooth'})}
 let lifeIndex=0;
 function showLife(n,announce=true){
 lifeIndex=(n+lifeStages.length)%lifeStages.length;const s=lifeStages[lifeIndex];
-document.querySelectorAll('.life-tab').forEach((b,k)=>b.setAttribute('aria-selected',k===lifeIndex?'true':'false'));
+const tabs=[...document.querySelectorAll('.life-tab')];selectTab(tabs,tabs[lifeIndex],announce);
 $('life-title').textContent=s.title;$('life-status').textContent=s.status;$('life-outcome').textContent=s.outcome;
 $('life-agent').innerHTML='<svg aria-hidden="true"><use href="#i-agents"/></svg>'+s.agent;$('life-human').innerHTML='<svg aria-hidden="true"><use href="#i-person"/></svg>'+s.human;
 $('life-image').src='assets/fido/screens/'+s.screen+'-1024.webp';$('life-image').alt=s.alt;$('life-caption').textContent='Demo build · fictional demo data';
+$('life-substeps').innerHTML=lifeSubsteps[lifeIndex].map(([title,text])=>`<details><summary>${title}</summary><p>${text}</p></details>`).join('');$('life-substeps').setAttribute('aria-label',s.title+' substeps');
 $('life-panel').setAttribute('aria-labelledby','life-tab-'+(lifeIndex+1));if(announce)$('life-panel').setAttribute('aria-label',s.title+' stage');
+if(announce){replay($('life-panel'));replay($('life-governance'),'replay')}
 }
 document.querySelectorAll('.life-tab').forEach(b=>b.addEventListener('click',()=>showLife(Number(b.dataset.stage))));
 document.querySelectorAll('.life-tab').forEach((b,k)=>b.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?5:e.key==='ArrowRight'?(k+1)%6:(k+5)%6;document.querySelectorAll('.life-tab')[n].focus();showLife(n)}}));
 $('life-prev').onclick=()=>showLife(lifeIndex-1);$('life-next').onclick=()=>showLife(lifeIndex+1);
-function resetRevision(){ $('revision-status').textContent='Revision 1 is approved. The command is permitted.'}
-$('revision-run').onclick=()=>{$('revision-status').textContent='Revision 1 approved → document modified → approval invalidated → progression locked. Revision 2 is waiting for an eligible human reapproval.'};
+function resetRevision(){ $('revision-status').textContent='Revision 1 is approved. The command is permitted.';$('revision-status').dataset.revision='1';$('revision-history').innerHTML='<li>Revision 1 approved (synthetic)</li>';$('revision-reapprove').disabled=true;$('revision-effect').disabled=false;$('revision-run').disabled=false}
+$('revision-run').onclick=()=>{$('revision-status').textContent='Revision 1 approved → document modified → approval invalidated → progression locked. Revision 2 is waiting for an eligible human reapproval.';$('revision-history').innerHTML='<li>Revision 1 approved (synthetic; decision retained)</li><li>Document changed to revision 2</li><li>Revision 1 approval invalidated; progression locked</li>';$('revision-reapprove').disabled=false;$('revision-effect').disabled=true;$('revision-run').disabled=true};
+$('revision-reapprove').onclick=()=>{$('revision-status').textContent='An eligible second person reviewed and approved revision 2. The synthetic command is permitted after a fresh revision check.';$('revision-status').dataset.revision='2';$('revision-history').insertAdjacentHTML('beforeend','<li>Eligible second person reviewed and approved revision 2 (synthetic)</li>');$('revision-reapprove').disabled=true;$('revision-effect').disabled=false};
+$('revision-effect').onclick=()=>{$('revision-status').textContent='Synthetic command permitted for approved revision '+($('revision-status').dataset.revision||'1')+'. No matter state changed.'};
 $('revision-reset').onclick=resetRevision;showLife(0,false);
 
 /* role permission selector, based on implemented role boundaries */
@@ -677,37 +700,42 @@ paralegal:{title:'Paralegals',status:'Matter role',can:'Work assigned tasks and 
 finance:{title:'Finance professionals',status:'Restricted role',can:'Verify payments and see authorized billing records.',cannot:'Open matter documents or history outside the finance scope.',ai:'Review proposed invoices or trust movements; no agent posts funds.'},
 client:{title:'Clients',status:'Portal role · Pilot scope',can:'See their own requests, messages, invoices and granted files by revocable grant.',cannot:'See another client, unrelated firm records or staff-only matter detail.',ai:'No agent acts directly for the client; staff review messages and sends.'}
 };
-function showRole(key){const r=roles[key];$('role-title').textContent=r.title;$('role-status').textContent=r.status;$('role-can').textContent=r.can;$('role-cannot').textContent=r.cannot;$('role-ai').textContent=r.ai;
-document.querySelectorAll('.role-tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.role===key?'true':'false'));$('role-panel').setAttribute('aria-labelledby','role-'+key);}
+function showRole(key,announce=true){const r=roles[key];$('role-title').textContent=r.title;$('role-status').textContent=r.status;$('role-can').textContent=r.can;$('role-cannot').textContent=r.cannot;$('role-ai').textContent=r.ai;
+const tabs=[...document.querySelectorAll('.role-tab')];selectTab(tabs,$('role-'+key),announce);$('role-panel').setAttribute('aria-labelledby','role-'+key);if(announce)replay($('role-panel'))}
 const roleTabs=[...document.querySelectorAll('.role-tab')];
 roleTabs.forEach((b,k)=>{b.onclick=()=>showRole(b.dataset.role);b.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?6:e.key==='ArrowRight'?(k+1)%7:(k+6)%7;roleTabs[n].focus();showRole(roleTabs[n].dataset.role)}}});
+function nextRole(delta){const current=roleTabs.findIndex(b=>b.getAttribute('aria-selected')==='true');showRole(roleTabs[(current+delta+roleTabs.length)%roleTabs.length].dataset.role)}
+$('role-prev').onclick=()=>nextRole(-1);$('role-next').onclick=()=>nextRole(1);showRole('owner',false);
 
 /* all 13 runtime agent definitions */
 const agentData=[
-{key:'intake',name:'Intake agent',status:'pilot',trigger:'inquiry.created',output:'Route inquiry proposal',approver:'Manager or owner',sample:'Responsible and reviewing people selected from least-loaded eligible staff.',purpose:'Suggests routing for new inquiries.'},
-{key:'conflict',name:'Conflict agent',status:'pilot',trigger:'conflict.searched',output:'Conflict summary',approver:'Lawyer',sample:'Potential party matches summarized for a lawyer to decide.',purpose:'Summarizes hits; never decides.'},
-{key:'engagement',name:'Engagement agent',status:'planned',trigger:'conflict.cleared',output:'Engagement agreement draft',approver:'Eligible lawyer',sample:'Engagement draft prepared from matter fields for review.',purpose:'Drafts agreement text for lawyer review.'},
-{key:'matter',name:'Matter agent',status:'planned',trigger:'matter.opened',output:'Opening checklist tasks',approver:'Lawyer or paralegal',sample:'Collect asset inventory, beneficiaries, drafts and signing meeting.',purpose:'Creates a proposed opening checklist.'},
-{key:'deadline',name:'Deadline agent',status:'pilot',trigger:'document uploaded or revised',output:'Candidate deadline',approver:'Lawyer',sample:'Candidate date tied to exact document revision and source location.',purpose:'Finds dates and proposes candidate deadlines.'},
-{key:'document',name:'Document agent',status:'pilot',trigger:'document uploaded or revised',output:'Document summary',approver:'Lawyer or paralegal',sample:'Mock summary plus embedded-instruction screening.',purpose:'Summarizes text while fencing it from instructions.'},
-{key:'billing',name:'Billing agent',status:'planned',trigger:'billing.time_recorded',output:'Draft invoice proposal',approver:'Finance or owner',sample:'Propose a draft only after unbilled work passes the threshold.',purpose:'Suggests invoice drafts.'},
-{key:'trust',name:'Trust agent',status:'planned',trigger:'invoice.sent',output:'Earned-fee transfer proposal',approver:'Finance and independent owner/approver',sample:'Proposal only; it never posts or approves.',purpose:'Checks trust balance and proposes a transfer.'},
-{key:'communication',name:'Communication agent',status:'pilot',trigger:'portal.message_received',output:'Client reply draft',approver:'Lawyer or paralegal',sample:'Draft acknowledgment for staff to edit and send.',purpose:'Drafts portal message replies.'},
-{key:'compliance',name:'Compliance agent',status:'planned',trigger:'matter.closing',output:'Closeout blocker flag',approver:'Lawyer or owner',sample:'List open tasks or other closeout blockers.',purpose:'Surfaces closeout blockers.'},
-{key:'firm_intelligence',name:'Firm intelligence agent',status:'planned',trigger:'schedule.daily',output:'Workload insight',approver:'Owner or manager',sample:'Informational summary of people with overdue tasks.',purpose:'Summarizes workload within role scope.'},
-{key:'migration',name:'Migration agent',status:'planned',trigger:'migration.staged',output:'Mapping suggestion',approver:'Owner or manager',sample:'List quarantined source rows with sample errors.',purpose:'Suggests mapping remediation; never cuts over.'},
-{key:'onboarding',name:'Onboarding agent',status:'planned',trigger:'firm or practice setup changed',output:'Onboarding checklist',approver:'Owner',sample:'Remaining firm setup steps for an owner to review.',purpose:'Lists remaining setup tasks.'}
+{key:'intake',name:'Intake agent',status:'demo',trigger:'inquiry.created',output:'Route inquiry proposal',approver:'Manager or owner',sample:'Responsible and reviewing people selected from least-loaded eligible staff.',purpose:'Suggests routing for new inquiries.'},
+{key:'conflict',name:'Conflict agent',status:'demo',trigger:'conflict.searched',output:'Conflict summary',approver:'Lawyer',sample:'Potential party matches summarized for a lawyer to decide.',purpose:'Summarizes hits; never decides.'},
+{key:'engagement',name:'Engagement agent',status:'demo',trigger:'conflict.cleared',output:'Engagement agreement draft',approver:'Eligible lawyer',sample:'Engagement draft prepared from matter fields for review.',purpose:'Drafts agreement text for lawyer review.'},
+{key:'matter',name:'Matter agent',status:'demo',trigger:'matter.opened',output:'Opening checklist tasks',approver:'Lawyer or paralegal',sample:'Collect asset inventory, beneficiaries, drafts and signing meeting.',purpose:'Creates a proposed opening checklist.'},
+{key:'deadline',name:'Deadline agent',status:'demo',trigger:'document.uploaded, document.revised',output:'Candidate deadline',approver:'Lawyer',sample:'Candidate date tied to exact document revision and source location.',purpose:'Finds dates and proposes candidate deadlines.'},
+{key:'document',name:'Document agent',status:'demo',trigger:'document.uploaded, document.revised',output:'Document summary',approver:'Lawyer or paralegal',sample:'Mock summary plus embedded-instruction screening.',purpose:'Summarizes text while fencing it from instructions.'},
+{key:'billing',name:'Billing agent',status:'demo',trigger:'billing.time_recorded',output:'Draft invoice proposal',approver:'Finance or owner',sample:'Propose a draft only after unbilled work passes the threshold.',purpose:'Suggests invoice drafts.'},
+{key:'trust',name:'Trust agent',status:'demo',trigger:'invoice.sent',output:'Earned-fee transfer proposal',approver:'Finance and independent owner/approver',sample:'Proposal only; it never posts or approves.',purpose:'Checks trust balance and proposes a transfer.'},
+{key:'communication',name:'Communication agent',status:'demo',trigger:'portal.message_received',output:'Client reply draft',approver:'Lawyer or paralegal',sample:'Draft acknowledgment for staff to edit and send.',purpose:'Drafts portal message replies.'},
+{key:'compliance',name:'Compliance agent',status:'demo',trigger:'matter.closing',output:'Closeout blocker flag',approver:'Lawyer or owner',sample:'List open tasks or other closeout blockers.',purpose:'Surfaces closeout blockers.'},
+{key:'firm_intelligence',name:'Firm intelligence agent',status:'demo',trigger:'schedule.daily',output:'Workload insight',approver:'Owner or manager',sample:'Informational summary of people with overdue tasks.',purpose:'Summarizes workload within role scope.'},
+{key:'migration',name:'Migration agent',status:'demo',trigger:'migration.staged',output:'Mapping suggestion',approver:'Owner or manager',sample:'List quarantined source rows with sample errors.',purpose:'Suggests mapping remediation; never cuts over.'},
+{key:'onboarding',name:'Onboarding agent',status:'demo',trigger:'firm.updated, office.added, practice_area.set',output:'Onboarding checklist',approver:'Owner',sample:'Remaining firm setup steps for an owner to review.',purpose:'Lists remaining setup tasks.'}
 ];
 let agentKey='intake';
 function renderAgents(){
 const query=$('agent-search').value.toLowerCase().trim(),filter=document.querySelector('.agent-filter[aria-pressed=true]').dataset.filter;
 const visible=agentData.filter(a=>(filter==='all'||a.status===filter)&&[a.name,a.trigger,a.output,a.approver,a.purpose].join(' ').toLowerCase().includes(query));
 if(visible.length&&!visible.some(a=>a.key===agentKey))agentKey=visible[0].key;
-$('agent-list').innerHTML=visible.map(a=>`<li><button data-agent="${a.key}" ${a.key===agentKey?'aria-current="true"':''}><strong>${a.name}</strong><small>${a.status==='pilot'?'Active in Pilot':'Planned'} · ${a.output}</small></button></li>`).join('')||'<li><span class="hint">No matching agents.</span></li>';
+if(!visible.length)agentKey=null;
+$('agent-results').textContent=visible.length+' matching '+(visible.length===1?'agent':'agents');
+$('agent-list').innerHTML=visible.map(a=>`<li><button data-agent="${a.key}" ${a.key===agentKey?'aria-current="true"':''}><strong>${a.name}</strong><small>${a.status==='demo'?'In demo build':'Planned'} · ${a.output}</small></button></li>`).join('')||'<li><span class="hint">No matching agents.</span></li>';
 [...$('agent-list').querySelectorAll('[data-agent]')].forEach(b=>b.onclick=()=>{agentKey=b.dataset.agent;[...$('agent-list').querySelectorAll('[data-agent]')].forEach(x=>x.setAttribute('aria-current',x===b?'true':'false'));renderAgentSpec();});
 renderAgentSpec();
 }
-function renderAgentSpec(){const a=agentData.find(x=>x.key===agentKey)||agentData[0];$('agent-spec').innerHTML=`<span class="st ${a.status==='pilot'?'pilot':'road'}">${a.status==='pilot'?'Active in Pilot':'Planned'}</span><h3>${a.name}</h3><p>${a.purpose}</p><dl><dt>Trigger event</dt><dd>${a.trigger}</dd><dt>Prepared output</dt><dd>${a.output}</dd><dt>Mandatory human approver</dt><dd>${a.approver}</dd></dl><div class="proposal-sample"><b>Sample synthetic proposal</b><p>${a.sample}</p></div>`}
+function renderAgentSpec(){const a=agentData.find(x=>x.key===agentKey);if(!a){const planned=document.querySelector('.agent-filter[aria-pressed=true]').dataset.filter==='planned';$('agent-spec').innerHTML=planned?'<span class="st road">Live use planned</span><h3>No planned registry entries</h3><p>All 13 registry agents are implemented in the synthetic demo. Live provider use remains separately gated.</p>':'<h3>No matching agents</h3><p>Clear the search or choose another status to explore the registry.</p>';return}
+$('agent-spec').innerHTML=`<span class="st ${a.status==='demo'?'demo':'road'}">${a.status==='demo'?'In demo build':'Planned'}</span><h3>${a.name}</h3><p>${a.purpose}</p><dl><dt>Trigger event</dt><dd>${a.trigger}</dd><dt>Prepared output</dt><dd>${a.output}</dd><dt>Mandatory human approver</dt><dd>${a.approver}</dd></dl><div class="proposal-sample"><b>Sample synthetic proposal</b><p>${a.sample}</p></div>`}
 document.querySelectorAll('.agent-filter').forEach(b=>b.onclick=()=>{document.querySelectorAll('.agent-filter').forEach(x=>x.setAttribute('aria-pressed','false'));b.setAttribute('aria-pressed','true');renderAgents()});
 $('agent-search').oninput=renderAgents;renderAgents();
 

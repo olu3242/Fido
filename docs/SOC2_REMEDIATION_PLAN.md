@@ -1,25 +1,28 @@
 # Fido SOC 2 remediation plan
 
-**Status:** draft backlog for management approval. No control is assumed operating or auditor-ready.
+**Status:** B07–B10 draft backlog for management approval, updated 2026-12-16. No control is assumed operating or auditor-ready. Owners, deadlines, frequencies and SLAs require explicit management adoption; no target below is evidence of an approval or a fulfilled operating period. Delivered-commit test/CI counts are in `RELEASE_CERTIFICATION.md`.
 
-| Priority | Workstream | Remediation / acceptance criterion | Owner | External dependency | Status |
+| Priority | Workstream / control | Remediation and measurable acceptance | Proposed owner | Dependency / observed exception | Current status |
 |---|---|---|---|---|---|
-| P0 | SOC2-01 scope and governance | Select management owners, CPA scope and system boundary; approve policy packet | Management/GRC | Management decision | blocked |
-| P0 | Production identity | Approve production IdP/MFA, run JML and access-recertification drill | IAM owner | Production identity provider | blocked |
-| P0 | Independent security assessment | Commission penetration test, retest findings and document scope/limitations | Security | Qualified assessor | blocked |
-| P0 | Live legal/financial gates | Keep live legal, funds and payments disabled until contracts and independent approval | Legal/Finance/Owner | Provider/legal/accounting certification | blocked |
-| P1 | SOC2-02 asset and vendor inventory | Reconcile environments, processors, data flows and contracts | Platform/Legal | Vendor responses and SOC reports | open |
-| P1 | SOC2-04 backup/DR | Provision persistent staging, PITR/off-site backup, SLO/RTO/RPO and restore test | Platform/Operations | Approved database and budget | blocked |
-| P1 | SOC2-05 monitoring/incident response | Configure approved alert routing, retention and incident tabletop | Operations/Security | Hosting/logging provider | blocked |
-| P1 | SOC2-06 change management | Export branch protection and required-review evidence; document emergency change | Engineering lead | Repository settings | open |
-| P1 | SOC2-07 persona security review | Execute and retain owner/manager/lawyer/paralegal/intake/finance/platform/portal negative tests | Security/QA | Protected staging sessions | partial |
-| P1 | SOC2-08 privacy | Approve notices, DSR/deletion process and data-retention schedule | Privacy/Legal | Management and legal approval | blocked |
-| P1 | SOC2-09 AI governance | Record model inventory, live allowlist, red-team, prompt-injection and human-review evidence | AI governance | Provider/model contract | partial |
-| P1 | SOC2-10 auditor readiness | Produce evidence package and request CPA Type I/II scoping | Management/GRC | CPA engagement | blocked |
-| P2 | Hosted Task Overview sessions | Open protected staging Owner/Manager/Lawyer personas and verify page/navigation/security | QA/Engineering | Persistent staging database and SSO | open |
-| P2 | Evidence automation | Add immutable CI evidence manifest and export control sampling | Engineering/Security | Artifact storage/retention | open |
+| P1 | S14 task confidentiality / CC5–CC6/C1 | Retain migration 030 and current-grant checks; prove restricted assignment cannot bypass RLS, revocation immediately removes rows/metrics, and raw SQL/HTTP/recovery remain correct | Engineering / Security | Final-commit test/CI record and independent review | CODE_EVIDENCE: correction and regression sources implemented; EV-015 |
+| P1 | S15 agent publication / CC5–CC7/PI1/C1 | Retain effect-time state and worker-lease rechecks; prove pause, revoke and restricted-source changes during model calls prevent late proposals; require exact declared evaluation cases and retain late provider costs | AI governance / Security | Final-commit test/CI record; provider stubs are not live-model certification | CODE_EVIDENCE: correction and regression sources implemented; EV-016 |
+| P0 | SOC2-01 scope, governance and CC2 communications | Assign named accountable owners; agree system boundary/categories; approve POL-01–POL-14, reporting contacts and policy acknowledgements with real effective dates | Management / GRC | Human decisions and signatures; no operating history exists in the draft | NOT_EVIDENCED: full draft packet prepared, not adopted; EV-022 |
+| P0 | Production identity / CC6 | Approve IdP/MFA configuration; run sign-in, staff MFA, least-privilege, privileged review and JML/deactivation drills in persistent staging | IAM owner | Approved identity tenant/policy and hosted sessions | BLOCKED_EXTERNAL |
+| P0 | Live legal/financial scope / PI1 | Preserve disabled live legal, payment and trust gates until provider/legal/accounting certification and separate authorized release | Owner / Legal / Finance | Provider contracts, jurisdiction/finance decisions and independent certification | Gates preserved; live scope remains NO-GO |
+| P1 | SOC2-06 enforced changes / CC8 | Obtain authorization for main-branch rules requiring independent review and mandatory checks; retain configuration snapshot, an approved change and emergency-change sample | Engineering lead | Read-only audit found main unprotected and rulesets empty; no settings changed | GAP_OBSERVED; EV-019. Green CI alone does not enforce merge review |
+| P1 | SOC2-04 existing staging readiness and recovery / A1 | Observe recurring `fido-staging` Preview schedule execution; verify authenticated transaction/document/session persistence, key custody and backup/PITR/restore with measured RTO/RPO | Platform / Operations | `20d3123` fixes the resident/serverless mismatch; native manual invocation restored readiness to 200 and daily Preview Schedule is active (EV-025). Missing keys in EV-020 concern separate ephemeral `fido` | PARTIAL; invocation freshness and configuration are verified, not recurring cadence, authenticated workflows or recovery certification |
+| P1 | SOC2-05 monitoring/incident response / CC2/CC4/CC7 | Approve contacts, alert routing and retention; deliver synthetic alert to authorized recipient, execute tabletop and preserve timeline, decisions and retest | Operations / Security | Approved monitoring/on-call provider, recipients and policy SLAs | BLOCKED_EXTERNAL; draft POL-07/POL-08 only |
+| P1 | SOC2-02 asset/vendor inventory / CC3/CC9 | Inventory each environment, data category, processor, subprocessor and provider mode; approve contracts/DPAs, due diligence, physical-security assurance and risk acceptance | Platform / Legal | Vendor responses and human review | NOT_EVIDENCED; adapter code is insufficient |
+| P1 | SOC2-07 persona and hosted task certification / CC6/PI1 | Retain all eight personas' synthetic success/denial/recovery and task synchronization tests; then execute approved persistent authenticated hosted sessions, including revoked/restricted/cross-firm cases | Security / QA | Persistent staging identity/database and browser destination authorization | Local regression sources/evidence available; hosted app sessions BLOCKED_EXTERNAL; EV-015/EV-021 |
+| P1 | SOC2-08 privacy/confidentiality / C1/P1–P8 | Approve notices, purposes, classifications, retention/holds, recipient disclosures, rights/quality/complaint procedures; conduct witnessed synthetic rights/deletion and held-data drills | Privacy / Legal | Management/legal approvals, provider contracts and approved hosted storage | BLOCKED_EXTERNAL; drafts and code do not supply operating records |
+| P1 | SOC2-09 AI operational governance | Approve model/data-use inventory, human oversight, cost limits and version-change reviews; retain independent prompt-injection/authorization red-team and incident review | AI governance / Security | Provider/model contract and qualified independent reviewer | PARTIAL: all 13 agents run synthetically; live-model and hosted oversight absent |
+| P1 | Independent security assessment / CC6–CC7 | Commission scoped penetration assessment, remediate or formally accept findings, retest and preserve assessor report with limitations | Security lead | Qualified assessor and approved scope/budget | BLOCKED_EXTERNAL; no independent assessment claimed |
+| P2 | CI evidence provenance / CC4/CC8 | Run source-manifest generation after passing test gates; inspect exact checkout/trigger hashes and artifact integrity, link actual scan/test logs, approve long-term restricted archive and sample review | Engineering / GRC | Final CI artifact upload and approved archive/retention; 30-day upload is short-term only | CODE_EVIDENCE: script and pinned upload implementation; EV-018 |
+| P1 | SOC2-10 CPA scoping and observation | Agree criteria, scope, exclusions and observation window with independent CPA; demonstrate approved control operation prospectively and resolve accepted exceptions | Management / GRC | CPA engagement and management assertion | BLOCKED_EXTERNAL; no attestation/readiness percentage awarded |
 
 ## Exit criteria
+
+Deployment harmonization corrects S20 through native Preview-capable scheduling and runtime-aware invocation freshness without manufacturing a heartbeat or disabling an expected-worker check. The existing authenticated management API accepted one staging invocation and enabled the unchanged daily schedule; readiness returned 200. Preserve failed/stale/missing-run failures and retain recurring execution history before claiming cadence. Platform/Operations owns remaining acceptance; no policy or production approval is inferred.
 
 - No P0 control remains unowned or untested.
 - Independent review identifies no unresolved critical/high finding.
@@ -27,3 +30,12 @@
 - Human-approved policies and evidence exist.
 - A CPA scope agreement is signed.
 - A Type I/Type II report is issued before any SOC 2 attestation claim.
+
+## Sequencing and decision boundaries
+
+1. Close reproducible code confidentiality/integrity defects and retain current integration CI. Baseline `8541eff` is green in EV-014; it cannot stand in for the delivered changes.
+2. Have management approve owners, drafts, repository enforcement and infrastructure scope. Documentation work does not authorize configuration changes or provider spending.
+3. Validate the existing `fido-staging` PostgreSQL target: deploy and verify the authorized integration, resolve worker readiness, then certify identity/MFA, permitted transactions, durability, cron, monitoring and recovery. Provision additional services only if a demonstrated gap needs approved resources. Capture actual results with no secrets; honor the declined browser destination until authorization changes.
+4. Run independent assessments, collect prospective operating samples and agree CPA examination scope. Never manufacture historical incidents, reviews, policies or an observation window.
+
+Engineering work may proceed subject to current regression/CI gates. Persistent protected-pilot operation, production use, real funds and a SOC 2 examination-readiness claim remain blocked by the external items above. A feature engineering score of 90 or higher does not waive any of these decisions.
