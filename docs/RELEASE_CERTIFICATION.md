@@ -4,7 +4,120 @@ As of 2026-12-10, `claude/optimistic-meitner-9s7eae`: V01–V05 at `df03010`; V0
 
 Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed here) · **hosted-verified** (build and guard on Vercel only; see below) · **production-certified** (none).
 
-## 2026-12-16 continuation update
+## B07–B10 consolidated implementation and release assessment
+
+**Date:** 2026-12-16. **Integration baseline:** PR #22 `8541eff6924855dcd5b24389fd93ee7c51751f5d`. **Branch:** `integration/b07-b10-readiness`. PR #20 `d092afed2efa87813a0a1c7d82cc34fa24859a7e`, PR #21 `82589088555c729ab235a627aa0eac3ab86900aa` and PR #22 remain separate unmerged drafts. No duplicate cherry-picks, force-pushes, production promotion or public documentation edits are part of this cycle.
+
+### Implemented and bounded scope
+
+| Area | Delivered behavior | Remaining acceptance |
+|---|---|---|
+| Priority corrections | Restricted-task RLS/assignment/metrics; task validation, next-action repair and matter-before-task locking; current agent governance/lease fencing, exact eval keys and late usage accounting | Hosted verification and independent security review |
+| Landing | Native horizontal snap rails, stage substeps, role Previous/Next and roving focus, synthetic revision reapproval, truthful 13-agent explorer, 220ms highlights/crossfade | Hosted browser/real-device review and public-launch rights/notices |
+| Synthetic persona/lifecycle | Existing eight-persona paths and circular published-workflow pilot retained; new task/agent race and retry regressions | Exhaustive fault injection for every persona subworkflow and persistent hosted sessions |
+| Operations | Windows npm/ESM build/smoke corrected; source-hash provenance after test gates; existing separate PostgreSQL staging/restricted login verified read-only | Worker heartbeat, hosted authenticated durability, key custody, cron/alerts, PITR/off-site restoration and RTO/RPO |
+| SOC 2 | Canonical risk/control/evidence/remediation mapping and policy drafts with proposed owners/frequencies | Named owners, human approvals, operating period, independent assessment and CPA engagement |
+
+The request's B07–B10 scope is an integration cycle over the existing numbered releases, not a claim that older B07–B10 implementations were absent. Existing working journeys were retained and re-executed rather than rebuilt.
+
+### Landing before/after and preserved assets
+
+| Component | Baseline at 8541eff | Consolidated result |
+|---|---|---|
+| Hero/outcomes | Existing photographs, CTAs and three outcome cards | Preserved; concise governed-workflow copy |
+| Lifecycle | Six selectable stages in a wrapping grid; no per-stage substep accordion | Horizontal snap stage rail with Previous/Next, roving arrows/Home/End and three accordion substeps per stage |
+| Revision demonstration | Simulated invalidation/reset | Adds explicit eligible-human reapproval, retained revision history and command lock while stale; browser-only synthetic state |
+| Roles | Seven selectable permissions; missing step controls/roving snap behavior | Seven views with Previous/Next, wrap, keyboard selection and stable Can Do/Cannot Do/AI Handoff |
+| AI explorer | Thirteen entries, arbitrary five-active/eight-planned labels | All thirteen implemented synthetic agents accurately labeled; exact registry subscriptions and honest planned empty state |
+| Security/configurator | Native cards; 650ms text rise | Seven keyboard accordions; 220ms crossfade preserving selections, hidden/inert outgoing content and reduced motion |
+| Governance motion | No sequential indicator sequence | 220ms sequential Agent→Human→Command highlights; disabled for reduced motion |
+
+Local asset inventory: **89/89 tracked asset SHA-256 values unchanged** against baseline, including mark/wordmark/favicon, product screenshots, photos and icons. Browser captures at **390, 768 and 1360px** found **0px horizontal overflow and zero broken images**. Local-only artifacts: `dist/b07-b10-landing/evidence.json`, `local-390.png`, `local-768.png`, `local-1360.png` and `local-lifecycle-revision.png`. The canonical acceptance mapping is `LANDING_ACCEPTANCE_MATRIX.md`. These are local screenshots, not hosted browser evidence or a full independent WCAG audit.
+
+### Eight-persona synthetic acceptance
+
+Each row names actual test coverage rather than inventing a separate certification run. The application crawl covers ten staff identities (including three lawyer assignments and a second firm); client access has its own portal suite. Denied and tenant/matter-wall controls are exercised through both service and HTTP paths. Failure/retry/recovery claims are bounded to the listed scenarios; exhaustive independent per-persona fault injection remains incomplete.
+
+| Persona | Successful workflow evidence | Denied / cross-tenant / restricted evidence | Failure, retry and recovery evidence |
+|---|---|---|---|
+| Owner | `identity`, `gaps`, `templates`, `commercial`, `tasks_overview`: setup/policy/staffing/reports/tasks | `security`, `workspaces`: owner has no implied restricted or platform rights | Invalid task/assignee corrected with same key; invitations/deactivation, template validation and firm pause tests |
+| Manager | `workflow`, `agents`, `gaps`: inquiry routing, assignments, workload and escalation | Crawl/direct-object restrictions; cannot make lawyer decisions | Dead-letter requeue/retry and duplicate routing; agent pause/revoke recovery |
+| Lawyer | `workflow`, `ops`, `pilot`: conflict, engagement, deadline, review, matter and closure | Cross-firm/matter/reviewer scope and person-level independence | Stale revision blocks approval/effect; replacement evidence/reapproval, closeout blockers and reopen |
+| Paralegal | `ops`, `portal_wiring`, `pilot`: tasks/documents/client coordination/submission | Matter grants and no legal approval/self-approval | Dependency failure→prerequisite completion→same-key retry; upload/review and client waiting recovery |
+| Intake | `workflow`, `gaps`, `security`, `pilot`: inquiry/dedup/triage/handoff | Restricted/cross-firm direct object checks; no legal/financial decision | Duplicate/concurrent intake leaves one inquiry; invalid intake corrected, routed handoff |
+| Finance | `billing`, `trust*`, `e2e`: time/invoices/mock payments/reconciliation | Finance reads narrow billing scope and own allowed tasks; restricted legal content remains closed | Duplicate/out-of-order provider events, dispute/refund/reconciliation blockers; next-action completion repaired without disclosing lawyer tasks |
+| Client | `portal*`: consent/messages/files/invoices/requests and exact shared revisions | Two clients/firms, unshared documents and withdrawn grants denied | Invalid/expired/used invite, consent withdrawal, file return and immediate session/grant revocation |
+| Platform admin | `commercial`, `ops_readiness`, `platform_ui`: tenants/entitlements/readiness/security counts | Metadata-only; cannot read tenant matter/client content or act as firm staff | Suspend/offboard/re-enable controls; stale worker/migration readiness failure and restoration |
+
+Task Overview's regressions cover current due buckets, unassigned work, rolling seven-day completions, 14-day series and 30-day on-time denominator, filters, date/assignee validation, dependency retry, duplicate HTTP completion, workspace synchronization and visibility after grant/revoke/regrant. Future-dated and hidden-matter completions do not count. PostgreSQL concurrency explicitly reproduces the old create/complete deadlock and verifies consistent locking.
+
+### Circular workflow and thirteen-agent acceptance
+
+`tests/e2e.test.ts` and `tests/pilot.test.ts` execute synthetic inquiry→routing→conflict→engagement/signing→matter/tasks/documents→portal collaboration→billing/mock payment→independent human approval→closure→retention. The pilot uses a published workflow, all thirteen real synthetic event subscriptions, audit checks, one-effect replay and crash-after-persist recovery. Providers and funds remain mocked/synthetic.
+
+All runtime definitions below are implemented at version 1. A person reviews the exact proposal hash. **Document and Deadline** bind actual document ID/revision; the other eleven bind event context, agent version and proposal payload/hash with current workflow/effect authorization. They do not have a general versioned source-state snapshot; that remains a P2 design item.
+
+| Agent | Trigger(s) | Proposed output / mandatory eligible reviewer | Source binding / evidence |
+|---|---|---|---|
+| Intake | `inquiry.created` | Route inquiry / manager or owner | Event + workload payload/hash; routing command rechecks; agents inquiry test, pilot |
+| Conflict | `conflict.searched` | Conflict summary / lawyer | Check subject, parties/hits payload/hash; summary decides nothing; pilot + hits eval |
+| Engagement | `conflict.cleared` | Draft engagement / lawyer | Matter/event payload/hash; saving creates agreement revision; pilot + drafts eval |
+| Matter | `matter.opened` | Create checklist tasks / lawyer or paralegal | Matter/event payload/hash; pilot + opened eval |
+| Deadline | `document.uploaded`, `document.revised` | Candidate deadline / lawyer | Exact document revision, offset/excerpt; remains candidate; agents stale/injection test + pilot |
+| Document | `document.uploaded`, `document.revised` | Document summary / lawyer or paralegal | Exact document revision and injection flag; agents + pilot |
+| Billing | `billing.time_recorded` | Draft invoice / finance or owner | Unbilled/event payload/hash; later lawyer invoice approval remains required; pilot + amount evals |
+| Trust | `invoice.sent` | Earned-fee transfer / finance or owner | Invoice/account/amount payload/hash; separate independent trust approval/post; agents + pilot |
+| Communication | `portal.message_received` | Reply draft / lawyer or paralegal | Message subject/account/text payload/hash; human acceptance controls send; pilot + injection eval |
+| Compliance | `matter.closing` | Blocker flag / lawyer or owner | Current blockers payload/hash; acknowledgement only; pilot + blockers eval |
+| Firm intelligence | `schedule.daily` | Workload insight / owner or manager | Daily event/workload payload/hash; informational; pilot + overdue eval |
+| Migration | `migration.staged` | Mapping suggestion / owner or manager | Project/entity/error payload/hash; no cutover or authority tool; pilot crash recovery + errors eval |
+| Onboarding | `firm.updated`, `office.added`, `practice_area.set` | Setup checklist / owner | Setup missing-list payload/hash; informational; pilot + missing eval |
+
+Shared tests: eight existing agent tests, the full pilot and **six new `agent_certification` tests** for in-flight revocation, pause/resume, matter restriction, replacement lease, exact declared eval cases and usage after timeout. Tool allowlists, tenant scope, no disallowed calls, bounded retry/dead-letter/requeue and no duplicate effects remain covered. Local model/stub injection screening is not independent live-model adversarial testing. Monthly usage accounting is tested using illustrative/configured costs; strict per-call spend reservation and provider invoice reconciliation are not proven.
+
+### Persistent hosting, recovery and SOC 2 findings
+
+Read-only Vercel metadata showed **no `DATABASE_URL`, `DATABASE_APP_URL` or `CRON_SECRET` for project `fido`**, which uses ephemeral preview PGlite. The separate **`fido-staging` project already has those configuration keys and a working PostgreSQL connection**. At baseline `8541eff`, its health was 200/db `pg`; readiness was 503 solely for **worker: no heartbeat yet**, while database, 29 migrations and restricted login `fido_staging_runtime` (member of `fido_app` only) passed. At implementation `8c9f935`, the new deployment verified **30 migrations** and the same role/worker state, encrypted PostgreSQL storage, AI off and other providers mock. Existing PostgreSQL availability is acknowledged; no keys, access rules, production settings or infrastructure were provisioned/changed. Authenticated state across deployments/restarts, sessions/documents/queues, authorized cron, monitoring delivery, PITR/offsite recovery and hosted RTO/RPO are still unverified. A ready Vercel build with failing application readiness is not a pilot pass.
+
+The installed local PostgreSQL is version **18**, so a separate loopback-only synthetic cluster was used for local relational checks. Mandatory GitHub Actions uses **PostgreSQL 16** with the non-superuser test owner. Local Windows backup-shell limitations/skips are reported separately from Linux CI recovery tests; neither is a hosted DR exercise. Proposed RTO/RPO in RUNBOOK remain targets, not measurements.
+
+The baseline container runtime check reports PostgreSQL **15** backup/restore clients (Debian Bookworm default). A PostgreSQL 16 backup needs a compatible 16+ client on the approved operations runner or a reviewed image upgrade. CI host-based recovery does not certify that image/client pairing; this remains an explicit operations prerequisite in G33.
+
+GitHub's read-only `main/protection` response was **404 Branch not protected**, with repository rulesets **[]**. This is an open P1 change-control exception; repository settings were not silently changed. CI still enforces type/docs/application/PostgreSQL/build gates, dependency audits, full-history secret scanning, fixed HIGH/CRITICAL image scanning, CodeQL and runtime/asset checks. A pinned upload action retains source provenance for 30 days; the manifest includes commit/run linkage and SHA-256 of tracked sources, not secrets or invented test/operating outcomes.
+
+SOC 2 control coverage, proposed owners/frequencies, evidence/exception/remediation and draft policies are in the existing four SOC2 registers. All CC1–CC9, A1, PI1, C1 and P1–P8 families are mapped. Policies are drafts for human approval, not operating history. Independent security assessment, management approval and CPA examination remain external.
+
+### Completion, priorities and decisions
+
+The canonical before/after table is `FEATURE_COMPLETION_REGISTER.md`: identity **72→72**, most application features **93→85**, AI **93→82**, operations **86→78**, public experience/docs and landing **100→90**. The reductions correct unsupported hosted credit and explicitly withhold AI functionality credit for remaining source/cost design. No percentage was raised to meet the target. The application 90-point target remains blocked by missing genuine hosted acceptance.
+
+Priorities, owners and acceptance exits are in `GAP_REGISTER.md`: S14–S18 code corrections; S19 branch protection open; P0 external identity/legal/financial/independent assessment; P1 persistent staging/DR and policy/vendor/privacy approvals; P2 generic agent snapshots/spend reservation and hosted browser/device review. No P0 code failure was reproduced; no external blocker is disguised as completed implementation.
+
+| Decision | Assessment |
+|---|---|
+| Synthetic engineering delivery | GO only with delivered mandatory regression/CI evidence below; no independent certification implied |
+| Ephemeral protected engineering preview | GO for synthetic HTTP review; does not establish persistent pilot readiness |
+| Persistent protected pilot | NO-GO until existing PostgreSQL staging's worker readiness, approved identity/key custody, hosted journeys/cron/recovery and owner acceptance are demonstrated |
+| Public waitlist launch | Conditional on approved notices/contact/terms, photo rights, sending domain and release prerequisites |
+| Production/live providers/live funds/legal operations | NO-GO; `FIDO_E_RELEASE_GATE` and financial controls retained |
+| SOC 2 operational readiness / attestation | NO-GO; draft controls and engineering evidence only, approvals/operating evidence/independent examination absent |
+
+### Executed verification and delivery evidence
+
+Final integrated command outcomes, exact commit, draft PR, mandatory CI and protected-preview HTTP results are recorded in the delivery table below. Hosted browser credential use was previously declined; this cycle retains local browser acceptance plus protected HTTP inspection and does not repeat the credential request.
+
+| Verification | Result |
+|---|---|
+| Baseline CI at 8541eff | Runs `49904530355` and `49904515287`: all five jobs pass; 273 application tests, 220 PostgreSQL-list tests and seven build smoke checks |
+| Integrated local PGlite/full suite | `npm test -- --test-concurrency=4`: 289 tests, 284 pass, zero fail, five PostgreSQL-only skips; 163.7s. Initial integration failures were corrected before this clean rerun |
+| Integrated local PostgreSQL | Full `test:pg` list on isolated PostgreSQL 18: 232 tests, 230 pass, zero fail, two backup-script cases skipped because the local Windows test PATH lacks `pg_dump`; 212.9s. Mandatory Linux PostgreSQL 16 CI supplies the recovery path |
+| Landing/browser | 18/18; 89 unchanged asset hashes; three local viewports with no overflow/broken images |
+| Type/docs/build/performance | Typecheck/docs pass (62 articles, 19 screenshots, no errors/warnings); landing/Vercel builds pass (73 static files, 30 migrations); smoke 7/7. Local load: 8,719 requests, 290 req/s, p95 166ms, p99 211ms, no server/transport/unexpected 4xx errors |
+| Implementation commit / draft PR | `8c9f9355b4423729c4b3485efa6af0603cad9392`; [draft PR #23](https://github.com/olu3242/Fido/pull/23), based on PR #22's branch. The documentation commit records the audit without changing the tested application source |
+| Protected implementation previews | [Fido](https://fido-r99ffc5hk-eduradiusllc.vercel.app/): landing and readiness 200, 30 migrations, ephemeral PGlite/mock. [PostgreSQL staging](https://fido-staging-e8f9qv5s4-eduradiusllc.vercel.app/): health 200/db pg; readiness 503/no worker heartbeat, 30 migrations and restricted app login passed |
+| Delivered-head CI and deployment provenance | Exact delivered commit, immutable mandatory CI run/artifact links and final preview URLs are recorded in [PR #23's verification record](https://github.com/olu3242/Fido/pull/23). Its current-head checks are the delivery gate; baseline or superseded runs are not substituted |
+
+## Historical 2026-12-16 continuation update
 
 | Item | Verified result |
 |---|---|

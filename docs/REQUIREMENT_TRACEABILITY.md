@@ -9,13 +9,13 @@ Tests: `WS` = `tests/workspaces.test.ts`, `HT` = `tests/http.test.ts`, `TR` = `t
 
 | Req | Acceptance (PRD §5) | Code | Tests | Status |
 |---|---|---|---|---|
-| R01–R04 | Two firms stay separate across search, downloads, jobs, exports | `001_core.sql` RLS, `src/db/client.ts`, `src/workspaces/read.ts` | WS cross-firm, non-member, deactivated; HT search, downloads; TR confidentiality | partial: search, downloads and tables verified. Jobs and exports not built. Staff invitation and MFA missing. |
+| R01–R04 | Two firms stay separate across search, downloads, jobs, exports | RLS, separate request login, sessions/TOTP/OIDC, exports, worker scope | WS, HT, ID, CM, AG, BY; `tasks_overview` and `agent_certification` | verified on synthetic local/CI paths; hosted IdP/MFA and privileged access review blocked |
 | R05–R09 | Replay creates one inquiry; added party blocks engagement | `workflow/commands.ts` | WF GOLDEN-02, added party; E2E | verified |
 | R10–R14 | Old envelope cannot clear opening | approvals by revision; opening command | WS PRD §7; WF GOLDEN-03/09 | verified (mock signing) |
 | R15–R17, R40 | Unverified date stays candidate | `deadlines`, verification command | WS; WF; OP deadline flow | verified |
 | R18–R20 | Two-client isolation; revoked grant denies | `009_portal.sql`, `024_portal_trust.sql`, `027_portal_v2.sql`, `src/portal` | PO GOLDEN-11, PV (5) | verified |
 | R22–R24, R41 | Payment matched to account, amount, currency, invoice | `008_billing.sql`, `src/billing` | BI GOLDEN-10/12, webhook safety; E2E | verified (mock provider) |
-| R25–R26 | Operating and trust balances never mixed | `trust_snapshots`, `002_trust.sql`, `src/trust/ledger.ts` | TR 1–12 | partial: native foundation verified on synthetic data. External import missing. |
+| R25–R26 | Operating and trust balances never mixed | Trust ledger/snapshots, statement/feed imports, independent authority controls | TR, `trust_statements`, `trust_feeds`, `trust_cutover_e2e` | verified on synthetic files/funds; live bank export/provider and legal/accounting certification blocked |
 | R31–R39 | Dry-run import reconciles counts | `src/migrate` | MG (10) | verified (universal CSV); Clio blocked |
 | R48 | Candidate cites page; inaccessible source yields nothing | agent proposals | AG deadline agent, restricted | verified |
 | R49 | Approve rev 1, replace evidence, old approval rejected, rev 2 approved, one effect | approvals by revision | WS; WF; TR; AG | verified |
@@ -99,12 +99,12 @@ Tests: `TP` = `templates.test.ts`, `GP` = `gaps.test.ts`, `PV` = `providers.test
 | B11 G28 versioned workflow templates, admin UI | `014_workflow_templates.sql`, `src/workflow/templates.ts` | TP (7) | verified (synthetic) |
 | B12 G04/G19/G20/G21/G26/G29/G39 | `015_gap_closure.sql`, `src/workflow/public_intake.ts`, `src/ops/{escalations,reports}.ts`, `routes_gaps.ts` | GP (7) | verified (synthetic) |
 | B13 providers: signed webhooks with rotation/replay window, bounded retries + idempotency keys, reconcile uncertain creates, approval gate, health probes, Anthropic adapter | `016_providers.sql`, `src/providers/*`, `src/agents/anthropic.ts` | PV (8) | verified against stubbed HTTP; no live call made |
-| B14 container, worker process, drain, readiness | `Dockerfile`, `deploy/railway/*`, `src/worker.ts`, `src/main.ts` | local PG16 + Docker runs (RUNBOOK) | verified locally; not deployed |
+| B14 container, worker process, drain, readiness | `Dockerfile`, `src/worker.ts`, `src/main.ts` | local tests; mandatory Trivy/runtime/asset checks in CI | verified in local/CI scope; persistent hosted worker/cron blocked |
 | B15 authorization crawl (10 personas), IDOR, CSRF sweep, hostile input, concurrent intake; load targets | `src/http/server.ts` | SC (5), `scripts/load.ts` | verified (synthetic); not an independent pentest |
 | B17 WL: demo scheduling, migration interest (categorical only), explainable qualification, conversion analytics | `017_waitlist_ops.sql`, `src/platform/waitlist.ts` | WO (5) | verified (mock email); public release blocked (WAITLIST_RELEASE.md) |
 | B18 pilot: inquiry → retention on a published workflow, all 13 agents on real events, crash recovery | `018_trust_acceptance.sql`, `019_portal_agent_read.sql` | PL (1), AG | verified (synthetic, mock providers) |
 
-**Numbered definitions absent.** The directive cites E01–E21 (engines), WL01–WL20 and MIG01–MIG25. Only the range labels appear in this repository; no numbered requirement text exists. Rows above trace to capabilities, not to those numbers. Mapping needs the owner's definitions; none were invented.
+**Numbered definitions reconciled:** E01–E21 are in `ENGINE_REGISTER.md`, WL01–WL20 in `WAITLIST_REQUIREMENTS.md`, and MIG01–MIG25 in `MIGRATION_REQUIREMENTS.md`. Those registers identify implemented, partial and externally blocked acceptance; the former missing-definition note was stale. An implemented universal CSV flow does not establish Clio/API parity.
 
 ## V01–V09 additions (2026-12-10, Vercel)
 | Requirement | Code | Tests / evidence | Status |
@@ -119,3 +119,18 @@ Tests: `TP` = `templates.test.ts`, `GP` = `gaps.test.ts`, `PV` = `providers.test
 | DocuSign JWT, trace context | `src/providers/adapters.ts`, `src/core/trace.ts` | `providers` | verified (mock transport) |
 | CI scanning | `.github/workflows/ci.yml` | CI run 48673148937 @ 16c0932: all jobs green | verified |
 | E01–E21, MIG01–25, WL01–20 definitions | — | ENGINE_REGISTER.md, MIGRATION_REQUIREMENTS.md, WAITLIST_REQUIREMENTS.md | written |
+
+## B07–B10 consolidated acceptance (2026-12-16)
+
+| Requirement | Implementation | Test / evidence | Completion register scope | SOC 2 | Blocker / proposed owner |
+|---|---|---|---|---|---|
+| SB-01 Preserve PR baseline and security gates | Integration branch from PR #22 `8541eff`; no cherry-picks/history rewrite; mandatory scans unchanged | Baseline CI runs `49904530355`, `49904515287`; final PR/CI in RELEASE_CERTIFICATION | All features | CC8 | Main branch protection/review policy; Engineering lead |
+| SB-02 Preserve assets; complete native landing interactions | `landing/index.html`: six snap stages/substeps, seven roles, revision reapproval, 13-agent explorer, 220ms/reduced motion | `landing.test.mjs`, unchanged tracked asset hashes and local screenshots | Landing UX | CC2/C1/A1 | Hosted browser/real-device review; QA |
+| SB-03 Eight persona success and denial | Server roles, RLS/walls, portal grants, counts-only platform access | `security`, `workspaces`, `identity`, `portal*`, `commercial`, `ops_readiness`; persona matrix in RELEASE_CERTIFICATION | Workspace/platform/portal rows | CC6/C1/PI1/P | Persistent hosted sessions; Platform/QA |
+| SB-04 Task calculations and synchronization | Migration 030; task validation/next-action repair; visible completion metrics | `tasks_overview`: restricted rows, grants, invalid input, corrected retry, replay, finance and workspace synchronization | Task Overview | CC6/PI1 | Persistent hosted journey; QA |
+| SB-05 Circular workflow and 13 agents | Existing published synthetic pilot plus hardened runtime | `pilot`, `e2e`, `agents`, `agent_certification`; per-agent matrix in RELEASE_CERTIFICATION | AI/lifecycle | CC6/CC7/PI1 | Generic informational source snapshots and live red team; AI governance |
+| SB-06 Pause/revoke/restrict/lease/cost at execution | Current controls, locked publication, fenced finish, late usage and exact eval keys | Six new `agent_certification` tests on both engines | AI workforce | CC6/CC7/PI1 | Strict cost reservation/provider invoice reconciliation; AI governance/Finance |
+| SB-07 Persistent staging and DR | Existing serverless/storage/backup/recovery paths; Windows build/smoke correction; separate PostgreSQL staging/restricted runtime role available | `serverless`, `ops_readiness`, `scripts/vercel_smoke.mjs`; Vercel metadata/HTTP evidence | Platform operations | A1/CC7 | Staging worker has no heartbeat; authenticated durability/cron/PITR/collector and measured recovery remain unverified; Operations |
+| SB-08 Policies and source evidence | Canonical SOC2 control/policy/evidence/remediation drafts; `scripts/ci_evidence.mjs` | Docs validation, register review, 30-day source-provenance artifact linked to CI run | Documentation/operations | CC1–CC9/A1/PI1/C1/P1–P8 | Human approvals, operating period, assessor/CPA; Management/GRC |
+
+Percentages and before/after arithmetic are maintained only in `FEATURE_COMPLETION_REGISTER.md`. Synthetic tests do not certify a persistent hosted pilot, live providers or SOC 2 operating effectiveness.

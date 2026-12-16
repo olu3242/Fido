@@ -79,7 +79,7 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 | G22 | Accounting and calendar integrations | partial · blocked | ICS export only. Accounting/email/calendar/signing connectors blocked: providers and export formats unverified. |
 | G23 | Migration and Clio importer | partial · blocked | Universal CSV: dry run, approval, dedup, quarantine, incremental sync, reversible updates (`migrate`, `migrate_ops`). Blocked: Clio and other source formats unverified; GOLDEN-14 needs an authorized export. |
 | G24 | Legal research | out of scope | PRD §4 |
-| G25 | Production resilience and certification | partial · blocked | Vercel function and build (ADR-020); guard against unapproved production and against previews reaching production data; serverless tests (`serverless`, `bypass`); CI with tests, `npm audit`, gitleaks, Trivy and CodeQL. Hosted: build verified and the guard refused an unapproved production target (`dpl_3Xtj3mdpteLrPrFB5BPyiEieNTtu`). Blocked: preview target (ADR-021 `main`), database provisioning and preview secrets. NO-GO for production. |
+| G25 | Production resilience and certification | partial · blocked | Protected previews and mandatory CI baseline verified at PR #22 `8541eff`; B07–B10 adds Windows build/smoke corrections and source-provenance artifacts. Project `fido` lacks database/app-login/cron keys and uses ephemeral PGlite. Separate `fido-staging` has working PostgreSQL, restricted request role and 30 migrations at implementation `8c9f935`; readiness is 503 solely for no worker heartbeat. Hosted authenticated journeys, durability/restart/cron/monitoring/recovery remain unverified. Main is unprotected with no rulesets; owner must approve enforcement. NO-GO for production. |
 | G26 | Multi-office | verified (synthetic) | Offices with one primary; opt-in office-scoped access that never widens the restricted wall (`gaps`). |
 | G27 | Practice areas | verified | GOLDEN-01 gate |
 | G28 | Custom matter workflow templates | verified (synthetic) | Versioned per-practice-area workflows: strict validation, separate publisher, immutable versions, stage application, billing/approval rules, permitted agents, admin UI (`templates`); pilot runs on a published workflow (`pilot`). |
@@ -87,8 +87,8 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 | G30 | Subscriptions and entitlements | verified (synthetic) | Plans, seats, trials, entitlements gate portal/agents/migration (`commercial`). Prices unset; no SaaS payment provider. |
 | G31 | Platform administration | verified | Tenant metadata only, lifecycle, ops page; no content access (`commercial`, `ops_readiness`). |
 | G32 | Retention and legal holds | verified | Hold blocks purge; retention date enforced (`ops`); waitlist anonymization (`identity`). |
-| G33 | Backup and disaster recovery | partial · blocked | Backup → restore → verify on PG16 with documents inside the database (`ops_readiness`, `serverless`). Blocked: provider PITR and off-site copy need the approved database; RTO/RPO not measured. |
-| G34 | AI usage and cost | verified (mock pricing) | Per-run cost, budgets stop spending (`agents`); usage events (`commercial`). |
+| G33 | Backup and disaster recovery | partial · blocked | Backup → restore → verify on PG16 with documents inside the database (`ops_readiness`, `serverless`). Blocked: provider PITR/off-site copy and hosted RTO/RPO need approved infrastructure. Baseline container runtime reports PostgreSQL 15 clients: PG16 backups require a compatible 16+ operations client or a separately reviewed image update; Linux CI host recovery tests do not certify the container's backup-client compatibility. Operations/Engineering own runner/client selection. |
+| G34 | AI usage and cost | partial (mock pricing) | Per-run monthly budget checks and usage events (`agents`, `commercial`); `agent_certification` verifies usage is recorded even when the provider finishes after timeout. Strict per-call spend reservation, invoice reconciliation and live pricing accuracy are not established; AI governance/Finance own those acceptance items. |
 | G35 | Integration health | partial · blocked | Provider modes on `/readyz`; live probes that report ok/failing without secrets; mock reported as not probed (`providers`). Blocked: no credentials to run a live probe. |
 | G36 | Jurisdiction policies | partial · blocked | Policy keys; Texas rules need legal review. |
 | G37 | Consent | verified | Waitlist consent events; portal consent and withdrawal (`portal`). |
@@ -115,7 +115,30 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 | S12 | Medium (availability) | Two databases migrating on one fresh cluster raced on `create role fido_app` (duplicate key) | fixed: 001 tolerates a concurrent create; verified on a fresh scram-auth PG16 cluster, all files 180/180 concurrently |
 | S13 | Medium (operability) | A refused Vercel start answered 503 on every route, `/healthz` included, with no code; init errors threw on every request | fixed: ADR-022 coded fail-closed startup; `/healthz` live with `ready:false`, `/readyz` and app routes 503 with codes; sanitized logs; tests `vercel_startup` 5/5 |
 
-Open critical/high: none known. This is an internal sweep, not an independent penetration test.
+### B07–B10 findings (2026-12-16)
+
+| ID | Priority / severity | Reproduced issue | Correction and evidence | Residual / owner |
+|---|---|---|---|---|
+| S14 | P1 / High confidentiality | Task assignee fallback exposed restricted task titles and allowed completion after matter access was absent/revoked | Migration `030_task_visibility.sql`, restricted assignee validation, visible-matter completion metrics; `tasks_overview` raw-row, command, grant/revoke/regrant and finance regressions | Hosted persona verification remains blocked; Engineering/QA |
+| S15 | P1 / High governance | Model completion after revocation/restriction or lease replacement could publish a proposal and overwrite job cancellation/new attempt | Current controls checked at tool use/publication; locked publication and fenced finish; `agent_certification` revoke/restriction/stale-lease/pause tests | No independent live-model red team; AI governance |
+| S16 | P1 / Medium integrity | Equal-count obsolete eval cases satisfied an agent's release gate | Require every exact declared case at the current agent version; `agent_certification` regression | Evaluation quality still requires human review; AI governance |
+| S17 | P1 / Medium cost integrity | Provider usage arriving after timeout was omitted from run budget accounting | Persist late usage against the original run; stop later tool calls; `agent_certification` regression | Strict reservation/provider invoice reconciliation not implemented; AI governance/Finance |
+| S18 | P1 / Medium workflow | Invalid dates/assignees caused task failures; finance completing a valid next action rolled back; hidden/future completions distorted totals | Pre-mutation validation, bounded next-action repair, visible-matter/date-window query and truthful rolling-seven-day label; `tasks_overview` retry/replay/workspace synchronization | Hosted transaction acceptance absent; Product/QA |
+| S19 | P1 / Change control | GitHub reports main branch unprotected and no repository rulesets | Read-only snapshot recorded; CI/release gates retained and source-provenance artifact added | Open: owner approves and configures required review/check policy; Engineering lead |
+
+No P0 code defect was reproduced by this internal cycle. S14–S18 require the delivered full regression/CI evidence in `RELEASE_CERTIFICATION.md`; S19 remains an open repository-control gap. This is not an independent penetration test.
+
+### Remaining B07–B10 acceptance
+
+| Priority | Acceptance / blocker | Proposed owner | Exit evidence |
+|---|---|---|---|
+| P0 external | Production identity/MFA, live legal/financial approval, independent security review | IAM/Legal/Finance/Security | Genuine approved configuration/contracts and independent report; release gate stays closed |
+| P1 external | Existing PostgreSQL staging worker readiness, authorized transactions/durability, key custody, cron, monitoring and PITR/off-site restore | Platform/Operations | Validate existing `fido-staging` PostgreSQL/restricted login; resolve no-heartbeat readiness through approved worker/cron operation; retain hosted journeys, restarts, restore and measured RTO/RPO |
+| P1 external | Named SOC 2 owners, approved policies/retention/privacy/vendor terms and CPA scope | Management/GRC/Privacy/Legal | Human approval and operating-period artifacts, not draft text |
+| P2 design | Generic versioned source-state snapshots for informational agent summaries; strict cost reservation | AI governance/Engineering | New acceptance design, race/budget tests and provider reconciliation |
+| P2 external | Hosted browser/real-device accessibility acceptance, public photo rights/notices | QA/Product/Legal | Approved destination/session, device results, rights and editorial approvals |
+
+The published 93/100 application feature scores were overstated by unsupported hosted credit. Corrected per-feature arithmetic and precise remaining acceptance are in `FEATURE_COMPLETION_REGISTER.md`; no hosted credit was substituted with local test success.
 
 ## Golden scenarios
 
