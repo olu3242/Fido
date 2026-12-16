@@ -22,6 +22,8 @@
 
 ## Exit criteria
 
+B11–B12 adds purpose-specific demo consent, minimized categorical context, platform-only qualification, shared cross-form duplicate locking and local notification redaction under existing retention eligibility (EV-027). EV-028 extends local PostgreSQL replacement acceptance to eight personas and encrypted documents; it does not satisfy hosted persona or recovery requirements. The recurring Preview test uses an expiring branch-only configuration; actual delivery IDs/results and restoration must be retained before claiming scheduled execution. Push CI also exposed S23's portal response/read-mark commit ordering; final delivery must include its correction and exact-head green checks. New synthetic browser artifacts improve short-term review evidence, not approved long-term custody, policy signatures or a CPA opinion.
+
 Deployment harmonization corrects S20 through native Preview-capable scheduling and runtime-aware invocation freshness without manufacturing a heartbeat or disabling an expected-worker check. The existing authenticated management API accepted one staging invocation and enabled the unchanged daily schedule; readiness returned 200. Preserve failed/stale/missing-run failures and retain recurring execution history before claiming cadence. Platform/Operations owns remaining acceptance; no policy or production approval is inferred.
 
 - No P0 control remains unowned or untested.

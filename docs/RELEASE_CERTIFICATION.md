@@ -4,6 +4,56 @@ Historical provenance: on 2026-12-10, `claude/optimistic-meitner-9s7eae` deliver
 
 Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed) · **hosted-verified** (only the explicitly observed deployment behavior) · **production-certified** (none).
 
+## B11–B12 conversion experience and pilot certification
+
+**Baseline:** unmerged draft PR #23, `47a69f45575a09eed4a82a59e4da0d3a28469570`. **Implementation:** `b37237f5f389524ca914b0717d2d19a6fc5136ed`, [separate draft PR #24](https://github.com/olu3242/Fido/pull/24), branch `feat/b11-b12-conversion-pilot`. This cycle preserves the TypeScript/server-rendered/PostgreSQL architecture, original assets, seven application role accents and production release gate. Approved `docs/center` content is unchanged.
+
+### Conversion flow before and after
+
+| Surface | Before | Delivered behavior |
+|---|---|---|
+| `/` | Long combined marketing and interactive demonstration | Concise requested headline/subheadline, three outcomes, Why Fido/Security/FAQ, Log In, Request a Demo and View Tour; truthful pilot/privacy/availability labels and real links |
+| `/tour` | Demonstrations embedded in the homepage | Original PR #23 interactive page retained here: six lifecycle stages, seven-role showcase, revision reapproval, screenshot carousel and 13-agent explorer |
+| `/request-demo` | No dedicated conversion route | Responsive 60/40 layout; Managing Partner→Owner, Associate→Lawyer, Paralegal→Paralegal, Finance & Admin→Finance; four progressive native accordion stages each; keyboard, reduced-motion and no-JavaScript behavior |
+| Sample activity | Existing synthetic agent demonstrations | Explicit **Sample Agent Activity · Demo**, actual registry capabilities, fictional workspace screenshots and human approval boundaries; no Live label or permission changes |
+| Lead workflow | Full early-access form and existing platform pipeline | Minimal email/size/bottleneck/optional name/purpose-specific consent; shared normalized-email locking across both forms, validation/abuse limits, persistent request/consent events, verification and platform qualification queue |
+| Notifications/retention | Existing configured email and lead retention | Optional authorized staff-review recipient; mock delivery stays labeled. Existing purge eligibility now redacts local lead-origin notification recipients/bodies/links, retains delivery metadata and leaves unrelated firm/client mail intact |
+
+No calendar integration confirms a meeting. The confirmation says a request starts a conversation, not a booking. Missing names, firm names and software are not invented. Lead perspectives are marketing context; they never assign application permissions. The new schema adds two categorical fields and one message kind through migration **031**; tables remain **130 (105 tenant / 25 global)**.
+
+### Browser, brand and local workflow evidence
+
+Public/tour focused browser checks **24/24**, demo browser checks **8/8**, and final lead/identity/waitlist checks **22/22 on PGlite and 22/22 on local PostgreSQL 18** passed. The lead cases include deterministic mixed-form concurrency in both launch orders, first-profile preservation, consent withdrawal, role isolation, notification truth, retention redaction and preservation of unrelated client mail.
+
+The complete local PGlite rerun at the implementation snapshot passed **307 tests, zero failures, five PostgreSQL-only skips (312 total)**; its full local PostgreSQL 18 list passed **239 tests, zero failures, two Windows backup-shell skips (241 total)**. An earlier run under memory pressure had one `ECONNRESET` in an unchanged task test; the isolated task suite then passed 11 with its one PG-only skip, and the clean full rerun passed. This transient is retained rather than omitted. New portal-ordering changes and final exact-head CI are recorded separately below/on PR #24.
+
+Local captures: `dist/b11-b12-public/home-{390,768,1360}.png`, `home-desktop-hero.png`, `evidence.json`; `dist/b11-b12-demo/request-demo-{390,768,1360}.png`, `layout.json`, `preserved-assets.json`. Phone/tablet/desktop captures show zero horizontal overflow, broken images or script/CSP errors. **89/89 original working-tree asset SHA-256 values exactly match the retained pre-B07 snapshot** `dist/b07-b10-landing/asset-hashes-before.json`. Comparison with raw Git blobs also distinguishes Windows text line endings; it is not an asset edit. The original tour content matches PR #23. These local files are temporary engineering evidence, not a long-term archive.
+
+CI now retains a separate 30-day **conversion-browser** artifact containing only synthetic home/demo screenshots, layout results and asset hashes, alongside source provenance. Implementation PR run [49928657304](https://github.com/olu3242/Fido/actions/runs/49928657304) passed all five jobs: **312/312 application tests, 241/241 PostgreSQL 16 tests, zero skips, smoke 10/10**. Its browser artifact is [17060037737](https://github.com/olu3242/Fido/actions/runs/49928657304/artifacts/17060037737), ZIP SHA-256 `e5823c0b163cd2f4d39e561b50f9e281df2bd7ac3fd645038e84c5a5dddd5fe8`; source artifact [17058948136](https://github.com/olu3242/Fido/actions/runs/49928657304/artifacts/17058948136) has 379 hashes and merge checkout `08d372938e78331651607672344d756cc04eafa0`, ZIP SHA-256 `d353731b526aaf18cd691c54e7c392cc84f75ec993a635aeb32cd3456aec0afb`. Both expire 2027-01-15. Push run 49928541534 passed all 312 application tests but exposed an intermittent portal read-state failure in its PostgreSQL list; that response/commit boundary is being corrected, not waived because another run passed.
+
+S23's portal correction now prepares the original unread snapshot, commits the read receipt, then publishes HTTP success. A deterministic SQL barrier proves headers/body cannot be sent before commit; forced rollback returns 500 and leaves the message unread. The new regression fails on the old route, and it plus the original overview test pass **2/2 on PGlite and PostgreSQL 18**. This adds one test, making the final expected suites **313 application / 242 PostgreSQL**. Exact delivered-source/full-run results follow in the final PR record; the earlier green PR run is not a waiver for the failed push run.
+
+### Persona and operational acceptance boundary
+
+| Acceptance | Observed evidence | Remaining hosted acceptance |
+|---|---|---|
+| Owner, Manager, Lawyer, Paralegal, Intake and Finance | Each real local PostgreSQL HTTP session survives server-instance replacement and opens its own workspace; assigned lawyer downloads a persisted restricted document; Owner/Manager/Finance remain denied | Authenticated protected hosted sessions, task/matter transactions and deployed document persistence are not certified |
+| Platform admin | Local session survives replacement and opens platform readiness; existing role tests deny tenant-content access | Approved hosted platform session and operational review |
+| Client | Local invited/consented portal session survives replacement; portal cookie grants no staff session; grant revocation removes the matter | Approved hosted portal session/document/consent journey |
+| Revocation and recovery | Local staff deactivation invalidates persisted session immediately; encrypted PostgreSQL blob and prior cron outcome survive replacement | Hosted staff IdP/MFA, key custody and recovery drill |
+| Queue, agents and money | Existing complete suites cover leases, overlap, duplicate effects, bounded retries, governance and synthetic financial approvals | Recurring operation/monitoring samples; no live provider, funds or legal operation |
+| Backup/restore | Existing Linux PostgreSQL 16 CI exercises shipped scripts and encrypted database documents | No hosted PITR/off-site restoration or measured hosted RTO/RPO; Docker PG15 client remains unsuitable for PG16 backups |
+
+The earlier hosted-browser credential restriction remains in force. Normal provider metadata/HTTP checks do not constitute authenticated browser/persona certification. No new credentials, browser-token workaround or weakened access controls are used.
+
+### Protected preview and bounded recurring test
+
+At implementation `b37237f`, both builds are READY: [Fido conversion preview](https://fido-mkwkohhte-eduradiusllc.vercel.app), `dpl_4T8wsw9VAhVZcZmQVvxQToXCanMq`; [PostgreSQL staging](https://fido-staging-6lffqojp9-eduradiusllc.vercel.app), `dpl_HtBSsdi6aVnkdn9xqYivCmg9otFB`. At 23:11 UTC, home/demo GETs returned 200; staging readiness confirmed 31 migrations, `fido_staging_runtime` as restricted request login, encrypted PostgreSQL storage, zero dead letters, AI off and other providers mock.
+
+Only the new `fido-staging` Preview branch has temporary nonsecret cadence overrides `*/15 * * * *` and freshness 2700s. Native `fido-worker`, `sch_01MA0HX20H0DPR24EWW35NCXSJ`, was enabled with an automatic expiry at **2026-12-17 00:26:58 UTC**. The prior daily integration-branch schedule and production were not changed. No manual invocation of this new schedule is used for the recurring test. Vercel's execution-history API records `invokeSource`, allowing actual scheduled deliveries to be distinguished from manual requests. Hobby's 15-minute minimum/jitter is documented in the [official limits](https://vercel.com/docs/schedules/limits).
+
+Recurring observations, restoration of daily configuration, final source/report SHA, exact-head CI/artifacts and post-redeploy probes will be retained in EV-029 onward and the final delivery record on PR #24. Active configuration alone is not a recurring pass. Features retain the existing rubric until genuine evidence changes a component. Production and live legal/financial use remain **NO-GO**; policy approval, vendor/privacy decisions, independent security review and CPA attestation remain separate human requirements.
+
 ## PR #23 architecture, environment and Preview scheduler harmonization
 
 **Date:** 2026-12-16. **Clean starting baseline:** [draft PR #23](https://github.com/olu3242/Fido/pull/23) at `46101147fc978f83d3842c78b67b5b41d2128e35`, branch `integration/b07-b10-readiness`. PR #20–#22 and historical batch records remain preserved. The older mandate's PR #20/#21 references do not replace the current integration head.

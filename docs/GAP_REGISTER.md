@@ -129,6 +129,14 @@ Status from executed tests only (PGlite + PostgreSQL 16, synthetic data, mock pr
 
 No P0 code defect was reproduced by this internal cycle. S14–S18 require the delivered full regression/CI evidence in `RELEASE_CERTIFICATION.md`; S19 remains an open repository-control gap. This is not an independent penetration test.
 
+### B11–B12 continuation
+
+| ID | Priority / severity | Reproduced issue | Correction and evidence | Residual / owner |
+|---|---|---|---|---|
+| S21 | P1 / Workflow integrity | New demo and retained legacy waitlist forms could race on the same normalized address, producing a legacy unique-constraint failure | Migration 031 places both forms behind the same advisory lock before first lookup; deterministic PG tests force both launch orders and verify one lead/first-profile preservation | Hosted authenticated lead review remains unverified; Engineering/QA |
+| S22 | P1 / Privacy retention | Lead purge removed primary contact records but retained lead email recipients and simulated message bodies/links | Migration 031 redacts only eligible lead-origin local notification records, preserves delivery metadata and unrelated firm/client mail; controlled PGlite/PG samples | Approved privacy/retention policy, provider-held copies, witnessed hosted DSR and failed-mail retry remain open; Privacy/Operations |
+| S23 | P1 / Processing integrity | Push CI on `b37237f` exposed client portal HTML being sent before its read-mark transaction committed, so an immediate next request could still show seen messages as new | Fixed: prepare the original unread snapshot, commit the receipt, then send. Deterministic barrier/rollback regression fails on the old code and passes with the original overview test on both local engines (2/2 each) | Final exact-head CI and hosted persona acceptance remain required; Engineering/QA |
+
 ### Remaining B07–B10 acceptance
 
 | Priority | Acceptance / blocker | Proposed owner | Exit evidence |

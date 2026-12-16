@@ -155,7 +155,11 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
   let v: Awaited<ReturnType<typeof P.matterView>>;
   try { v = await P.inPortal(db, s, q => P.matterView(q, id)); }
   catch (e) { if ((e as any).status !== 403) throw e; await app('Not available', 'matter', html`<section class="card"><h1>Not available</h1><p>This matter is not shared with you, or access has ended.</p><p><a href="/portal">Back to overview</a></p></section>`, 403); return true; }
-  await app(v.matter.number, 'matter', clientMatter(v, to, form, msg));
-  await P.inPortal(db, s, q => P.markRead(q, id));  // after rendering, so new messages show as new once
+  // Preserve the unread snapshot in the rendered page, but commit its read receipt before
+  // publishing the response. An immediate next request must observe it; a failed receipt
+  // must not follow a response that already reported success.
+  const body = portalShell(await shell(), 'matter', clientMatter(v, to, form, msg), form);
+  await P.inPortal(db, s, q => P.markRead(q, id));
+  page(v.matter.number, body);
   return true;
 }

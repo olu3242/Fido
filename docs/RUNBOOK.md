@@ -3,6 +3,18 @@
 Status: **development and controlled staging only.** Vercel is the approved deployment platform; production legal/financial operation remains NO-GO. Current integration baseline is PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35`, 2026-12-16. Separate projects `fido` and `fido-staging` must not be conflated. Procedures are instructions, not claims that hosted executions occurred; exact results are in `RELEASE_CERTIFICATION.md`.
 
 ## Probes and monitoring
+### Demo request review and bounded certification
+
+`/` is the concise public entry, `/tour` preserves the full interactive product tour, and `/request-demo` collects minimal contact/context with required purpose-specific consent. Public forms share same-origin, signed/timed-token, honeypot, IP/address limits and normalized-email deduplication controls. Synthetic-only protected Preview operation does not approve public collection under an unpublished privacy policy.
+
+Platform administrators review requests at `/app/platform/waitlist`; first verify the email, then explicitly qualify or decline. The selected marketing perspective grants no application role. `FIDO_DEMO_REVIEW_EMAIL` is an optional authorized staff recipient; blank leaves review in the durable queue. Delivery follows `FIDO_EMAIL_MODE` and existing provider approvals. Inspect `platform_messages` outcomes rather than claiming receipt; failed delivery is recorded but automatic retry is not implemented. No meeting is booked by the request form.
+
+Existing lead-retention eligibility applies to local lead-origin verification/demo/staff-review notification recipients and simulated bodies/links as well as the registration. Delivery IDs, status, mode, timestamps and idempotency keys remain; unrelated firm/client mail stays intact. This does not erase provider-held copies or approve retention/DSR policy. Retain a witnessed synthetic redaction sample and human-approved external-process evidence separately.
+
+For a bounded scheduler certification, select the exact staging project and Preview branch, record the current cadence/window, set a compatible branch-only test cadence, deploy its matching baked contract and inspect the native static schedule. Enable with an expiry, do not manually invoke it, then retain execution history with `invokeSource`, `executionId`, `firedAt`, status and metrics. Observe at least two actual nonmanual deliveries and compare application readiness before/after. Restore the prior cadence/window and redeploy before delivery; disable the temporary branch schedule and confirm the existing normal daily worker remains active. Configuration, manual invocation, scheduled delivery and long-term operating effectiveness are different claims.
+
+Use normal authenticated Vercel APIs, not browser credential extraction. An example read-only history path is `/v1/schedules/fido-worker/executions` with explicit `teamId`, `projectId`, `branch`, `namespace=default` and bounded `limit`; the same selectors are required on inspect/enable/disable calls. [Schedule management](https://vercel.com/docs/schedules/manage) and [CLI execution history](https://vercel.com/docs/cli/schedules) describe the evidence fields and activation windows. Hobby permits a 15-minute minimum interval with up to 15 minutes of jitter ([limits](https://vercel.com/docs/schedules/limits)); do not report a missing scheduled run while its jitter window remains open.
+
 | Endpoint | Purpose | Notes |
 |---|---|---|
 | `GET /healthz` | Liveness | 200 while the process is alive. On Vercel, a refused or failed start still answers 200 with `ready:false` and error codes (ADR-022). |

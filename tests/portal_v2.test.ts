@@ -9,12 +9,12 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
+import type { Server, ServerResponse } from 'node:http';
 import { createApp, csrfFor } from '../src/http/server.ts';
 import * as W from '../src/workflow/commands.ts';
 import * as R from '../src/workspaces/read.ts';
 import * as P from '../src/portal/portal.ts';
-import type { Q } from '../src/db/client.ts';
+import type { Db, Q, Row } from '../src/db/client.ts';
 import { firm, matter, person, sess, world, type World } from './helpers.ts';
 import { audit } from './layout.ts';
 
@@ -95,6 +95,66 @@ test('overview: needs-your-attention list, unread firm messages that turn read o
   await assert.rejects(w.db.tx({ firmId: firm('juniper'), system: true }, q => q.query(`update portal_messages set body = 'edited' where account_id = $1`, [c.accountId])), /permission denied/);
   await assert.rejects(w.db.admin.query(`update portal_messages set body = 'edited' where account_id = $1`, [c.accountId]), /cannot be edited/);
   await assert.rejects(w.db.admin.query(`update portal_messages set read_at = now() - interval '1 day' where account_id = $1 and direction = 'from_client'`, [c.accountId]), /set once/);
+});
+
+test('portal response waits for committed read receipt; rollback keeps the message unread and cannot publish a success', async () => {
+  const c = await client('m1004', 'read-boundary.v2@client.example');
+  const path = `/portal/matters/${matter('m1004')}`;
+  await run('lee', (q, a) => P.messageClient(q, a, matter('m1004'), c.accountId, 'Read receipt boundary (sample).'));
+  let release!: () => void, entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const marking = new Promise<void>(resolve => { entered = resolve; });
+  let phase: 'hold' | 'rollback' = 'hold', committed = false;
+  const observed: Db = { ...w.db, tx: async (ctx, fn) => {
+    let readReceipt = false;
+    const result = await w.db.tx(ctx, q => fn({ query: async <T extends Row>(sql: string, params?: unknown[]) => {
+      if (!sql.includes('portal_mark_read(')) return q.query<T>(sql, params);
+      readReceipt = true;
+      if (phase === 'hold') { entered(); await gate; }
+      const rows = await q.query<T>(sql, params);
+      if (phase === 'rollback') throw new Error('Synthetic read-receipt rollback');
+      return rows;
+    } }));
+    if (readReceipt) committed = true; // the real transaction's COMMIT has completed
+    return result;
+  } };
+  const bounded = createApp(observed, w.blobs);
+  let response: ServerResponse | undefined;
+  const sent: { status: number; committed: boolean }[] = [];
+  bounded.prependListener('request', (req, res) => {
+    if (req.url !== path) return;
+    response = res;
+    res.once('finish', () => sent.push({ status: res.statusCode, committed }));
+  });
+  await new Promise<void>(resolve => bounded.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(bounded.address() as AddressInfo).port}${path}`;
+  const pending = fetch(url, { headers: { cookie: c.cookie } }).then(async res => ({ status: res.status, body: await res.text() }));
+  try {
+    await marking;
+    // The SQL barrier is deterministic: the old route has already ended its HTTP response here.
+    assert.equal(response?.headersSent, false, 'no success headers before the receipt commits');
+    assert.equal(response?.writableEnded, false, 'no successful body before the receipt commits');
+    release();
+    const first = await pending;
+    assert.equal(first.status, 200);
+    assert.match(first.body, /1 new/, 'the first response retains its original unread snapshot');
+    assert.equal(committed, true);
+    assert.deepEqual(sent[0], { status: 200, committed: true });
+    const next = await fetch(url, { headers: { cookie: c.cookie } });
+    assert.doesNotMatch(await next.text(), /1 new/, 'an immediate next request observes the committed receipt');
+
+    await run('lee', (q, a) => P.messageClient(q, a, matter('m1004'), c.accountId, 'Keep unread when receipt fails (sample).'));
+    phase = 'rollback'; committed = false;
+    const failed = await fetch(url, { headers: { cookie: c.cookie } });
+    assert.equal(failed.status, 500, 'a failed read transaction cannot publish a successful page');
+    await failed.text();
+    assert.deepEqual(sent.at(-1), { status: 500, committed: false });
+    assert.equal((await one(`select read_at from portal_messages where account_id = $1 and body = $2`, [c.accountId, 'Keep unread when receipt fails (sample).'])).read_at, null);
+  } finally {
+    release();
+    await pending.catch(() => {});
+    await new Promise<void>(resolve => bounded.close(() => resolve()));
+  }
 });
 
 test('client files: held for review, accepted into the matter by the team or returned with a reason; scope, type, revocation and guards', async () => {
