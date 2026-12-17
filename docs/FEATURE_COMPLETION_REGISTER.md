@@ -1,5 +1,7 @@
 # Fido feature completion register
 
+**B14 sign-in continuation (2026-12-17):** browser-bound single-use destinations now survive password/sign-up confirmation, MFA enrollment/challenge/recovery and firm selection. MFA rotates the complete session cookie, and destinations retain canonical tenant/role/resource authorization. [AUTH_CONTINUATION.md](AUTH_CONTINUATION.md) records the audit, twelve-path matrix and hosted-authentication blockers. Final test/CI/source evidence is reported separately; mock-only email and production restrictions remain.
+
 **Status:** B11–B12 conversion and pilot-evidence continuation, 2026-12-16. This is not SOC 2 attestation or production certification.
 **Current baseline:** draft PR #23 `47a69f45575a09eed4a82a59e4da0d3a28469570`; PR #20–#23 remain preserved and unmerged. PR #22 `8541eff6924855dcd5b24389fd93ee7c51751f5d` is the earlier B07–B10 integration baseline.
 

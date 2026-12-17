@@ -139,7 +139,7 @@ test('actual signup form preserves Origin through provider errors and retry whil
   assert.equal(signupRequests, callsBefore + 2);
   await page.getByRole('heading', { name: 'Check your email', exact: true }).waitFor();
   const flow = (await context.cookies()).find(cookie => cookie.name === 'fido_supabase_flow');
-  assert.ok(flow); assert.equal(flow.httpOnly, true); assert.equal(flow.path, '/app/auth/supabase');
+  assert.ok(flow); assert.equal(flow.httpOnly, true); assert.equal(flow.path, '/app', 'logout and cancellation must receive pending callback state');
   assert.equal((await context.cookies()).some(cookie => cookie.name === 'fido_session'), false, 'confirmation does not create a Fido session');
   assert.equal((await w.db.admin.query('select bound_at from platform_access_approvals where email_norm = $1', [signupEmail]))[0].bound_at, null);
   await assertNoProviderSecrets(page);

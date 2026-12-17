@@ -3,6 +3,7 @@ import { html, raw, type Html } from './html.ts';
 import { AREAS, INTERESTS, PLATFORMS, ROLES as LEAD_ROLES, SIZES, DEMO_BOTTLENECKS, DEMO_PERSONAS, ADMIN_TRANSITIONS, STATUSES, MATTERS_EST, DOCS_EST, DATA_KINDS, EXPORT, WINDOWS, qualify } from '../platform/waitlist.ts';
 import { REVIEW_ACTIONS, onboardingSteps } from '../admin/firm.ts';
 import { facts, head, kpi, kpiRow, meters, tag, type Tone } from './ui.ts';
+import { continuationField, authQuery, cancelSignIn } from './views_supabase.ts';
 
 const ROLE: Record<string, string> = { owner: 'Owner', manager: 'Practice manager', lawyer: 'Lawyer', intake: 'Intake', paralegal: 'Paralegal', finance: 'Finance' };
 const STATUS: Record<string, string> = { registered: 'Registered', email_verified: 'Email verified', qualified: 'Qualified', demo_scheduled: 'Time proposed',
@@ -39,19 +40,19 @@ export function invitePage(i: { firm: string; email: string; roles: string[]; en
       <button class="btn">Accept with test identity</button></form>` : ''}
     <p class="note">Next you will set up multi-factor authentication. Staff workspaces stay closed until it is verified.</p>`);
 }
-export function mfaEnrollPage(secret: string, uri: string, csrf: string, error?: string) {
+export function mfaEnrollPage(secret: string, uri: string, csrf: string, error?: string, continuation?: string) {
   return publicPage('Set up multi-factor authentication', html`<p>Add this key to an authenticator app (TOTP, 6 digits, 30 seconds), then enter the current code.</p>
     <p><code class="secret">${secret.replace(/(.{4})/g, '$1 ').trim()}</code></p><p class="note">Setup URI: <code>${uri}</code></p>
     ${error ? html`<p class="err" role="alert">${error}</p>` : ''}
-    <form method="post" action="/app/mfa/enroll" class="stack">${k(csrf)}<label>Code <input name="code" inputmode="numeric" pattern="\\d{6}" autocomplete="one-time-code" required></label><button class="btn">Verify and continue</button></form>`);
+    <form method="post" action="/app/mfa/enroll" class="stack">${k(csrf)}${continuationField(continuation)}<label>Code <input name="code" inputmode="numeric" pattern="\\d{6}" autocomplete="one-time-code" required></label><button class="btn">Verify and continue</button></form>${cancelSignIn(continuation)}`);
 }
-export const recoveryCodesPage = (codes: string[]) => publicPage('Save your recovery codes', html`<p>Each code works once if you lose your authenticator. They are shown only now.</p>
-  <ul class="codes">${codes.map(c => html`<li><code>${c}</code></li>`)}</ul><p><a class="btn" href="/app">Continue to Fido</a></p>`);
-export const mfaChallengePage = (csrf: string, error?: string) => publicPage('Verify it is you', html`<p>Enter the code from your authenticator app, or a recovery code.</p>
+export const recoveryCodesPage = (codes: string[], continuation?: string) => publicPage('Save your recovery codes', html`<p>Each code works once if you lose your authenticator. They are shown only now.</p>
+  <ul class="codes">${codes.map(c => html`<li><code>${c}</code></li>`)}</ul><p><a class="btn" href="${continuation ? '/app/continue' + authQuery(undefined, continuation) : '/app'}">Continue to Fido</a></p>`);
+export const mfaChallengePage = (csrf: string, error?: string, continuation?: string) => publicPage('Verify it is you', html`<p>Enter the code from your authenticator app, or a recovery code.</p>
   ${error ? html`<p class="err" role="alert">${error}</p>` : ''}
-  <form method="post" action="/app/mfa/verify" class="stack">${k(csrf)}<label>Code <input name="code" autocomplete="one-time-code" required maxlength="12"></label><button class="btn">Verify</button></form>`);
-export const firmChooser = (firms: { id: string; name: string }[], csrf: string) => publicPage('Choose a firm', html`<ul class="personas">${firms.map(f => html`<li>
-  <form method="post" action="/app/firm">${k(csrf)}<input type="hidden" name="firm" value="${f.id}"><button>${f.name}</button></form></li>`)}</ul>`);
+  <form method="post" action="/app/mfa/verify" class="stack">${k(csrf)}${continuationField(continuation)}<label>Code <input name="code" autocomplete="one-time-code" required maxlength="12"></label><button class="btn">Verify</button></form>${cancelSignIn(continuation)}`);
+export const firmChooser = (firms: { id: string; name: string }[], csrf: string, continuation?: string) => publicPage('Choose a firm', html`<ul class="personas">${firms.map(f => html`<li>
+  <form method="post" action="/app/firm">${k(csrf)}${continuationField(continuation)}<input type="hidden" name="firm" value="${f.id}"><button>${f.name}</button></form></li>`)}</ul>`);
 
 // ---------- firm administration ----------
 /** Setup checklist for a firm in onboarding: required steps gate activation (same rule as completeOnboarding). */

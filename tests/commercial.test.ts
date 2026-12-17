@@ -82,14 +82,17 @@ test('suspension ends staff and portal sessions and stops agents; offboarding ne
   await CM.setTenantStatus(w.db, MORGAN(), firm('cedar'), 'suspended', 'Pilot paused at firm request (sample)');
   assert.equal((await get('/app/matters', hank)).status, 303);
   assert.equal(Number((await one(`select count(*) n from auth_sessions where firm_id = $1 and revoked_at is null`, [firm('cedar')])).n), 0, 'sessions revoked, not only refused');
-  assert.equal((await fetch(base + '/app/sign-in', { method: 'POST', redirect: 'manual', body: new URLSearchParams({ person: person('hank'), firm: firm('cedar') }), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base } }).then(r => get('/app/matters', r.headers.get('set-cookie')!.split(';')[0]))).status, 303, 'a new session is refused too');
+  const suspended = await fetch(base + '/app/sign-in', { method: 'POST', redirect: 'manual', body: new URLSearchParams({ person: person('hank'), firm: firm('cedar') }), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base } }).then(r => get('/app/matters', r.headers.get('set-cookie')!.split(';')[0]));
+  assert.equal(suspended.status, 403, 'a new session receives an access denial instead of a sign-in loop');
+  assert.match(await suspended.text(), /Access unavailable/);
   await assert.rejects(CM.setTenantStatus(w.db, MORGAN(), firm('cedar'), 'offboarded', 'Contract ended (sample)'), (e: any) => /export/.test(e.message));
   await CM.setTenantStatus(w.db, MORGAN(), firm('cedar'), 'active', 'Resumed (sample)');
   const x = await run('hank', (q, a) => CM.exportFirm(q, w.blobs, a), 'cedar');
   assert.ok(x.manifest.counts.matters >= 1);
   await CM.setTenantStatus(w.db, MORGAN(), firm('cedar'), 'offboarded', 'Contract ended (sample)');
   await assert.rejects(CM.setTenantStatus(w.db, MORGAN(), firm('cedar'), 'active', 'Undo (sample)'), status(409));
-  assert.equal((await get('/app/matters', await signIn('hank', 'cedar'))).status, 303);
+  const offboarded = await get('/app/matters', await signIn('hank', 'cedar'));
+  assert.equal(offboarded.status, 403); assert.match(await offboarded.text(), /Access unavailable/);
   assert.equal(Number((await one(`select count(*) n from tenant_status_events where firm_id = $1`, [firm('cedar')])).n), 3);
 });
 

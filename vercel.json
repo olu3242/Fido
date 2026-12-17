@@ -11,6 +11,7 @@
       "feat/b11-b12-conversion-pilot": true,
       "feat/admin-access-persona-wiring": true,
       "feat/branded-email-redirects": true,
+      "feat/b14-signin-continuation": true,
       "*": false
     }
   }

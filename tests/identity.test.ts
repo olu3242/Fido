@@ -10,6 +10,7 @@ import { createApp, csrfFor } from '../src/http/server.ts';
 import { formToken } from '../src/core/secrets.ts';
 import { totp, stepAt } from '../src/auth/totp.ts';
 import { verifyIdToken } from '../src/auth/provider.ts';
+import * as S from '../src/auth/session.ts';
 import { mockInbox } from '../src/platform/email.ts';
 import { firm, matter, person, world, type World } from './helpers.ts';
 
@@ -147,13 +148,16 @@ test('GOLDEN-01: lead → pilot invitation → owner accepts, enrols MFA, onboar
   assert.equal(wrong.status, 400, 'identity email must match the invitation');
   const acc = await post('/app/invite', { token: t!, email: 'avery@sample-firm.example', name: 'Avery Sample' });
   assert.equal(acc.headers.get('location'), '/app/mfa');
-  const c = cookieOf(acc);
+  let c = cookieOf(acc);
   assert.equal((await post('/app/invite', { token: t!, email: 'avery@sample-firm.example', name: 'Avery' })).status, 400, 'invitation replay refused');
-  assert.equal((await get('/app/w/owner', c)).headers.get('location'), '/app/mfa', 'no workspace before MFA');
+  assert.equal(new URL((await get('/app/w/owner', c)).headers.get('location')!, base).pathname, '/app/mfa', 'no workspace before MFA');
   const enrol = await (await get('/app/mfa', c)).text();
   const secret = enrol.match(/class="secret">([A-Z2-7 ]+)</)![1].replace(/ /g, '');
   const code = totp(secret, stepAt());
   const ok = await post('/app/mfa/enroll', { code }, c);
+  const oldCookie = c; c = cookieOf(ok);
+  assert.notEqual(c, oldCookie, 'MFA enrollment rotates the session cookie');
+  assert.equal(await S.loadSession(w.db, oldCookie.split('=')[1]), null, 'the pending session stays revoked');
   const codes = [...(await ok.text()).matchAll(/<code>([a-z0-9]{8})<\/code>/g)].map(m => m[1]);
   assert.equal(codes.length, 10, 'recovery codes shown once');
   assert.equal((await get('/app/w/owner', c)).status, 200);
@@ -183,11 +187,15 @@ test('GOLDEN-01: lead → pilot invitation → owner accepts, enrols MFA, onboar
   assert.deepEqual(evs.map(e => e.to_status), ['registered', 'email_verified', 'qualified', 'demo_scheduled', 'demo_completed', 'pilot_approved', 'invited', 'onboarding', 'activated']);
   // later sign-in: identity + MFA challenge; codes are single-use
   const si = await post('/app/sign-in', { provider: 'mock', email: 'avery@sample-firm.example' });
-  const c2 = cookieOf(si);
-  assert.equal((await get('/app/w/owner', c2)).headers.get('location'), '/app/mfa');
+  let c2 = cookieOf(si);
+  assert.equal(new URL((await get('/app/w/owner', c2)).headers.get('location')!, base).pathname, '/app/mfa');
   assert.equal((await post('/app/mfa/verify', { code }, c2)).status, 400, 'TOTP step already used: replay refused');
   assert.equal((await post('/app/mfa/verify', { code: '000000' }, c2)).status, 400);
-  assert.equal((await post('/app/mfa/verify', { code: codes[0] }, c2)).status, 303);
+  const recovered = await post('/app/mfa/verify', { code: codes[0] }, c2);
+  assert.equal(recovered.status, 303);
+  const staleCookie = c2; c2 = cookieOf(recovered);
+  assert.notEqual(c2, staleCookie, 'MFA recovery rotates the session cookie');
+  assert.equal(await S.loadSession(w.db, staleCookie.split('=')[1]), null);
   assert.equal((await get('/app/w/owner', c2)).status, 200);
   const si3 = cookieOf(await post('/app/sign-in', { provider: 'mock', email: 'avery@sample-firm.example' }));
   assert.equal((await post('/app/mfa/verify', { code: codes[0] }, si3)).status, 400, 'recovery code works once');
@@ -207,7 +215,7 @@ test('staff invitations: role limits, exact grants, demo sessions confined to de
   const [pid] = await w.db.admin.query(`select id from persons where email = 'new.para@juniper-row.example'`);
   const roles = await w.db.admin.query(`select role from role_grants where person_id = $1 and revoked_at is null`, [pid.id]);
   assert.deepEqual(roles.map(r => r.role), ['paralegal']);
-  assert.equal((await get('/app', c)).headers.get('location'), '/app/mfa');
+  assert.equal(new URL((await get('/app', c)).headers.get('location')!, base).pathname, '/app/mfa');
   const [s] = await w.db.admin.query(`select method from auth_sessions where id = $1`, [sid(c)]);
   assert.equal(s.method, 'mock_idp', 'never recorded as production authentication');
   // a demo session for a non-demo firm is refused

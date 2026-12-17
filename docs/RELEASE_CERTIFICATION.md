@@ -4,6 +4,12 @@ Historical provenance: on 2026-12-10, `claude/optimistic-meitner-9s7eae` deliver
 
 Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed) · **hosted-verified** (only the explicitly observed deployment behavior) · **production-certified** (none).
 
+## B14 sign-in continuation and session recovery — implementation checkpoint
+
+**Date:** 2026-12-17. **Branch/base:** `feat/b14-signin-continuation`, `268f06fa3b3a5e93d4c40859eb56e4e0c27a66ae` (ahead of the requested PR #25 baseline). The full audit, route/state contracts, twelve-path certification matrix and verification limits are in [AUTH_CONTINUATION.md](AUTH_CONTINUATION.md).
+
+Migration 034 adds owner-only, browser-bound, expiring, single-use navigation state. Sign-in, confirmation, MFA, recovery codes and firm choice preserve the destination; MFA rotates and revokes the pending session. Canonical destination GETs retain current membership, role and resource/RLS checks. Explicit persona switching and client return remain authorized controller operations. Local synthetic browser, security and PostgreSQL evidence and final source/CI counts belong in the delivery report; implementation alone does not establish hosted authenticated certification. Customer email remains mock-only, public email origin/sender/reply-to remain unset, and `FIDO_E_RELEASE_GATE` remains unchanged.
+
 ## Branded transactional email and redirects — implementation checkpoint
 
 **Date:** 2026-12-17. **Branch/base:** `feat/branded-email-redirects`, `25c2c8a2166b1dc64a109f48c9752baebf948129`. The detailed source/API/configuration and retry contracts are in [TRANSACTIONAL_EMAIL.md](TRANSACTIONAL_EMAIL.md); EV-033 indexes this local implementation evidence. Final commit, complete regression/CI, draft PR and any protected hosted observations must be attached to the final delivery record; the base SHA does not certify later uncommitted source.
