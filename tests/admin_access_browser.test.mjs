@@ -17,6 +17,8 @@ try { ({ chromium } = require('playwright')); } catch { /* asserted in setup */ 
 const issuer = 'https://browser-integration.supabase.example';
 const email = 'operator@browser-access.example', subject = randomUUID();
 const password = 'Synthetic-browser-password-only!';
+const signupEmail = 'signup@browser-access.example', signupSubject = randomUUID();
+const signupPassword = 'Synthetic-signup-password-only!';
 const access = 'synthetic-browser-provider-access', refresh = 'synthetic-browser-provider-refresh';
 const env = { FIDO_ENV: 'test', FIDO_DEMO_SIGNIN: 'off', FIDO_DATA_CLASS: 'synthetic', FIDO_SUPABASE_URL: issuer,
   FIDO_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_browser_integration_fixture_123456', FIDO_APP_ORIGIN: undefined,
@@ -26,12 +28,20 @@ const realFetch = globalThis.fetch;
 const evidence = join(import.meta.dirname, '../dist/admin-access-browser');
 let w, server, base, browser;
 let tokenRequests = 0, authoritativeRequests = 0;
+let signupRequests = 0, signupMode = 'ok';
 before(async () => {
   assert.ok(chromium, 'Playwright is required for personal account browser acceptance');
   for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.origin !== issuer) return realFetch(input, init);
+    if (url.pathname === '/auth/v1/signup') {
+      signupRequests++;
+      const body = JSON.parse(String(init?.body));
+      if (body.email !== signupEmail || body.password !== signupPassword || signupMode === 'error')
+        return Response.json({ code: 'weak_password' }, { status: 400 });
+      return Response.json({ user: { id: signupSubject }, session: null });
+    }
     if (url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'password') {
       tokenRequests++;
       const body = JSON.parse(String(init?.body));
@@ -48,6 +58,8 @@ before(async () => {
   w = await world();
   await w.db.admin.query(`insert into platform_access_approvals(provider, email_norm, display_name, expires_at)
     values ($1, $2, 'Browser Platform Operator', now() + interval '7 days')`, ['supabase:' + issuer, email]);
+  await w.db.admin.query(`insert into platform_access_approvals(provider, email_norm, display_name, expires_at)
+    values ($1, $2, 'Browser Signup Operator', now() + interval '7 days')`, ['supabase:' + issuer, signupEmail]);
   server = createApp(w.db, w.blobs).listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -69,7 +81,7 @@ async function assertNoProviderSecrets(page) {
   const content = await page.content(), url = page.url();
   const state = await page.evaluate(() => ({ cookie: document.cookie, local: JSON.stringify(localStorage), session: JSON.stringify(sessionStorage) }));
   const cookies = await page.context().cookies();
-  for (const secret of [password, access, refresh]) {
+  for (const secret of [password, signupPassword, access, refresh]) {
     assert.equal(content.includes(secret), false, 'provider credentials/tokens stay out of page HTML');
     assert.equal(url.includes(secret), false, 'provider credentials/tokens stay out of URLs');
     assert.equal(Object.values(state).some(value => value.includes(secret)), false, 'provider credentials/tokens stay out of browser storage');
@@ -77,6 +89,78 @@ async function assertNoProviderSecrets(page) {
   }
   for (const cookie of cookies.filter(c => ['fido_session', 'fido_lab_controller', 'fido_portal'].includes(c.name))) assert.equal(cookie.httpOnly, true);
 }
+
+async function submitSignup(page) {
+  const form = page.locator('form[action="/app/auth/supabase/sign-up"]');
+  await form.locator('[name=email]').fill(signupEmail);
+  await form.locator('[name=password]').fill(signupPassword);
+  const matches = request => request.method() === 'POST' && request.url() === base + '/app/auth/supabase/sign-up';
+  const [request, response] = await Promise.all([
+    page.waitForRequest(matches), page.waitForResponse(response => matches(response.request())),
+    page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+    form.getByRole('button', { name: 'Create account and confirm email', exact: true }).click(),
+  ]);
+  return { origin: await request.headerValue('origin'), status: response.status(), referrerPolicy: await response.headerValue('referrer-policy') };
+}
+
+test('actual signup form preserves Origin through provider errors and retry while callbacks remain private', async () => {
+  const oldContext = await browser.newContext(), oldPage = await oldContext.newPage();
+  // Reproduce the browser behavior that caused the real signup failure, without changing the app.
+  await oldPage.route('**/app/auth/supabase/sign-up', async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'referrer-policy': 'no-referrer' } });
+  });
+  await oldPage.goto(base + '/app/auth/supabase/sign-up');
+  const callsBefore = signupRequests;
+  const reproduced = await submitSignup(oldPage);
+  assert.equal(reproduced.origin, 'null'); assert.equal(reproduced.status, 403);
+  assert.equal(signupRequests, callsBefore, 'strict Origin rejection occurs before calling the provider');
+  await oldContext.close();
+
+  const context = await browser.newContext(), page = await context.newPage();
+  const errors = [], providerBrowserRequests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => { if (new URL(request.url()).origin === issuer) providerBrowserRequests.push(request.url()); });
+  const initial = await page.goto(base + '/app/auth/supabase/sign-up?persona=owner');
+  assert.equal(await initial.headerValue('referrer-policy'), 'same-origin');
+  signupMode = 'error';
+  const failed = await submitSignup(page);
+  assert.equal(failed.origin, base); assert.equal(failed.status, 400);
+  assert.equal(failed.referrerPolicy, 'same-origin', 'the error page must allow a normal browser retry');
+  assert.equal(signupRequests, callsBefore + 1);
+  assert.equal(await page.locator('form[action="/app/auth/supabase/sign-up"]').count(), 1);
+  assert.equal(await page.locator('input[name=persona]').inputValue(), 'owner');
+  await assertNoProviderSecrets(page);
+  signupMode = 'ok';
+  const completed = await submitSignup(page);
+  assert.equal(completed.origin, base); assert.equal(completed.status, 200);
+  assert.equal(completed.referrerPolicy, 'same-origin');
+  assert.equal(signupRequests, callsBefore + 2);
+  await page.getByRole('heading', { name: 'Check your email', exact: true }).waitFor();
+  const flow = (await context.cookies()).find(cookie => cookie.name === 'fido_supabase_flow');
+  assert.ok(flow); assert.equal(flow.httpOnly, true); assert.equal(flow.path, '/app/auth/supabase');
+  assert.equal((await context.cookies()).some(cookie => cookie.name === 'fido_session'), false, 'confirmation does not create a Fido session');
+  assert.equal((await w.db.admin.query('select bound_at from platform_access_approvals where email_norm = $1', [signupEmail]))[0].bound_at, null);
+  await assertNoProviderSecrets(page);
+  const formPage = await context.request.get(base + '/app/auth/supabase/sign-up');
+  const token = /name="ft" value="([^"]+)"/.exec(await formPage.text())?.[1]; assert.ok(token);
+  const nullOrigin = await context.request.post(base + '/app/auth/supabase/sign-up', {
+    headers: { origin: 'null' }, form: { ft: token, email: signupEmail, password: signupPassword },
+  });
+  assert.equal(nullOrigin.status(), 403); assert.equal(signupRequests, callsBefore + 2);
+  const callback = await context.request.get(base + '/app/auth/supabase/callback?code=synthetic-invalid&state=synthetic-invalid');
+  assert.equal(callback.status(), 400); assert.equal(callback.headers()['referrer-policy'], 'no-referrer');
+  assert.deepEqual(providerBrowserRequests, []); assert.deepEqual(errors, []);
+  writeFileSync(join(evidence, 'signup-origin-browser.json'), JSON.stringify({
+    localOnly: true, reproducedOldPolicy: { documentPolicy: 'no-referrer', origin: reproduced.origin, status: reproduced.status, providerCalls: 0 },
+    correctedPolicy: { initial: 'same-origin', providerErrorStatus: failed.status, retryStatus: completed.status,
+      errorPagePolicy: failed.referrerPolicy, retryPolicy: completed.referrerPolicy, originMatchesApplication: completed.origin === base,
+      providerCalls: 2, httpOnlyConfirmationFlow: true, noFidoSessionBeforeConfirmation: true },
+    explicitNullOriginStatus: nullOrigin.status(), invalidCallbackStatus: callback.status(), callbackPolicy: callback.headers()['referrer-policy'], errors,
+  }, null, 2));
+  await context.close();
+});
 
 test('personal browser sign-in, MFA, all eight persona workspaces and portal return preserve scoped cookies', async () => {
   const context = await browser.newContext({ viewport: { width: 1360, height: 1000 }, reducedMotion: 'reduce' });

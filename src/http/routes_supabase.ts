@@ -72,8 +72,10 @@ export async function handleSupabaseRoutes(c: SupabaseRouteContext, h: SupabaseR
   const { req, res, url } = c, path = url.pathname;
   if (![SIGNIN, SIGNUP, CALLBACK].includes(path)) return false;
   const clear = flowCookie('', h.secure(req), 0);
+  // Native form POSTs under no-referrer send Origin:null. Keep their same-origin check working;
+  // only callback documents carrying authorization codes suppress all referrers.
   const reply = (status: number, title: string, body: Html, headers: Headers = {}) =>
-    h.send(res, status, h.render(title, body), 'text/html; charset=utf-8', { 'referrer-policy': 'no-referrer', ...headers });
+    h.send(res, status, h.render(title, body), 'text/html; charset=utf-8', { 'referrer-policy': path === CALLBACK ? 'no-referrer' : 'same-origin', ...headers });
   const complete = async (identity: VerifiedIdentity, persona?: string) => {
     const signedIn = await h.completeSignIn(identity, { persona });
     // Only fixed local application paths are allowed as post-authentication destinations.

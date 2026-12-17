@@ -182,6 +182,7 @@ test('account setup gives safe policy guidance without exposing provider diagnos
 test('HTTP sign-in hands only verified identity and a safe persona preference to Fido MFA', async () => {
   const response = await post('/app/auth/supabase/sign-in', { persona: 'owner' });
   assert.equal(response.status, 303); assert.equal(response.headers.get('location'), '/app/mfa/enroll');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
   assert.match(response.headers.get('set-cookie')!, /fido_session=/);
   assert.match(response.headers.get('set-cookie')!, /fido_supabase_flow=;.*Max-Age=0/);
   assert.equal(complete.length, 1); assert.equal(complete[0].identity.emailVerified, true); assert.equal(complete[0].persona, 'owner');
@@ -197,6 +198,36 @@ test('HTTP auth refuses cross-origin, expired forms, rate limits and absent conf
   allowResult = false; assert.equal((await post('/app/auth/supabase/sign-in')).status, 429);
   configured = false; assert.equal((await post('/app/auth/supabase/sign-in')).status, 503);
   assert.equal(requests.length, 0); assert.equal(complete.length, 0);
+});
+
+test('account form pages and retry errors preserve same-origin POST headers', async () => {
+  const signup = await fetch(base + '/app/auth/supabase/sign-up');
+  assert.equal(signup.status, 200);
+  assert.equal(signup.headers.get('referrer-policy'), 'same-origin');
+  assert.match(await signup.text(), /<form[^>]+action="\/app\/auth\/supabase\/sign-up"/);
+  const signupError = await post('/app/auth/supabase/sign-up', { password: '' });
+  assert.equal(signupError.status, 401);
+  assert.equal(signupError.headers.get('referrer-policy'), 'same-origin');
+  assert.match(await signupError.text(), /<form[^>]+action="\/app\/auth\/supabase\/sign-up"/);
+  const signinError = await post('/app/auth/supabase/sign-in', { password: '' });
+  assert.equal(signinError.status, 401);
+  assert.equal(signinError.headers.get('referrer-policy'), 'same-origin');
+  assert.match(await signinError.text(), /<form[^>]+action="\/app\/auth\/supabase\/sign-in"/);
+  assert.equal(requests.length, 0);
+});
+
+test('literal null and foreign origins remain denied before rate counters or provider contact', async () => {
+  for (const origin of ['null', 'https://attacker.example']) {
+    for (const path of ['/app/auth/supabase/sign-up', '/app/auth/supabase/sign-in']) {
+      const response = await post(path, {}, { origin });
+      assert.equal(response.status, 403);
+      assert.equal(response.headers.get('referrer-policy'), 'same-origin');
+      await assertNoProviderSecrets(response);
+    }
+  }
+  assert.equal(allowRequests.length, 0);
+  assert.equal(requests.length, 0);
+  assert.equal(complete.length, 0);
 });
 
 test('unapproved signup gets the same confirmation page without making a provider request', async () => {
@@ -220,6 +251,7 @@ test('email confirmation flow binds state, browser, project, identity and person
   mode = 'ok'; redirect.searchParams.set('code', randomBytes(24).toString('base64url'));
   const callback = await fetch(redirect, { redirect: 'manual', headers: { cookie } });
   assert.equal(callback.status, 303); assert.equal(callback.headers.get('location'), '/app/mfa/enroll');
+  assert.equal(callback.headers.get('referrer-policy'), 'no-referrer');
   assert.equal(complete.length, 1); assert.equal(complete[0].persona, 'platform');
   assert.equal(requests.at(-1)!.path, '/auth/v1/user');
   await assertNoProviderSecrets(callback);
@@ -231,7 +263,9 @@ test('missing, altered, expired and mismatched callback state never exchanges a 
   mode = 'ok'; requests = [];
   redirect.searchParams.set('code', randomBytes(24).toString('base64url'));
   const fetchCallback = (value: string, suppliedCookie?: string) => fetch(value, { redirect: 'manual', headers: suppliedCookie ? { cookie: suppliedCookie } : {} });
-  assert.equal((await fetchCallback(redirect.toString())).status, 400);
+  const missingCookie = await fetchCallback(redirect.toString());
+  assert.equal(missingCookie.status, 400);
+  assert.equal(missingCookie.headers.get('referrer-policy'), 'no-referrer');
   assert.equal((await fetchCallback(redirect.toString(), cookie + 'corrupted')).status, 400);
   const wrongState = new URL(redirect); wrongState.searchParams.set('state', randomBytes(32).toString('base64url'));
   assert.equal((await fetchCallback(wrongState.toString(), cookie)).status, 400);
