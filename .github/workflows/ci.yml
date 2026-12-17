@@ -68,6 +68,9 @@ jobs:
             dist/access-ui/layout.json
             dist/admin-access-browser/*.png
             dist/admin-access-browser/*.json
+            dist/email-brand/*.png
+            dist/email-brand/*.json
+            dist/email-template-fixtures/*
           if-no-files-found: error
           retention-days: 30
 

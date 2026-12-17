@@ -7,6 +7,7 @@ import type { Db } from '../db/client.ts';
 import { storageKind, type BlobStore } from '../storage/blob.ts';
 import { sha256 } from '../core/ids.ts';
 import { runtimeSchedulerContract } from './scheduler.ts';
+import { requireEmailSender } from '../platform/email_config.ts';
 
 const MIGRATIONS = join(import.meta.dirname, '../../db/migrations');
 export const expectedMigrations = () => readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql')).sort();
@@ -153,6 +154,9 @@ export function preflight(env: NodeJS.ProcessEnv = process.env): string[] {
   for (const [mode, name, vars] of need) if (env[mode] === 'live') {
     if (!approved.includes(name)) p.push(`${mode}=live needs "${name}" in FIDO_LIVE_PROVIDERS (recorded approval)`);
     for (const v of vars) if (!env[v]) p.push(`${v} is required when ${mode}=live`);
+  }
+  if (env.FIDO_EMAIL_MODE === 'live') {
+    try { requireEmailSender(env); } catch (e) { p.push((e as Error).message); }
   }
   if (env.FIDO_SIGNING_MODE === 'live' && !env.DOCUSIGN_ACCESS_TOKEN) for (const v of ['DOCUSIGN_INTEGRATION_KEY', 'DOCUSIGN_USER_ID', 'DOCUSIGN_PRIVATE_KEY']) if (!env[v]) p.push(`${v} is required for the DocuSign JWT grant`);
   if (env.FIDO_PAYMENTS_MODE && env.FIDO_PAYMENTS_MODE !== 'mock') p.push('FIDO_PAYMENTS_MODE must stay mock: live client payments are disabled until a provider is certified');

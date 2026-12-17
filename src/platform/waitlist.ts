@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import type { Db, Q } from '../db/client.ts';
 import { hashToken, token } from '../core/secrets.ts';
 import { deliver, emailProvider } from './email.ts';
+import { emailBrand } from './email_config.ts';
+import { demoVerificationEmail, demoReviewEmail, earlyAccessVerificationEmail, proposedDemoEmail } from './email_templates.ts';
 
 export const PRIVACY_VERSION = 'draft-2026-12-10 (not yet published)';
 export const SIZES = { solo: 'Solo practitioner', '2-5': '2–5 people', '6-20': '6–20 people', '21-50': '21–50 people', '51+': '51+ people' } as const;
@@ -61,6 +63,18 @@ export function validate(f: URLSearchParams): { ok: true; value: Registration } 
 /** Normalize for duplicate detection: lower-case, strip +tags. */
 export const normalizeEmail = (e: string) => { const [u, d] = e.toLowerCase().split('@'); return `${u.split('+')[0]}@${d}`; };
 
+/** A resend needs its own usable opt-out link even when the original verification
+ * is superseded before delivery. Existing opt-out tokens remain valid. */
+async function preserveResendUnsubscribe(db: Db, registrationId: string, secret: string): Promise<boolean> {
+  const [saved] = await db.admin.query(`with eligible as materialized (
+      select id from waitlist_registrations where id=$1 and status='registered'
+        and purged_at is null and contact_consent_at is not null for update
+    ) insert into waitlist_tokens(id,registration_id,purpose,token_hash,expires_at)
+      select gen_random_uuid(),id,'unsubscribe',$2,now()+interval '3 years' from eligible returning id`,
+    [registrationId, hashToken(secret)]);
+  return !!saved;
+}
+
 export type DemoRequest = { email: string; name: string; size: keyof typeof SIZES; role: keyof typeof DEMO_PERSONAS; bottleneck: keyof typeof DEMO_BOTTLENECKS };
 /** Only categorical business context is collected; no client/matter narrative or marketing opt-in. */
 export function validateDemo(f: URLSearchParams): { ok: true; value: DemoRequest } | { ok: false; errors: Invalid } {
@@ -86,16 +100,29 @@ export async function requestDemo(db: Db, r: DemoRequest, baseUrl: string) {
     `select waitlist_request_demo($1,$2,$3,$4,$5,$6,$7,$8,$9) o`,
     [r.email, norm, r.name, r.size, r.role, r.bottleneck, PRIVACY_VERSION, hashToken(verify), hashToken(unsub)]));
   const result = row.o;
+  // Read only this request's persisted profile for mail metadata. A later request
+  // cannot replace the original contact details or the staff notification body.
+  const [lead] = result.outcome === 'created' || result.outcome === 'resend' || result.registration ?
+    await db.admin.query<{ id: string; email: string; full_name: string; firm_size: keyof typeof SIZES; demo_persona: keyof typeof DEMO_PERSONAS; demo_bottleneck: keyof typeof DEMO_BOTTLENECKS; status: string }>(
+      `select id, email, full_name, firm_size, demo_persona, demo_bottleneck, status
+        from waitlist_registrations where email_norm = $1 and purged_at is null`, [norm]) : [];
+  const brand = emailBrand(baseUrl);
   if (result.outcome === 'created' || result.outcome === 'resend') {
-    await deliver(db, { kind: 'waitlist_verify', to: r.email, idempotencyKey: 'wl-verify:' + hashToken(verify),
-      subject: 'Confirm your Fido demo request',
-      text: `Confirm your email for your Fido demonstration request:\n${baseUrl}/early-access/verify?token=${verify}\n\nThe link expires in 24 hours. A team member reviews requests; no meeting has been scheduled.${result.outcome === 'created' ? `\nWithdraw contact consent: ${baseUrl}/early-access/unsubscribe?token=${unsub}\n` : ''}` });
+    const unsubscribeReady = lead && (result.outcome === 'created' || await preserveResendUnsubscribe(db, lead.id, unsub));
+    if (lead && unsubscribeReady) await deliver(db, { kind: 'waitlist_verify', to: r.email, idempotencyKey: 'wl-verify:' + hashToken(verify), leadId: lead.id,
+      ...demoVerificationEmail(brand, { name: lead.full_name,
+        verifyUrl: brand.publicOrigin ? `${brand.publicOrigin}/early-access/verify?token=${verify}` : undefined,
+        unsubscribeUrl: brand.publicOrigin ? `${brand.publicOrigin}/early-access/unsubscribe?token=${unsub}` : undefined }),
+      replyTo: brand.replyTo });
   }
   const recipient = process.env.FIDO_DEMO_REVIEW_EMAIL?.trim().toLowerCase();
-  if (result.registration && recipient && EMAIL.test(recipient) && recipient.length <= 254) {
-    await deliver(db, { kind: 'demo_review', to: recipient, idempotencyKey: 'demo-review:' + result.registration,
-      subject: 'Fido demo request awaiting review',
-      text: `A demonstration request is awaiting platform review.\nPerspective: ${DEMO_PERSONAS[r.role]}\nFirm size: ${SIZES[r.size]}\nPriority: ${DEMO_BOTTLENECKS[r.bottleneck]}\nReview after signing in: ${baseUrl}/app/platform/waitlist/${result.registration}\nNo meeting has been scheduled.` });
+  if (result.registration && lead && recipient && EMAIL.test(recipient) && recipient.length <= 254) {
+    await deliver(db, { kind: 'demo_review', to: recipient, idempotencyKey: 'demo-review:' + result.registration, leadId: lead.id,
+      ...demoReviewEmail(brand, { contactName: lead.full_name, contactEmail: lead.email, firmSize: SIZES[lead.firm_size],
+        persona: DEMO_PERSONAS[lead.demo_persona], bottleneck: DEMO_BOTTLENECKS[lead.demo_bottleneck], status: lead.status,
+        reviewUrl: brand.adminOrigin ? `${brand.adminOrigin}/app/platform/waitlist/${lead.id}` : undefined,
+        nextAction: lead.status === 'registered' ? 'Wait for email verification, then review and qualify the request in Platform Admin.' : 'Review and qualify the request in Platform Admin before proposing a demonstration time.' }),
+      replyTo: brand.replyTo });
   }
   return result.outcome;
 }
@@ -114,12 +141,14 @@ export async function register(db: Db, r: Registration, baseUrl: string): Promis
     [r.email, norm, r.fullName, r.firmName, r.firmSize, r.role, r.platform, r.interests, r.jurisdiction, r.practiceArea,
       r.marketingConsent, PRIVACY_VERSION, hashToken(verify), hashToken(unsub)]));
   if (o.o === 'created' || o.o === 'resend') {
-    const unsubLine = o.o === 'created' ? `\nTo withdraw and stop all contact: ${baseUrl}/early-access/unsubscribe?token=${unsub}\n` : '';
-    await deliver(db, {
-      kind: 'waitlist_verify', to: r.email, idempotencyKey: 'wl-verify:' + hashToken(verify),
-      subject: 'Confirm your Fido early-access request',
-      text: `Hello ${r.fullName},\n\nConfirm your email to join the Fido early-access list:\n${baseUrl}/early-access/verify?token=${verify}\n\nThe link expires in 24 hours and works once.${unsubLine}\nIf you did not ask for this, ignore this message.`,
-    });
+    const [lead] = await db.admin.query<{ id: string; full_name: string }>(`select id, full_name from waitlist_registrations where email_norm = $1 and purged_at is null`, [norm]);
+    const brand = emailBrand(baseUrl);
+    const unsubscribeReady = lead && (o.o === 'created' || await preserveResendUnsubscribe(db, lead.id, unsub));
+    if (lead && unsubscribeReady) await deliver(db, { kind: 'waitlist_verify', to: r.email, idempotencyKey: 'wl-verify:' + hashToken(verify), leadId: lead.id,
+      ...earlyAccessVerificationEmail(brand, { name: lead.full_name,
+        verifyUrl: brand.publicOrigin ? `${brand.publicOrigin}/early-access/verify?token=${verify}` : undefined,
+        unsubscribeUrl: brand.publicOrigin ? `${brand.publicOrigin}/early-access/unsubscribe?token=${unsub}` : undefined }),
+      replyTo: brand.replyTo });
   }
   return o.o as any;
 }
@@ -219,6 +248,11 @@ export const EXPORT = { yes: 'Yes', no: 'No', unknown: 'Unknown' } as const;
 export const WINDOWS = { lt1m: 'Within a month', '1-3m': '1–3 months', '3-6m': '3–6 months', later: 'Later', unknown: 'Unknown' } as const;
 const bad = (m: string) => Object.assign(new Error(m), { status: 400 });
 
+/** A hand-entered time and a sent email are proposals, never calendar-provider evidence. */
+export function demoConfirmationReadiness() {
+  return { available: false as const, blocker: 'No independently verified calendar provider is configured. A proposed time is not a confirmed booking.' };
+}
+
 /** Records one proposed time per lead and emails it when consent stands. No calendar booking is confirmed. */
 export async function scheduleDemo(db: Db, admin: { personId: string }, id: string, input: { when: string; durationMin: number; channel: string }) {
   const when = new Date(input.when);
@@ -239,11 +273,14 @@ export async function scheduleDemo(db: Db, admin: { personId: string }, id: stri
     if (r.status === 'qualified') await transition(q, id, 'demo_scheduled', `Proposed demonstration time ${when.toISOString().slice(0, 16)}Z`);
     return { ...r, demoId };
   });
-  if (!lead.contact_consent_at) return { demoId: lead.demoId, emailed: false };
-  const sent = await deliver(db, { kind: 'demo_scheduled', to: lead.email, idempotencyKey: 'demo:' + lead.demoId,
-    subject: 'Proposed time for your Fido demonstration',
-    text: `The Fido team proposes ${when.toUTCString()} for your demonstration (${input.durationMin} minutes, ${input.channel}).\nNo calendar booking is confirmed. Reply to coordinate the time and joining details with the team.\nPlease do not send client or matter information before or during the demonstration.` });
-  return { demoId: lead.demoId, emailed: sent === 'sent' };
+  const confirmation = { bookingConfirmed: false as const, confirmationBlocker: demoConfirmationReadiness().blocker };
+  if (!lead.contact_consent_at) return { demoId: lead.demoId, emailed: false, ...confirmation };
+  const brand = emailBrand(process.env.FIDO_PUBLIC_URL ?? '');
+  const sent = await deliver(db, { kind: 'demo_scheduled', to: lead.email, idempotencyKey: 'demo:' + lead.demoId, leadId: lead.id,
+    ...proposedDemoEmail(brand, { startsAt: when, timeZone: 'UTC', durationMin: input.durationMin, channel: input.channel,
+      coordinationDetails: brand.replyTo ? 'Reply to coordinate the proposed time and joining details with the team.' : 'The Fido team will coordinate the proposed time and joining details separately.' }),
+    replyTo: brand.replyTo });
+  return { demoId: lead.demoId, emailed: sent === 'sent', ...confirmation };
 }
 export async function recordDemoOutcome(q: Q, id: string, outcome: 'completed' | 'no_show' | 'cancelled', note: string) {
   await requirePlatformAdmin(q);

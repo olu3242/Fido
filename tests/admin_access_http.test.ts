@@ -257,3 +257,22 @@ test('reauthentication retires old controller and portal child before requiring 
   assert.equal(session.mfa_verified_at, null);
   await request('/app/sign-out', jar, {});
 });
+
+test('mock public preview can link to the established Admin login without forwarding credentials', async () => {
+  const oldAdmin=process.env.FIDO_EMAIL_ADMIN_ORIGIN, oldUrl=process.env.FIDO_SUPABASE_URL, oldKey=process.env.FIDO_SUPABASE_PUBLISHABLE_KEY;
+  try {
+    process.env.FIDO_EMAIL_ADMIN_ORIGIN='https://admin.integration.example';
+    delete process.env.FIDO_SUPABASE_URL; delete process.env.FIDO_SUPABASE_PUBLISHABLE_KEY;
+    const before=providerCalls;
+    const entry=await request('/app/sign-in?persona=finance&code=private&next=https://foreign.example');
+    assert.equal(entry.status,303); assert.equal(entry.location,'https://admin.integration.example/app/sign-in?persona=finance');
+    assert.equal((await request('/app/sign-in',new Map(),{provider:'mock',email:'private@access.example'})).status,403);
+    const blocked=await request('/app/auth/supabase/sign-in',new Map(),{email:'private@access.example',password});
+    assert.equal(blocked.status,503); assert.equal(blocked.location,null); assert.equal(providerCalls,before);
+    process.env.FIDO_EMAIL_ADMIN_ORIGIN='https://'+new URL(base).host;
+    const canonical=await request('/app/sign-in'); assert.equal(canonical.status,200); assert.equal(canonical.location,null);
+  } finally {
+    for (const [key,value] of Object.entries({FIDO_EMAIL_ADMIN_ORIGIN:oldAdmin,FIDO_SUPABASE_URL:oldUrl,FIDO_SUPABASE_PUBLISHABLE_KEY:oldKey}))
+      if (value===undefined) delete process.env[key]; else process.env[key]=value;
+  }
+});

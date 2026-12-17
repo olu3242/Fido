@@ -6,6 +6,8 @@ import type { Db } from '../db/client.ts';
 import type { EmailProvider, Message } from '../platform/email.ts';
 import { request, requireLive, secretList, ProviderError } from './http.ts';
 import { verifyStripe, verifySvix, verifyDocusign } from './webhooks.ts';
+import { requireEmailSender } from '../platform/email_config.ts';
+import { hashToken } from '../core/secrets.ts';
 
 type Env = NodeJS.ProcessEnv;
 const form = (o: Record<string, string>) => new URLSearchParams(o).toString();
@@ -14,12 +16,22 @@ const form = (o: Record<string, string>) => new URLSearchParams(o).toString();
 export function resendEmail(env: Env = process.env, fetchImpl?: typeof fetch): EmailProvider {
   requireLive('resend', ['RESEND_API_KEY', 'FIDO_EMAIL_FROM'], env);
   const base = env.RESEND_BASE_URL ?? 'https://api.resend.com';
+  const origin = new URL(base);
+  const testTransport = env.FIDO_ENV === 'test' && ['localhost','127.0.0.1','[::1]'].includes(origin.hostname);
+  if ((origin.protocol !== 'https:' && !(testTransport && origin.protocol === 'http:')) || origin.username || origin.password || origin.search || origin.hash)
+    throw new Error('Resend requires a trusted HTTPS API origin.');
+  const sender = requireEmailSender(env, testTransport);
   return {
     mode: 'live',
+    identity: hashToken(JSON.stringify([base,sender.from,sender.replyTo??'',env.RESEND_API_KEY,env.FIDO_EMAIL_PUBLIC_ORIGIN,env.FIDO_EMAIL_VERIFIED_DOMAIN])),
     async send(_db: Db, m: Message) {
-      await request(`${base}/emails`, { method: 'POST', fetchImpl, idempotencyKey: m.idempotencyKey,
+      const result = await request(`${base}/emails`, { method: 'POST', fetchImpl, idempotencyKey: m.idempotencyKey,
         headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ from: env.FIDO_EMAIL_FROM, to: [m.to], subject: m.subject, text: m.text }) });
+        body: JSON.stringify({ from: sender.from, to: [m.to], subject: m.subject, text: m.text,
+          ...(m.html ? { html:m.html } : {}), ...((m.replyTo??sender.replyTo) ? { reply_to:m.replyTo??sender.replyTo } : {}) }) });
+      if (typeof result.json?.id !== 'string' || !result.json.id || result.json.id.length>200)
+        throw new ProviderError('Email provider acceptance could not be reconciled.',result.status,false,true);
+      return { id:result.json.id };
     },
   };
 }
