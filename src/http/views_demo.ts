@@ -2,6 +2,8 @@
 import { html, raw, type Html } from './html.ts';
 import { AGENTS } from '../agents/registry.ts';
 import { SIZES, DEMO_BOTTLENECKS } from '../platform/waitlist.ts';
+import { demoThankYou } from './views_public_confirmation.ts';
+export { demoThankYou };
 
 type Stage = { title: string; detail: string; agent: string; sample: string; human: string; screen: string };
 type Persona = { key: string; label: string; workspace: string; promise: string; formTitle: string; formSummary: string; stages: Stage[] };
@@ -43,12 +45,13 @@ const agentName = (key: string) => AGENTS.find(a => a.key === key)?.name ?? 'Age
 const selectOptions = (items: Record<string, string>, value?: string) => Object.entries(items).map(([key, label]) => html`<option value="${key}" ${value === key ? raw('selected') : ''}>${label}</option>`);
 
 export function requestDemo(o: DemoView): Html {
+  if (o.confirmation) return demoThankYou({ mockEmail: o.mockEmail !== false });
   const v = o.values ?? {}, selected = PERSONAS.some(p => p.key === v.role) ? v.role : 'owner';
   const selectedPersona = PERSONAS.find(p => p.key === selected)!;
   const mock = o.mockEmail !== false;
   const invalid = (field: string) => o.errors?.some(e => e.field === field) ? raw('aria-invalid="true" aria-describedby="form-errors"') : '';
   return html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>${o.confirmation ? 'Demo request received' : 'Request a Demo'} · Fido</title>
+    <title>Request a Demo · Fido</title>
     <meta name="description" content="Explore your role in Fido and request a personalized demonstration of governed AI legal workflows.">
     <meta name="theme-color" content="#13233F"><link rel="icon" href="/assets/fido-mark.png">
     <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -74,7 +77,7 @@ export function requestDemo(o: DemoView): Html {
           <ol>${p.stages.slice(0, 3).map((s, i) => html`<li data-agent="${s.agent}"><span class="activity-order" aria-hidden="true">0${i + 1}</span><div><strong>${agentName(s.agent)}</strong><p>${s.sample}</p><small>Proposed · human review required</small></div></li>`)}</ol>
         </section>
       </article>`)}</section>
-    <aside id="demo-request" class="conversion" aria-labelledby="form-title">${o.confirmation ? html`<section class="confirmation" role="status"><span class="confirmation-icon" aria-hidden="true">✓</span><p class="eyebrow">Your next conversation</p><h2 id="form-title">Request received.</h2><p>If this address is eligible, your demo request is queued for the Fido team's review. Please verify your email using the confirmation message when it is delivered.</p><p>No meeting has been scheduled. The team reviews fit and availability before arranging a demonstration.</p>${mock ? html`<p class="provider-note">Email delivery is simulated in this preview. No message leaves the server.</p>` : html`<p class="provider-note">Email delivery uses the configured provider. This page does not confirm delivery to your inbox.</p>`}<a class="button" href="/tour">Continue the tour <span aria-hidden="true">→</span></a><a class="text-link" href="/request-demo">Explore another role</a></section>` : html`<div class="form-heading"><p class="eyebrow">Make room for better work</p><h2 id="form-title">${selectedPersona.formTitle}</h2><p data-persona-summary>${selectedPersona.formSummary}</p></div>
+    <aside id="demo-request" class="conversion" aria-labelledby="form-title"><div class="form-heading"><p class="eyebrow">Make room for better work</p><h2 id="form-title">${selectedPersona.formTitle}</h2><p data-persona-summary>${selectedPersona.formSummary}</p></div>
       ${o.errors?.length ? html`<div class="form-errors" id="form-errors" role="alert" tabindex="-1"><h3>Please check your details</h3><ul>${o.errors.map(e => html`<li>${e.message}</li>`)}</ul></div>` : ''}
       <form id="demo-form" action="/request-demo" method="post"><input type="hidden" name="ft" value="${o.token}"><input type="hidden" name="role" value="${selected}">
         <div class="honey" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
@@ -86,7 +89,7 @@ export function requestDemo(o: DemoView): Html {
         <p class="privacy-note">We use these details for this request, not for marketing consent. The privacy policy is a draft and has not been published. Do not include client or matter information. <a href="/docs">Read product documentation</a>.</p>
         <button class="button" type="submit">Request a Demo <span aria-hidden="true">→</span></button><p class="form-footnote">A request starts a conversation. It does not schedule a meeting.</p>
         ${mock ? html`<p class="provider-note">Pilot preview · email delivery is simulated.</p>` : ''}
-      </form>`}
+      </form>
       <div class="form-assurance"><img src="/assets/fido/icons/security.svg" alt="" width="22" height="22"><p><strong>Governed by design.</strong> AI proposes work; authorized people review and approve. Production availability and onboarding are subject to pilot acceptance.</p></div>
     </aside></div></main><footer class="shell"><div class="footer-brand"><a class="brand" href="/" aria-label="Fido home"><img src="/assets/fido-mark.png" alt="" width="24" height="24"><span>Fido</span></a><small>Every matter moving forward.</small></div><div class="footer-links"><a href="/">Home</a><a href="/tour">Product tour</a><a href="/docs">Documentation</a></div></footer></body></html>`;
 }

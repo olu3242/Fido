@@ -160,9 +160,15 @@ test('form validates required details and consent before submitting, then create
   assert.equal(Number((await w.db.admin.query(`select count(*) n from waitlist_registrations where email_norm = $1`, [email]))[0].n), beforeCount);
   await page.locator('#demo-privacy').check();
   await page.waitForTimeout(2100); // genuine anti-automation minimum age
+  const submitted = page.waitForResponse(response => response.url() === base + '/request-demo' && response.request().method() === 'POST');
   await page.locator('#demo-form button[type=submit]').click();
+  assert.equal((await submitted).status(), 303);
+  assert.equal((await submitted).headers().location, '/request-demo/thank-you');
+  await page.waitForURL(base + '/request-demo/thank-you');
   await page.getByRole('heading', { name: 'Request received.' }).waitFor();
+  assert.equal(new URL(page.url()).search, '', 'confirmation URL contains no personal data or registration status');
   assert.match(await page.locator('.confirmation').textContent(), /No meeting has been scheduled/);
+  assert.match(await page.locator('.confirmation').textContent(), /24 hours/);
   assert.match(await page.locator('.confirmation').textContent(), /Email delivery is simulated/);
   const [lead] = await w.db.admin.query(`select id, contact_consent_at, marketing_consent from waitlist_registrations where email_norm = $1`, [email]);
   assert.ok(lead?.id);
@@ -170,6 +176,8 @@ test('form validates required details and consent before submitting, then create
   assert.equal(lead.marketing_consent, false);
   assert.ok(Number((await w.db.admin.query(`select count(*) n from waitlist_events where registration_id = $1`, [lead.id]))[0].n) > 0);
   assert.ok(Number((await w.db.admin.query(`select count(*) n from platform_messages where lower(recipient) = $1 and mode = 'mock'`, [email]))[0].n) > 0, 'configured mock provider records its notification');
+  await page.reload();
+  assert.equal(Number((await w.db.admin.query(`select count(*) n from waitlist_registrations where email_norm = $1`, [email]))[0].n), beforeCount + 1, 'GET refresh cannot repeat the submission');
   // Repeating the same request cannot create a second lead or claim a meeting exists.
   await page.goto(base + '/request-demo');
   await page.locator('#demo-email').fill(email);
@@ -178,6 +186,7 @@ test('form validates required details and consent before submitting, then create
   await page.locator('#demo-privacy').check();
   await page.waitForTimeout(2100);
   await page.locator('#demo-form button[type=submit]').click();
+  await page.waitForURL(base + '/request-demo/thank-you');
   await page.getByRole('heading', { name: 'Request received.' }).waitFor();
   assert.equal(Number((await w.db.admin.query(`select count(*) n from waitlist_registrations where email_norm = $1`, [email]))[0].n), beforeCount + 1);
   await page.close();

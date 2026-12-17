@@ -29,8 +29,9 @@ test('demo form persists a minimal lead, append-only request/consent, verificati
   const previous = process.env.FIDO_DEMO_REVIEW_EMAIL; process.env.FIDO_DEMO_REVIEW_EMAIL = 'review@sample-firm.example';
   try {
     const response = await post('/request-demo', fields());
-    assert.equal(response.status, 200);
-    const body = await response.text();
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('location'), '/request-demo/thank-you');
+    const body = await (await fetch(base+response.headers.get('location'))).text();
     assert.match(body, /No meeting has been scheduled\./);
     assert.match(body, /mock|simulat/i);
     const [r] = await w.db.admin.query(`select * from waitlist_registrations where email_norm = 'demo@sample-firm.example'`);
@@ -41,7 +42,8 @@ test('demo form persists a minimal lead, append-only request/consent, verificati
     const [mail] = await mockInbox(w.db, 'demo@sample-firm.example');
     assert.ok(mail.data.text.includes('/early-access/verify?token='));
     const [review] = await mockInbox(w.db, 'review@sample-firm.example');
-    assert.equal(review.data.kind, 'demo_review'); assert.match(review.data.text, /awaiting platform review/);
+    assert.equal(review.data.kind, 'demo_review'); assert.equal(review.data.subject, 'New Fido demo request — review required');
+    assert.ok(review.data.text.includes('/app/platform/waitlist/'+r.id));
     const token = mail.data.text.match(/verify\?token=([\w-]+)/)![1];
     assert.equal(await count(`select count(*) n from waitlist_tokens where token_hash = $1`, [token]), 0, 'plain tokens are not stored');
     assert.equal(await WL.verify(w.db, token), true);
@@ -53,34 +55,36 @@ test('demo form persists a minimal lead, append-only request/consent, verificati
 
 test('demo duplicates and normalized aliases preserve the first profile and one staff-review event', async () => {
   const reply = await post('/request-demo', fields({ email: 'DEMO+campaign@Sample-Firm.example', name: 'Replacement', role: 'finance', bottleneck: 'governance' }));
-  assert.equal(reply.status, 200);
+  assert.equal(reply.status, 303); assert.equal(reply.headers.get('location'), '/request-demo/thank-you');
   assert.equal(await count(`select count(*) n from waitlist_registrations where email_norm = 'demo@sample-firm.example'`), 1);
   const [r] = await w.db.admin.query(`select id, full_name, demo_persona, demo_bottleneck from waitlist_registrations where email_norm = 'demo@sample-firm.example'`);
   assert.deepEqual([r.full_name, r.demo_persona, r.demo_bottleneck], ['', 'owner', 'coordination']);
   assert.equal(await count(`select count(*) n from waitlist_events where registration_id = $1 and note like 'request-demo form%'`, [r.id]), 1);
   const [newReply, duplicateReply] = await Promise.all([post('/request-demo', fields({ email: 'generic@sample-firm.example' })), post('/request-demo', fields({ email: 'demo@sample-firm.example' }))]);
-  const a = (await newReply.text()).replace(/value="[\d]+\.[\w-]+"/g, 'value="token"');
-  const b = (await duplicateReply.text()).replace(/value="[\d]+\.[\w-]+"/g, 'value="token"');
+  assert.deepEqual([newReply.status,duplicateReply.status],[303,303]);
+  assert.equal(newReply.headers.get('location'),duplicateReply.headers.get('location'));
+  const a = await (await fetch(base+newReply.headers.get('location'))).text();
+  const b = await (await fetch(base+duplicateReply.headers.get('location'))).text();
   assert.equal(a, b, 'confirmation never reveals existing registration status');
   const legacy = WL.validate(new URLSearchParams({ email: 'legacy@sample-firm.example', full_name: 'Original Contact', firm_name: 'Original Sample Firm', firm_size: 'solo', role: 'owner', platform: 'clio', consent: 'yes' }));
   assert.ok(legacy.ok); await WL.register(w.db, legacy.value, base);
   const [mail] = await mockInbox(w.db, 'legacy@sample-firm.example');
   assert.equal(await WL.verify(w.db, mail.data.text.match(/verify\?token=([\w-]+)/)![1]), true);
-  assert.equal((await post('/request-demo', fields({ email: 'legacy@sample-firm.example', name: 'Unverified replacement', role: 'lawyer', bottleneck: 'intake' }))).status, 200);
+  assert.equal((await post('/request-demo', fields({ email: 'legacy@sample-firm.example', name: 'Unverified replacement', role: 'lawyer', bottleneck: 'intake' }))).status, 303);
   const [attached] = await w.db.admin.query(`select full_name, firm_name, current_platform, status, demo_persona, demo_bottleneck from waitlist_registrations where email_norm = 'legacy@sample-firm.example'`);
   assert.deepEqual([attached.full_name, attached.firm_name, attached.current_platform, attached.status, attached.demo_persona, attached.demo_bottleneck], ['Original Contact', 'Original Sample Firm', 'clio', 'email_verified', 'lawyer', 'intake']);
 });
 
 test('demo concurrent submissions deduplicate; withdrawal cannot be reactivated through the public form', async () => {
   const results = await Promise.all([1, 2].map(() => post('/request-demo', fields({ email: 'overlap@sample-firm.example', role: 'paralegal' }))));
-  assert.ok(results.every(r => r.status === 200));
+  assert.ok(results.every(r => r.status === 303));
   assert.equal(await count(`select count(*) n from waitlist_registrations where email_norm = 'overlap@sample-firm.example'`), 1);
   // The first creation message includes the consent-withdrawal link; a later resend may not.
   const messages = await mockInbox(w.db, 'overlap@sample-firm.example');
   const unsub = messages.map(x => x.data.text.match(/unsubscribe\?token=([\w-]+)/)?.[1]).find(Boolean)!;
   assert.ok(unsub); assert.equal(await WL.unsubscribe(w.db, unsub), true);
   const beforeMail = await count(`select count(*) n from platform_messages where recipient = 'overlap@sample-firm.example'`);
-  assert.equal((await post('/request-demo', fields({ email: 'overlap@sample-firm.example' }))).status, 200);
+  assert.equal((await post('/request-demo', fields({ email: 'overlap@sample-firm.example' }))).status, 303);
   const [r] = await w.db.admin.query(`select status, contact_consent_at from waitlist_registrations where email_norm = 'overlap@sample-firm.example'`);
   assert.equal(r.status, 'unsubscribed'); assert.equal(r.contact_consent_at, null);
   assert.equal(await count(`select count(*) n from platform_messages where recipient = 'overlap@sample-firm.example'`), beforeMail);
@@ -112,7 +116,7 @@ test('demo concurrent submissions deduplicate; withdrawal cannot be reactivated 
         queued.push(first === 'legacy' ? demo() : legacy()); await waitFor(2);
       } finally { unlock(); await blocker; }
       const replies = await Promise.all(queued);
-      assert.ok(replies.every(reply => reply.status === 200), 'neither mixed form returns a unique-constraint server error');
+      assert.deepEqual(replies.map(reply=>reply.status),first==='legacy'?[200,303]:[303,200], 'legacy remains200 and demo uses303 without a unique-constraint error');
       const profiles = await w.db.admin.query(`select full_name, firm_name, demo_persona from waitlist_registrations where email_norm = $1`, [email]);
       assert.equal(profiles.length, 1);
       assert.equal(profiles[0].full_name, first === 'legacy' ? 'Legacy Contact' : 'Demo Contact');
@@ -141,12 +145,12 @@ test('demo edge controls reject cross-origin, missing consent and oversized inpu
   assert.equal((await post('/request-demo', fields({ email: 'cross@sample-firm.example' }), undefined, 'https://other.example')).status, 403);
   assert.equal((await post('/request-demo', fields({ privacy: '' }))).status, 400);
   for (const over of [{ email: 'bot@sample-firm.example', website: 'filled' }, { email: 'fast@sample-firm.example', ft: formToken() }, { email: 'expired@sample-firm.example', ft: formToken(Date.now() - 90_000_000) }] as Record<string, string>[]) {
-    assert.equal((await post('/request-demo', fields(over))).status, 200);
+    assert.equal((await post('/request-demo', fields(over))).status, 303);
     assert.equal(await count(`select count(*) n from waitlist_registrations where email = $1`, [over.email]), 0);
   }
   assert.equal((await post('/request-demo', fields({ name: 'x'.repeat(11_000) }))).status, 413);
   assert.equal((await fetch(base + '/request-demo', { method: 'PUT' })).status, 405);
-  assert.equal((await post('/request-demo', fields({ email: 'stale@sample-firm.example', name: 'Sample Stale Contact' }))).status, 200);
+  assert.equal((await post('/request-demo', fields({ email: 'stale@sample-firm.example', name: 'Sample Stale Contact' }))).status, 303);
   const [stale] = await w.db.admin.query(`select id from waitlist_registrations where email_norm = 'stale@sample-firm.example'`);
   // A normalized alias's resend and a platform demo notification are lead contact material.
   // A firm/client mail to the same address has its own retention scope and must stay intact.

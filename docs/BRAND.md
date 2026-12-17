@@ -102,6 +102,12 @@ Role colours mark *where you are*; they never carry status meaning. Use status b
   - Decorative illustrations use `alt=""`.
 - **Contrast:** body text on Paper uses Navy or `--muted`. Never put Amber text on Paper or white.
 
+## Transactional email and confirmation pages
+
+The 2026-12-17 email/redirect implementation reuses this identity through `src/platform/email_templates.ts` and `src/http/views_public_confirmation.ts`; the Request a Demo persona palette remains unchanged. Emails use a responsive 600px inline/table layout, Inter with Arial/Helvetica fallback, DM Serif Text with Georgia/Times fallback, Navy/Paper surfaces and Amber/Navy CTAs. The wordmark remains text when images are blocked. Confirmation pages use the existing web fonts and original clickable mark/wordmark in their header and footer.
+
+The web and master mark both retain SHA-256 `94d0eadff4a7d86961b7fbb136aa7f2c826a1f9c7f46ceffd20f1d81ee91e45e`. Configured email images use only `<trusted public origin>/assets/fido-mark.png`. The user's current decision is mock-only with customer domain/sender/reply-to unset; missing-origin mock fixtures show text and unavailable actions rather than inventing a logo host or customer link. Controlled local/reserved synthetic origins are test fixtures only. See [TRANSACTIONAL_EMAIL.md](TRANSACTIONAL_EMAIL.md) for template contracts, permitted links and screenshot/hash evidence. No domain, sender, policy or external delivery approval is implied by this brand implementation.
+
 ## Open ambiguities (not resolved by invention)
 - There is no vector master of the mark. Only the 1:1 PNG exists, so a vector master is needed for print and large formats.
 - There are no approved rules for using the mark on photographs, so the page avoids doing it.

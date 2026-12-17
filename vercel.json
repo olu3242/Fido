@@ -10,6 +10,7 @@
       "integration/b07-b10-readiness": true,
       "feat/b11-b12-conversion-pilot": true,
       "feat/admin-access-persona-wiring": true,
+      "feat/branded-email-redirects": true,
       "*": false
     }
   }

@@ -95,7 +95,7 @@ test('approval gate: live adapters refuse until the provider is approved and con
 test('Resend: one POST per message with bearer auth and the message idempotency key; delivery recorded as live', async () => {
   const f = await fake((req, res) => json(res, 200, { id: 'email_1' }));
   try {
-    const env = { FIDO_LIVE_PROVIDERS: 'resend', RESEND_API_KEY: 're_test_x', FIDO_EMAIL_FROM: 'Fido <noreply@example.test>', RESEND_BASE_URL: f.url } as any;
+    const env = { FIDO_ENV:'test', FIDO_LIVE_PROVIDERS: 'resend', RESEND_API_KEY: 're_test_x', FIDO_EMAIL_FROM: 'Fido <noreply@example.test>', FIDO_EMAIL_VERIFIED_DOMAIN:'example.test', FIDO_EMAIL_PUBLIC_ORIGIN:'https://app.example.test', RESEND_BASE_URL: f.url } as any;
     const r = await deliver(w.db, { kind: 'staff_invitation', to: 'new.hire@example.test', subject: 'Invitation (sample)', text: 'Hello (sample)', idempotencyKey: 'inv-resend-1' }, resendEmail(env));
     assert.equal(r, 'sent');
     assert.equal(await deliver(w.db, { kind: 'staff_invitation', to: 'new.hire@example.test', subject: 'x', text: 'x', idempotencyKey: 'inv-resend-1' }, resendEmail(env)), 'duplicate');

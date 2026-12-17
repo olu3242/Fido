@@ -3,6 +3,28 @@
 Status: **development and controlled staging only.** Vercel is the approved deployment platform; production legal/financial operation remains NO-GO. Current integration baseline is PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35`, 2026-12-16. Separate projects `fido` and `fido-staging` must not be conflated. Procedures are instructions, not claims that hosted executions occurred; exact results are in `RELEASE_CERTIFICATION.md`.
 
 ## Probes and monitoring
+
+### Branded transactional email and mock redirects
+
+The owner-approved state is **mock only**. Leave public origin, sender and reply-to unset;
+do not use a private preview as a customer link or activate Resend. The protected preview
+supports the form, 303 thank-you and authorization boundaries; token/link journeys use
+controlled local/test origins until an approved public origin exists.
+
+Use the existing platform review queue even when the optional reviewer email is unset or
+transport fails. Inspect delivery metadata without copying message bodies or tokens into logs.
+A failed first payload is encrypted; owner replay uses its original key/body/configuration,
+at most four attempts total within 23 hours. Run against the intended existing database:
+
+```powershell
+node --env-file=.env scripts/retry_email.ts --key <existing-idempotency-key>
+```
+
+This does not create a message, activate a provider, or bypass current consent, token validity,
+proposal validity, provider-configuration identity or retention. `sent` with mode `mock` is
+simulated acceptance, and a live provider receipt is acceptance rather than inbox delivery.
+See [transactional email contracts](TRANSACTIONAL_EMAIL.md), EV-033 and the release report.
+
 ### Demo request review and bounded certification
 
 `/` is the concise public entry, `/tour` preserves the full interactive product tour, and `/request-demo` collects minimal contact/context with required purpose-specific consent. Public forms share same-origin, signed/timed-token, honeypot, IP/address limits and normalized-email deduplication controls. Synthetic-only protected Preview operation does not approve public collection under an unpublished privacy policy.

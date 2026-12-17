@@ -5,6 +5,12 @@
 
 **Harmonized deployment baseline:** PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35` contains the integrated feature/control work and green mandatory CI (289 application tests and 232 PostgreSQL-list tests). The later consolidated mandate's PR #20/#21 references identify inputs, not a request to rebuild or merge them. The current cycle reconciles operational behavior and deploys protected Vercel previews; it does not authorize production or unsupported score increases.
 
+## Transactional email and redirect continuation — 2026-12-17
+
+The `feat/branded-email-redirects` cycle extends the existing email/lead system from `25c2c8a`, with HTML/plain-text/preheader templates A–E, the original PNG/brand, 303 demo Post/Redirect/Get, a standalone generic thank-you and consistent token/error/opt-out pages. Migration 033 extends `platform_messages` for encrypted immutable retry payload, leases, provider identity/receipt and bounded privileged recovery; it does not add a competing queue. Used/superseded verification tokens, cancelled proposals, revoked contact permission and changed review destinations cannot authorize replay. Details and limits are in [TRANSACTIONAL_EMAIL.md](TRANSACTIONAL_EMAIL.md).
+
+Focused local evidence is **9/9 template and 13/13 browser checks**; final delivery/workflow/full-suite/CI counts belong in `RELEASE_CERTIFICATION.md`. Existing scores are unchanged. The confirmed-appointment renderer remains a **mock preview only**, with all non-simulated use refused pending independent calendar evidence. The user explicitly retains mock email with customer origin/domain, sender and reply-to unset. Verified domain/sender, privacy/vendor approvals and any future live activation are external requirements; no actual mail, domain purchase, DNS change or production operation is authorized by this implementation.
+
 ## B11–B12 conversion and pilot acceptance
 
 The conversion cycle extends the existing public experience rather than repeating its deeper interactions. `/` now explains the value proposition and links to `/request-demo` and `/tour`. The original page's six-stage lifecycle, seven-role showcase, thirteen-agent explorer, revision simulation, configurator and waitlist remain in `landing/tour.html` with their existing browser coverage.

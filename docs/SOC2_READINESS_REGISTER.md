@@ -22,6 +22,12 @@ Hosted browser credential use remains declined and was not attempted. A bounded 
 
 Engineering may proceed under final regression/CI gates. Hosted-pilot certification, production legal/financial use, adopted privacy/vendor policies, sustained operating-effectiveness claims and independent CPA attestation remain blocked by their actual acceptance requirements. No feature score or SOC 2 readiness percentage is raised by this update.
 
+## Transactional email and redirect evidence update — 2026-12-17
+
+EV-033 records implementation of reusable branded HTML/plain-text emails, generic 303 demo confirmation and a consistent public token/error/opt-out shell. Focused local template **9/9** and browser **13/13** checks passed, including original mark hashes, responsive/image-blocked rendering, keyboard/contrast/CSP and real form PRG/deduplication. Migration 033 adds encrypted immutable retry material and bounded privileged recovery to the existing ledger, with provider identity/receipt and current consent/token/proposal checks. These are implemented controls; final broader execution, source/CI provenance and any deployment observations remain in the release record. See [TRANSACTIONAL_EMAIL.md](TRANSACTIONAL_EMAIL.md).
+
+The user explicitly keeps delivery mock-only and customer domain/origin, sender and reply-to unset. Domain ownership, sender verification, approved privacy/vendor decisions and any future live activation remain external approval work; no domain purchase, DNS action or actual provider email occurred. A confirmed-appointment template is available only as a simulated example and rejects live use without a certified scheduling boundary. This work creates no operating history, adopted policy, independent assurance, raised readiness percentage or production authorization.
+
 ## Examination scope proposal (subject to management and independent CPA agreement)
 
 - **System:** Fido legal-practice SaaS, supporting infrastructure, personnel, policies, service providers and operating processes, not merely application source code.

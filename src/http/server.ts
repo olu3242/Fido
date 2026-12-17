@@ -27,6 +27,8 @@ import * as V from './views.ts';
 import * as VA from './views_admin.ts';
 import * as WL from '../platform/waitlist.ts';
 import * as VD from './views_demo.ts';
+import { confirmationPage } from './views_public_confirmation.ts';
+import { emailOrigin } from '../platform/email_config.ts';
 import * as F from '../admin/firm.ts';
 import { html, type Html } from './html.ts';
 import { WORKSPACES, type Workspace } from '../domain/policy.ts';
@@ -199,6 +201,11 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
     if (path === '/tour/') { redirect(res, '/tour'); return true; }
     await landing(c, 'tour.html'); return true;
   }
+  if (path === '/request-demo/thank-you' || path === '/request-demo/thank-you/') {
+    if (!['GET', 'HEAD'].includes(req.method ?? '')) { send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, HEAD' }); return true; }
+    send(res, 200, VD.demoThankYou({ mockEmail: (process.env.FIDO_EMAIL_MODE ?? 'mock') === 'mock' }).__html);
+    return true;
+  }
   if (path === '/request-demo' || path === '/request-demo/') {
     const render = (o: Omit<Parameters<typeof VD.requestDemo>[0], 'token' | 'mockEmail'> = {}, status = 200) =>
       send(res, status, VD.requestDemo({ token: formToken(), mockEmail: (process.env.FIDO_EMAIL_MODE ?? 'mock') === 'mock', ...o }).__html, 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
@@ -207,14 +214,14 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
     if (!sameOrigin(req)) { send(res, 403, 'Cross-origin request refused', 'text/plain'); return true; }
     if (!(await S.allow(c.db, 'wl:ip:' + clientKey(req), 3600, 20))) { render({ errors: [{ field: 'form', message: 'Too many requests. Please try again later.' }] }, 429); return true; }
     const f = await readForm(req);
-    if ((f.get('website') ?? '') !== '' || !checkFormToken(f.get('ft'))) { render({ confirmation: true }); return true; }
+    if ((f.get('website') ?? '') !== '' || !checkFormToken(f.get('ft'))) { redirect(res, '/request-demo/thank-you'); return true; }
     const v = WL.validateDemo(f);
     if (!v.ok) {
       const values = Object.fromEntries(['email', 'name', 'size', 'role', 'bottleneck'].map(k => [k, (f.get(k) ?? '').slice(0, k === 'email' ? 254 : 120)]));
       render({ errors: v.errors, values }, 400); return true;
     }
     await WL.requestDemo(c.db, v.value, baseUrl(req));
-    render({ confirmation: true }); return true;
+    redirect(res, '/request-demo/thank-you'); return true;
   }
   if (path === '/webhooks/payments/mock' && req.method === 'POST') {
     // Provider → Fido. No cookies or CSRF: authenticity is the HMAC signature over the raw body.
@@ -268,19 +275,24 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
   }
   if (path === '/early-access/verify' || path === '/early-access/unsubscribe') {
     const verify = path.endsWith('verify');
+    const confirm = (o: Parameters<typeof confirmationPage>[0], status = 200) =>
+      send(res,status,confirmationPage({mockEmail:(process.env.FIDO_EMAIL_MODE??'mock')==='mock',...o}).__html);
     if (req.method === 'GET') {
       const t = url.searchParams.get('token') ?? '';
-      page(verify ? 'Confirm email' : 'Withdraw', VA.confirmPage(path, t, verify ? 'Confirm your email' : 'Leave the early-access list',
-        verify ? 'Confirm that you asked to join the Fido early-access list.' : 'This withdraws your contact and marketing consent. We will not contact you about early access again.',
-        verify ? 'Confirm email' : 'Withdraw and stop contact'));
+      confirm({ title:verify?'Confirm your email':'Leave the early-access list',status:'pending',
+        message:verify?'Confirm that you asked to hear from Fido. A demo request is reviewed after verification; no meeting is booked.':'This withdraws your contact and marketing consent. We will not contact you about early access again.',
+        detail:verify?'Verification links expire after 24 hours and work once. Opening this page does not confirm your email.':undefined,
+        body:html`<form method="post" action="${path}" class="confirmation-form"><input type="hidden" name="token" value="${t}"><button class="button">${verify?'Confirm email':'Withdraw and stop contact'}</button></form>` });
       return true;
     }
     if (req.method === 'POST') {
       if (!sameOrigin(req)) { send(res, 403, 'Cross-origin request refused', 'text/plain'); return true; }
       const t = (await readForm(req)).get('token') ?? '';
       const ok = verify ? await WL.verify(c.db, t) : await WL.unsubscribe(c.db, t);
-      if (verify) page('Email confirmed', ok ? VA.resultPage('You are on the list', 'Thank you. Your email is confirmed. We will be in touch about early access.') : VA.resultPage('Link not valid', 'This link is invalid, expired or already used. Submit the form again to get a new one.'), ok ? 200 : 400);
-      else page('Withdrawn', ok ? VA.resultPage('You have left the list', 'Your consent is withdrawn and we will not contact you about early access.') : VA.resultPage('Link not valid', 'This link is invalid or expired.'), ok ? 200 : 400);
+      if (verify) confirm(ok?{title:'You are on the list',pageTitle:'Email confirmed',status:'success',message:'Thank you. Your email is confirmed. We will be in touch about early access.',detail:'The team reviews demo requests before proposing a time. No meeting is booked.'}
+        :{title:'Link not valid',status:'error',message:'This link is invalid, expired or already used. Submit the form again to get a new one.',secondaryAction:{label:'Request a new verification email',href:'/request-demo'}},ok?200:400);
+      else confirm(ok?{title:'You have left the list',pageTitle:'Withdrawn',status:'success',message:'Your consent is withdrawn and we will not contact you about early access.'}
+        :{title:'Link not valid',status:'error',message:'This link is invalid or expired.'},ok?200:400);
       return true;
     }
   }
@@ -298,7 +310,7 @@ async function route(c: Ctx) {
     return send(res, 409, V.layout({ title: 'Continue in Fido', body: html`<section class="card"><h1>Continue in Fido</h1><p>Open the account or request form, then submit it there.</p><p><a class="btn" href="${destination.toString()}">Continue</a></p></section>` }));
   }
   if (handoff && ['GET', 'HEAD'].includes(req.method ?? '') &&
-      ['/app', '/app/', '/app/sign-in', '/app/auth/supabase/sign-up', '/request-demo', '/request-demo/', '/tour', '/tour/', '/early-access', '/portal', '/portal/'].includes(path)) {
+      ['/app', '/app/', '/app/sign-in', '/app/auth/supabase/sign-up', '/request-demo', '/request-demo/', '/request-demo/thank-you', '/request-demo/thank-you/', '/tour', '/tour/', '/early-access', '/portal', '/portal/'].includes(path)) {
     const destination = new URL(path, appOrigin);
     const persona = safePersona(url.searchParams.get('persona'));
     if (persona) destination.searchParams.set('persona', persona);
@@ -395,6 +407,17 @@ async function route(c: Ctx) {
 
   // ----- sign-in (demo personas; identity providers) -----
   if (path === '/app/sign-in' && req.method === 'GET') {
+    // A mock public preview can retain the established protected Admin application for sign-in.
+    // Only a configured origin receives this GET; credentials are never forwarded between hosts.
+    const admin = process.env.FIDO_EMAIL_ADMIN_ORIGIN?.trim();
+    if (!demoSignInAllowed() && !supabaseConfig() && !oidcConfig() && admin) {
+      const target = new URL('/app/sign-in',emailOrigin(admin,(process.env.FIDO_EMAIL_MODE??'mock')==='mock',true));
+      if (target.host.toLowerCase()!==req.headers.host?.toLowerCase()) {
+        const persona=safePersona(url.searchParams.get('persona'));
+        if (persona) target.searchParams.set('persona',persona);
+        return redirect(res,target.toString());
+      }
+    }
     const demo = demoSignInAllowed() ? await S.demoDirectory(c.db) : [];
     return send(res, 200, V.signInPage(demo, undefined, { oidc: !!oidcConfig(), mock: mockSignInAllowed(), supabase: !!supabaseConfig(), persona: safePersona(url.searchParams.get('persona')) }));
   }

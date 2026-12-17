@@ -19,6 +19,15 @@ B12 used only the new `fido-staging` Preview branch's nonsecret `FIDO_CRON_SCHED
 | `profiles/production.env.example` | Vercel Production (branch `main`). Not certified; the release gate refuses until owner approval. |
 
 ## Integration matrix
+
+Branded transactional mail uses HTML/plaintext templates and the existing delivery ledger. The
+owner decision for this feature keeps `FIDO_EMAIL_MODE=mock`; public origin, sender, verified
+sender domain and reply-to remain unset. Private Vercel URLs are used only for staff review,
+never as customer email links. Controlled loopback/reserved test origins support synthetic
+tests only. See [transactional email](../docs/TRANSACTIONAL_EMAIL.md).
+Live email requires separate authorization and the approved settings in
+`integrations/email-resend.env.example`. Production preflight rejects missing public HTTPS
+origin or verified sender-domain configuration, in addition to provider credentials/approval.
 | Integration | File | Mode switch | Status | Needed to go live |
 |---|---|---|---|---|
 | Core runtime, release gate | `core` | `FIDO_ENV`, `FIDO_PRODUCTION_APPROVED` | in use | owner approval after certification |
