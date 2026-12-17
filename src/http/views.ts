@@ -3,6 +3,7 @@ import { html, raw, type Html } from './html.ts';
 import { WORKSPACES, type Workspace } from '../domain/policy.ts';
 import { waitingText, waitingTotal, type Actor, type Blocker, type MatterSummary } from '../workspaces/read.ts';
 import { head, kpi, kpiRow, meters, tag } from './ui.ts';
+import { supabaseSignInFields } from './views_supabase.ts';
 
 const STAGE: Record<string, string> = {
   inquiry: 'Inquiry', triage: 'Triage', conflict_review: 'Conflict review', engagement: 'Engagement', opening: 'Opening',
@@ -27,14 +28,15 @@ export const stageBadge = (s: string) => html`<span class="badge st-${s}">${STAG
 const sev = (b: Blocker) => html`<li class="blk ${b.severity}"><span>${b.text}</span><small>Who can clear it: ${b.clearedBy}</small></li>`;
 
 export type NavExtra = { href: string; label: string; key: string };
-export function layout(o: { title: string; actor?: Actor; active?: string; body: Html; q?: string; nav?: NavExtra[]; badge?: string; noSearch?: boolean }): string {
+export function layout(o: { title: string; actor?: Actor; active?: string; body: Html; q?: string; nav?: NavExtra[]; badge?: string; noSearch?: boolean; theme?: Workspace | 'platform' | 'client' }): string {
   const a = o.actor;
   const ws = o.active && o.active in WORKSPACES ? o.active as Workspace : null;
+  const theme = ws ?? o.theme ?? a?.workspaces[0] ?? (a ? 'platform' : null);
   return '<!doctype html>' + html`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${o.title} · Fido</title><link rel="icon" href="${mark}"><meta name="theme-color" content="#13233F">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Text&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/app/static/app.css"></head><body class="${a ? 'app' : 'bare'}${ws ? ` ws r-${ws}` : ''}" ${ws ? raw(`data-ws="${ws}"`) : ''}>
+<link rel="stylesheet" href="/app/static/app.css"></head><body class="${a ? 'app' : 'bare'}${theme ? ` ws r-${theme}` : ''}" ${ws ? raw(`data-ws="${ws}"`) : ''}>
 <a class="skip" href="#main">Skip to content</a>
 ${a ? html`<aside class="side" aria-label="Workspace navigation">
   <a class="brand" href="/app"><img src="${mark}" alt="">Fido</a>
@@ -58,11 +60,12 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
 </main></body></html>`.__html;
 }
 
-export function signInPage(dir: { person_id: string; name: string; firm_id: string | null; firm: string; title: string | null; roles: string[] }[], error?: string, idp: { oidc: boolean; mock: boolean } = { oidc: false, mock: false }): string {
+export function signInPage(dir: { person_id: string; name: string; firm_id: string | null; firm: string; title: string | null; roles: string[] }[], error?: string, idp: { oidc: boolean; mock: boolean; supabase?: boolean; persona?: string } = { oidc: false, mock: false }): string {
   const firms = [...new Set(dir.map(d => d.firm))];
   return layout({ title: 'Sign in', body: html`<section class="signin">
-    <div class="hero"><img src="${mark}" alt="" width="44" height="44"><h1>Sign in to Fido</h1>
-    ${idp.oidc ? html`<p><a class="btn" href="/app/auth/oidc/start">Sign in with your identity provider</a> <small>Staff MFA required</small></p>` : html`<p>No live identity provider is configured in this environment.</p>`}
+    <div class="hero"><a class="brand" href="/"><img src="${mark}" alt="" width="44" height="44">Fido</a><h1>Sign in to Fido</h1>
+    ${idp.supabase ? supabaseSignInFields({ persona: idp.persona }) : ''}
+    ${idp.oidc ? html`<p><a class="btn" href="/app/auth/oidc/start">Sign in with your identity provider</a> <small>Staff MFA required</small></p>` : !idp.supabase ? html`<p>Account sign-in is awaiting identity-provider configuration.</p>` : ''}
     ${idp.mock ? html`<form method="post" action="/app/sign-in" class="row"><input type="hidden" name="provider" value="mock"><label class="sr" for="mockemail">Email</label>
       <input id="mockemail" name="email" type="email" placeholder="you@firm.example" required><button class="btn">Test identity sign-in</button></form>
       <p class="note">Test identity provider (mock): staging only, not production authentication, followed by real TOTP MFA. Refused in production.</p>` : ''}

@@ -63,6 +63,60 @@ test('home navigation, footer destinations and unavailable legal labels are trut
   await page.close();
 });
 
+test('header and footer marks and wordmarks share one home link on every public page', async () => {
+  for (const width of [390, 1360]) {
+    const { page, errors } = await open(width, { reducedMotion: 'reduce' });
+    for (const route of ['/', '/tour', '/request-demo']) {
+      await page.goto(base + route);
+      for (const region of ['header', 'footer']) {
+        const brand = page.locator(`${region} a.brand`);
+        assert.equal(await brand.count(), 1, `${route} ${region}`);
+        assert.equal(await brand.getAttribute('href'), '/');
+        assert.equal(await brand.getAttribute('aria-label'), 'Fido home');
+        assert.equal(await brand.locator('img').count(), 1);
+        assert.equal(await brand.locator('span').textContent(), 'Fido');
+        assert.ok((await brand.boundingBox()).height >= 44, 'brand has a touch-sized target');
+      }
+      await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.locator('header a.brand img').click()]);
+      assert.equal(new URL(page.url()).pathname, '/');
+      await page.goto(base + route);
+      await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.locator('footer a.brand span').click()]);
+      assert.equal(new URL(page.url()).pathname, '/');
+      await page.goto(base + route);
+      await page.locator('footer a.brand').focus();
+      await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.keyboard.press('Enter')]);
+      assert.equal(new URL(page.url()).pathname, '/');
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test('tour role choices retain permission boundaries and pass persona intent into sign-in', async () => {
+  const { page, errors } = await open(390, { reducedMotion: 'reduce' });
+  await page.goto(base + '/tour');
+  const roles = ['owner', 'manager', 'attorney', 'intake', 'paralegal', 'finance', 'client'];
+  for (const role of roles) {
+    await page.locator(`#role-${role}`).click();
+    assert.equal(await page.locator('#role-panel').getAttribute('data-role'), role);
+    assert.equal(await page.locator('#role-panel').getAttribute('aria-labelledby'), 'role-' + role);
+    assert.equal(await page.locator('#role-sign-in').getAttribute('href'), '/app/sign-in?persona=' + (role === 'attorney' ? 'lawyer' : role));
+    assert.ok((await page.locator('#role-cannot').textContent()).length > 30);
+    const colors = await page.locator('#role-panel').evaluate(el => {
+      const styles = getComputedStyle(el);
+      return { accent: styles.getPropertyValue('--rc').trim(), border: styles.borderLeftColor };
+    });
+    assert.match(colors.accent, /^#[\da-f]{6}$/i);
+    assert.notEqual(colors.border, 'rgba(0, 0, 0, 0)');
+  }
+  await page.locator('#role-owner').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#role-manager').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#role-sign-in').getAttribute('href'), '/app/sign-in?persona=manager');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('home is responsive, loads original photography/screenshots, and retains Fido tokens', async () => {
   const evidence = join(import.meta.dirname, '../dist/b11-b12-public');
   mkdirSync(evidence, { recursive: true });

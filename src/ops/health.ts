@@ -13,7 +13,8 @@ export const expectedMigrations = () => readdirSync(MIGRATIONS).filter(f => f.en
 
 /** Provider modes as configured. "mock" is never confirmation; "live" adapters refuse until certified. */
 export const integrations = () => ({
-  identity: process.env.FIDO_OIDC_ISSUER || process.env.FIDO_OIDC_PRESET === 'auth0' ? 'oidc' : 'mock',
+  identity: process.env.FIDO_SUPABASE_URL?.trim() && process.env.FIDO_SUPABASE_PUBLISHABLE_KEY?.trim() ? 'supabase' :
+    process.env.FIDO_OIDC_ISSUER || process.env.FIDO_OIDC_PRESET === 'auth0' ? 'oidc' : 'mock',
   saas_billing: process.env.FIDO_SAAS_BILLING_MODE ?? 'mock',
   email: process.env.FIDO_EMAIL_MODE ?? 'mock',
   payments: process.env.FIDO_PAYMENTS_MODE ?? 'mock',

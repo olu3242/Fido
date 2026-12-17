@@ -1,0 +1,46 @@
+# Supabase sign-in for Fido staging
+
+Supabase handles account passwords and email confirmation for the selected project, `https://liuysrdrxiksfgneprhs.supabase.co`. Fido keeps its existing Neon database, role approvals, sessions and authenticator MFA.
+
+From the Fido directory, use PowerShell 7:
+
+```powershell
+pwsh -File .\scripts\configure_supabase.ps1
+```
+
+Copy the project's **publishable** key from Supabase **Settings → API Keys** and paste it into the script's hidden prompt. A legacy `anon` key also works. Keep service-role keys and passwords out of the prompt and chat.
+
+If the public key is already saved under `FIDO_SUPABASE_PUBLISHABLE_KEY` or `SUPABASE_ANON_KEY` in `.env.local`, add `-UseSavedKey`. The script reads simple quoted or unquoted assignments without evaluating the file or printing values.
+
+The script checks the exact HTTPS project, Email provider and required email confirmation before updating only `FIDO_SUPABASE_URL`, `FIDO_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_ANON_KEY` in ignored `.env.local`. It preserves unrelated entries. Use `-CheckOnly` to validate without saving.
+
+Push the completed `feat/admin-access-persona-wiring` branch to the repository connected to `fido-staging` before uploading branch-specific environment variables. Vercel rejects an override for a branch it cannot find. The script checks `origin` for that exact branch before making any environment upload.
+
+To also configure the prepared branch preview after the branch is pushed and local validation passes:
+
+```powershell
+vercel login
+pwsh -File .\scripts\configure_supabase.ps1 -UseSavedKey -ConfigureVercelPreview
+```
+
+That option uses the installed CLI login to verify project `fido-staging` (`prj_XS4jNpIEFEVS5OwAR7MB23onAyxi`) in Eduradius LLC and writes encrypted preview overrides only for `feat/admin-access-persona-wiring`: `FIDO_SUPABASE_URL`, `FIDO_SUPABASE_PUBLISHABLE_KEY` and `FIDO_DEMO_SIGNIN=off`. It disables the public demo selector first, so sample persona access goes through the verified platform account and MFA. The legacy `SUPABASE_ANON_KEY` alias stays local. The script leaves the local Vercel project link untouched and does not deploy.
+
+Each preview entry is uploaded as a separate JSON object. This supports Vercel CLI 54.2.0, whose API command sends array payloads incorrectly and returns `Invalid JSON (400)`. Existing values can be safely upserted again if an upload is interrupted; returned values are never printed.
+
+If the branch check fails, push the completed branch or restore normal Git access and rerun the command. The local public configuration remains saved; the script does not push source or alter the staging project's repository connection.
+
+In Supabase **Authentication → URL Configuration**, allow the exact deployed staging callback URL, including its state query:
+
+```text
+https://YOUR-STAGING-HOST/app/auth/supabase/callback?state=*
+```
+
+Use the durable staging hostname configured by the deployment owner. Keep email confirmation enabled. Fido also needs private `FIDO_SESSION_SECRET` and `FIDO_MFA_KEY` values on staging; the public-key script does not change those secrets.
+
+Once deployed, open **Sign in → First time here? Set up your invited account**, use the approved email, create a password, and open the confirmation email in the same browser within an hour. Then finish Fido's authenticator MFA. A persona preference changes the requested landing page only; platform access requires an explicit Fido approval tied to the verified account.
+
+**Check your email** acknowledges the setup request; it does not mean the account is signed in or has platform access. Follow the actual Supabase confirmation email, then complete sign-in and MFA. If the confirmation redirect is blocked, correct the allowed callback URL, confirm that Supabase shows the email as verified, and return to **Sign in** with the password you created.
+
+If the email is confirmed but the callback opens in another browser or its authorization code expires, return to **Sign in** with your password. If the email verification link itself expires before confirmation, ask the Supabase project administrator to resend the account confirmation. If an account already exists, use its current password; account recovery is managed by that administrator. Fido does not keep a separate password.
+
+If validation reports HTTP 401/403, verify the public key and selected Supabase account. HTTP 526 or another server error means Auth is unavailable; restore the project's availability or HTTPS configuration in Supabase and retry. The script stops before saving or uploading when its provider check fails.

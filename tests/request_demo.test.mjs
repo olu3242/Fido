@@ -16,6 +16,7 @@ try { ({ chromium } = require('playwright')); } catch { /* asserted in setup */ 
 let w, server, browser, base;
 const root = join(import.meta.dirname, '..');
 const evidence = join(root, 'dist/b11-b12-demo');
+const accessEvidence = join(root, 'dist/access-ui');
 const personas = [['owner', 'Managing Partner'], ['lawyer', 'Associate'], ['paralegal', 'Paralegal'], ['finance', 'Finance & Admin']];
 before(async () => {
   assert.ok(chromium, 'Playwright is required for Request a Demo browser acceptance');
@@ -54,6 +55,24 @@ test('four persona cascades use the canonical workspace colors and expose four s
     const actual = await page.locator(`[data-persona=${key}]`).evaluate(el => getComputedStyle(el).getPropertyValue('--rc').trim());
     const expected = new RegExp(`\\.r-${key}\\{--rc:([^;]+);`).exec(css)[1];
     assert.equal(actual.toUpperCase(), expected.toUpperCase());
+    assert.equal(await page.locator('body').getAttribute('data-active-persona'), key);
+    const theme = await page.locator('#demo-form button[type=submit]').evaluate(el => {
+      const styles = getComputedStyle(el);
+      const luminance = rgb => {
+        const channels = rgb.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => {
+          const s = v / 255;
+          return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
+        });
+        return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+      };
+      const a = luminance(styles.color), b = luminance(styles.backgroundColor);
+      return { button: styles.backgroundColor, form: getComputedStyle(document.querySelector('.conversion')).borderTopColor, contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) };
+    });
+    assert.equal(theme.button, theme.form, 'form and submit action follow the selected persona');
+    assert.ok(theme.contrast >= 4.5, `${key} submit text contrast: ${theme.contrast.toFixed(2)}`);
+    assert.equal(await page.locator('#form-title').textContent(), await panel.getAttribute('data-form-title'));
+    assert.equal(await page.locator('[data-persona-summary]').textContent(), await panel.getAttribute('data-form-summary'));
+    assert.equal(await panel.locator('.workspace-link').getAttribute('href'), '/app/sign-in?persona=' + key);
     assert.equal(await panel.locator('.workflow-stage').count(), 4);
     for (let i = 0; i < 4; i++) {
       const stage = panel.locator('.workflow-stage').nth(i);
@@ -65,6 +84,22 @@ test('four persona cascades use the canonical workspace colors and expose four s
       const agentKey = await stage.locator('[data-agent]').getAttribute('data-agent');
       assert.ok(AGENTS.some(a => a.key === agentKey), 'stage names an implemented agent');
     }
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('persona workspace links reach sign-in without creating a session or granting access', async () => {
+  const { page, errors } = await open();
+  for (const [key, label] of personas) {
+    await page.getByRole('tab', { name: label, exact: true }).click();
+    await page.locator(`#persona-${key} .workspace-link`).click();
+    const destination = new URL(page.url());
+    assert.equal(destination.pathname, '/app/sign-in');
+    assert.equal(destination.searchParams.get('persona'), key);
+    assert.equal(await page.locator('h1').textContent(), 'Sign in to Fido');
+    assert.equal((await page.context().cookies()).some(cookie => cookie.name === 'fido_session'), false);
+    await page.goto(base + '/request-demo');
   }
   assert.deepEqual(errors, []);
   await page.close();
@@ -150,13 +185,19 @@ test('form validates required details and consent before submitting, then create
 
 test('demo layout preserves 60/40 columns on desktop and is usable without overflow on phone and tablet', async () => {
   mkdirSync(evidence, { recursive: true });
+  mkdirSync(accessEvidence, { recursive: true });
   const results = [];
   for (const width of [360, 390, 768, 1360]) {
     const { page, errors } = await open({ width, height: 1000 }, { reducedMotion: 'reduce' });
-    for (const [, label] of personas) {
+    for (const [key, label] of personas) {
       await page.getByRole('tab', { name: label, exact: true }).click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       assert.ok(overflow <= 1, `${label}: ${overflow}px overflow at ${width}px`);
+      if (width === 1360 || (width <= 390 && key === 'finance') || (width === 768 && key === 'paralegal')) {
+        await page.locator(`#persona-${key} details[open] img`).evaluate(el => el.decode());
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.screenshot({ path: join(accessEvidence, `request-demo-${key}-${width}.png`), fullPage: true });
+      }
     }
     await page.getByRole('tab', { name: 'Managing Partner', exact: true }).click();
     const columns = await page.locator('.demo-layout').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').map(Number.parseFloat));
@@ -173,6 +214,7 @@ test('demo layout preserves 60/40 columns on desktop and is usable without overf
     await page.close();
   }
   writeFileSync(join(evidence, 'layout.json'), JSON.stringify(results, null, 2));
+  writeFileSync(join(accessEvidence, 'layout.json'), JSON.stringify(results, null, 2));
 });
 
 test('server validation retains the selected persona and safe values, focuses errors, and never interprets input as markup', async () => {

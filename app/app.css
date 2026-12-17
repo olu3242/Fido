@@ -134,6 +134,7 @@ select,input,textarea{max-width:100%}.stack label,.stack>*{min-width:0}
 .r-paralegal{--rc:#C24D7C;--rc-soft:#FBEAF1;--rc-ink:#93325A}
 .r-finance{--rc:#2E7D5B;--rc-soft:#E6F3EC;--rc-ink:#1F5E43}
 .r-platform{--rc:#64748B;--rc-soft:#EEF1F5;--rc-ink:#3F4B5E}
+.r-client{--rc:#13233F;--rc-soft:#F8F6F1;--rc-ink:#13233F}
 .chip[class*=" r-"]{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--rc) 30%,transparent);border-color:color-mix(in srgb,var(--rc) 70%,transparent);color:#fff}
 .chip[class*=" r-"] i{width:7px;height:7px;border-radius:50%;background:var(--rc);box-shadow:0 0 0 2px #ffffff40;flex:none}
 .personas .chip[class*=" r-"],.chip.lite[class*=" r-"]{background:var(--rc-soft);color:var(--rc-ink);border-color:color-mix(in srgb,var(--rc) 45%,#fff)}
@@ -143,6 +144,23 @@ select,input,textarea{max-width:100%}.stack label,.stack>*{min-width:0}
 .personas .stripe{position:absolute;left:0;right:0;top:0;height:5px;display:flex}
 .personas .stripe i{flex:1;background:var(--rc)}
 .personas button:hover{border-color:color-mix(in srgb,var(--rc,#3447AA) 40%,#c5cbe3)}
+/* Verified account entry and the synthetic persona lab share the established role palette. */
+.signin .hero a:not(.btn),.signin .hero a:not(.btn):hover{color:#fff;text-underline-offset:3px}
+.signin .hero .stack{margin-top:16px}.signin .hero .stack input:not([type=hidden]){width:100%;min-height:44px}
+.signin .hero .stack .btn{min-height:44px;justify-self:start}
+.persona-grid{align-items:stretch;margin-top:12px}
+.persona-card{display:flex;flex-direction:column;border-top:4px solid var(--rc)}
+.persona-card h3{margin:0 0 10px}.persona-card>p{margin-top:0}
+.persona-card form.stack{margin-top:auto;max-width:none;width:100%}
+.persona-card .btn{min-height:44px;width:100%;background:var(--rc-soft);color:var(--rc-ink);border:1px solid var(--rc-ink)}
+.persona-card .btn:hover{background:var(--rc-ink);color:#fff;filter:none}
+.persona-card label.check{align-items:flex-start;font-size:13px;line-height:1.5}
+.persona-card label.check input{margin-top:3px;accent-color:var(--rc-ink)}
+.persona-controller strong,.persona-banner p{overflow-wrap:anywhere}
+.persona-controller .btn{min-height:44px;text-align:left}
+.persona-banner{border-left:4px solid var(--rc);background:var(--rc-soft)}
+.persona-banner p:first-child{margin-top:0}.persona-banner p:last-child{margin-bottom:0}
+.persona-banner a{color:var(--rc-ink);font-weight:600;text-underline-offset:3px}
 /* sidebar: each workspace link carries its role dot; the open one gets a role-coloured edge */
 .side nav a.wsl{display:flex;align-items:center;gap:10px}
 .side nav a.wsl i{width:9px;height:9px;border-radius:50%;background:var(--rc);flex:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--rc) 25%,transparent)}
