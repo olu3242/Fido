@@ -11,6 +11,7 @@ import * as B from '../billing/billing.ts';
 import { checkUpload, uploadDocument, type Upload } from '../workflow/ops.ts';
 import type { BlobStore } from '../storage/blob.ts';
 import { createHash } from 'node:crypto';
+import { validPortalChild } from '../auth/lab_guard.ts';
 
 export const SCOPES = ['progress', 'messages', 'documents', 'tasks', 'invoices', 'signatures', 'scheduling', 'trust', 'uploads'] as const;
 export type Scope = typeof SCOPES[number];
@@ -252,9 +253,10 @@ export async function requestLink(db: Db, email: string, baseUrl: string): Promi
 }
 export async function loadSession(db: Db, sid: string | undefined): Promise<PortalSession | null> {
   if (!sid || sid.length > 100) return null;
+  const th = hashToken(sid);
   const [s] = await db.admin.query(`select s.firm_id, s.account_id from portal_sessions s join portal_accounts a on a.id = s.account_id
-    where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now() and a.status = 'active'`, [hashToken(sid)]);
-  return s ? { firmId: s.firm_id, accountId: s.account_id, sid } : null;
+    where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now() and a.status = 'active'`, [th]);
+  return s && await validPortalChild(db, th) ? { firmId: s.firm_id, accountId: s.account_id, sid } : null;
 }
 export const signOut = (db: Db, sid: string) => db.admin.query(`update portal_sessions set revoked_at = now() where token_hash = $1`, [hashToken(sid)]);
 export const inPortal = <T>(db: Db, s: PortalSession, fn: (q: Q) => Promise<T>) => db.tx({ firmId: s.firmId, portal: s.accountId }, fn);

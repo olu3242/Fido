@@ -1,5 +1,5 @@
 // Role colour key: each role and the workspace it opens has its own accent; colour follows the workspace
-// being viewed, not the person, and the role name is always printed beside the colour.
+// being viewed; other pages retain the actor's default persona palette. Labels accompany colour.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -65,7 +65,7 @@ test('colour follows the open workspace, not the person (one person, two roles, 
   assert.match(lawyer, /<a class="wsl r-lawyer" href="\/app\/w\/lawyer" aria-current="page">/);
   assert.match(lawyer, /<a class="wsl r-owner" href="\/app\/w\/owner" >/);
   const matters = await get('/app/matters', dana);
-  assert.doesNotMatch(bodyClass(matters), /\bws\b/, 'pages outside a workspace stay neutral');
+  assert.match(bodyClass(matters), /\bws r-owner\b/, 'other pages retain the default persona theme');
   assert.doesNotMatch(matters, /class="wsbar"/);
 });
 

@@ -31,6 +31,14 @@ function chooseRole(key, focus = false) {
     panel.classList.toggle('is-active', on);
   });
   if (roleInput) roleInput.value = key;
+  const panel = panels.find(panel => panel.dataset.role === key);
+  document.body.classList.remove(...tabs.map(tab => 'r-' + tab.dataset.persona));
+  document.body.classList.add('r-' + key);
+  document.body.dataset.activePersona = key;
+  const heading = document.querySelector('.form-heading #form-title');
+  const summary = document.querySelector('.form-heading [data-persona-summary]');
+  if (heading) heading.textContent = panel.dataset.formTitle;
+  if (summary) summary.textContent = panel.dataset.formSummary;
   if (focus) {
     selected.focus({ preventScroll: true });
     selected.scrollIntoView({ behavior: reduced.matches ? 'instant' : 'smooth', block: 'nearest', inline: 'nearest' });

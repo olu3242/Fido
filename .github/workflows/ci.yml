@@ -64,6 +64,10 @@ jobs:
             dist/b11-b12-demo/request-demo-*.png
             dist/b11-b12-demo/layout.json
             dist/b11-b12-demo/preserved-assets.json
+            dist/access-ui/*.png
+            dist/access-ui/layout.json
+            dist/admin-access-browser/*.png
+            dist/admin-access-browser/*.json
           if-no-files-found: error
           retention-days: 30
 

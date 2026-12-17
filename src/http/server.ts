@@ -42,6 +42,13 @@ import * as VW from './views_workflow.ts';
 import * as VO from './views_ops.ts';
 import { opsContext } from './routes.ts';
 import { docsRoutes, docsTopbar } from './routes_docs.ts';
+import { handleSupabaseRoutes } from './routes_supabase.ts';
+import { supabaseConfig } from '../auth/supabase.ts';
+import { safePersona } from './views_supabase.ts';
+import * as PA from '../auth/platform_access.ts';
+import * as LAB from '../auth/persona_lab.ts';
+import { splitControllerCookie, type LabController } from '../auth/lab_guard.ts';
+import { personaLabPage, personaLabBanner } from './views_persona_lab.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.js': 'text/javascript' };
@@ -56,13 +63,13 @@ export const SECURITY_HEADERS = {
 export type Ctx = { req: IncomingMessage; res: ServerResponse; url: URL; db: Db; blobs: BlobStore };
 /** The demo "Open as client" control shows only where the server would allow it (P.demoOpenAsClient re-checks). */
 export const demoOpen = (a: { method: string; actor: { environment: string } }) => process.env.FIDO_ENV !== 'production' && a.method === 'demo' && a.actor.environment === 'demo';
-export type Auth = { sessionId: string; session: R.Session; actor: R.Actor; method: S.Method; platform: boolean; csrf: string; onboarding?: boolean };
+export type Auth = { sessionId: string; session: R.Session; actor: R.Actor; method: S.Method; platform: boolean; csrf: string; onboarding?: boolean; lab?: LabController; labPersona?: string | null };
 
-export function send(res: ServerResponse, status: number, body: string | Buffer, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}) {
+export function send(res: ServerResponse, status: number, body: string | Buffer, type = 'text/html; charset=utf-8', extra: Record<string, string | string[]> = {}) {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...SECURITY_HEADERS, ...extra });
   res.end(body);
 }
-export const redirect = (res: ServerResponse, to: string, extra: Record<string, string> = {}) => { res.writeHead(303, { location: to, ...extra }); res.end(); };
+export const redirect = (res: ServerResponse, to: string, extra: Record<string, string | string[]> = {}) => { res.writeHead(303, { location: to, ...extra }); res.end(); };
 
 export async function readForm(req: IncomingMessage, limit = 10_000): Promise<URLSearchParams> {
   let body = '';
@@ -84,6 +91,30 @@ async function staticFile(res: ServerResponse, base: string, rel: string) {
 
 const baseUrl = (req: IncomingMessage) => process.env.FIDO_PUBLIC_URL ?? `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
 const secure = (req: IncomingMessage) => req.headers['x-forwarded-proto'] === 'https';
+const demoSignInAllowed = () => process.env.FIDO_ENV !== 'production' && process.env.FIDO_DEMO_SIGNIN !== 'off';
+const mockSignInAllowed = () => demoSignInAllowed() && mockProviderAllowed();
+const clearPortalCookie = () => 'fido_portal=; Path=/portal; HttpOnly; SameSite=Lax; Max-Age=0';
+const clearIntentCookie = () => 'fido_signin_intent=; Path=/app; HttpOnly; SameSite=Lax; Max-Age=0';
+const clearAccessCookies = () => [S.clearCookie(), clearPortalCookie(), LAB.clearControllerCookie(), clearIntentCookie()];
+
+/** The storefront may hand public GET entry points to the durable app, never credentials or POSTs. */
+function appEntryOrigin(): string | null {
+  const value = process.env.FIDO_APP_ORIGIN;
+  if (!value) return null;
+  const u = new URL(value);
+  if (u.protocol !== 'https:' || u.username || u.password || u.pathname !== '/' || u.search || u.hash)
+    throw new Error('FIDO_APP_ORIGIN must be an HTTPS origin.');
+  return u.origin;
+}
+
+async function labController(c: Ctx): Promise<{ controller: LabController; value: string } | null> {
+  for (const value of [LAB.readControllerCookie(c.req.headers.cookie), S.readCookie(c.req.headers.cookie)]) {
+    if (!value) continue;
+    const controller = await LAB.loadController(c.db, value);
+    if (controller) return { controller, value };
+  }
+  return null;
+}
 /** Client address for rate limits. X-Forwarded-For is trusted only behind a declared proxy. */
 // On Vercel the edge sets x-forwarded-for to the client address (it is not taken from the client), so it is
 // trusted there; elsewhere only behind a declared proxy (FIDO_TRUST_PROXY=1).
@@ -108,10 +139,12 @@ async function authenticate(c: Ctx): Promise<Auth | 'mfa' | 'choose' | null> {
   if (!s) return null;
   if (S.needsMfa(s)) return 'mfa';
   const csrf = csrfFor(s.id);
+  const lc = await labController(c);
+  const lab = lc ? { lab: lc.controller, labPersona: await LAB.currentPersona(c.db, lc.value, s.id) } : {};
   if (!s.firm_id) {
     const [{ admin }] = await c.db.tx({ firmId: null, personId: s.person_id }, q => q.query(`select is_platform_admin() admin`));
     const [p] = admin ? await c.db.admin.query(`select id, display_name name from persons where id = $1`, [s.person_id]) : [];
-    if (admin && p) return { sessionId: s.id, session: { firmId: "", personId: s.person_id }, actor: platformActor(p as { id: string; name: string }), method: s.method, platform: true, csrf };
+    if (admin && p) return { sessionId: s.id, session: { firmId: "", personId: s.person_id }, actor: platformActor(p as { id: string; name: string }), method: s.method, platform: true, csrf, ...lab };
     return 'choose';
   }
   const session = { firmId: s.firm_id, personId: s.person_id };
@@ -120,7 +153,7 @@ async function authenticate(c: Ctx): Promise<Auth | 'mfa' | 'choose' | null> {
   if (s.method === 'demo' && actor.environment !== 'demo') return null; // demo personas only exist in demo firms
   const [fs] = await c.db.admin.query(`select status from firms where id = $1`, [s.firm_id]);
   if (!fs || !['active', 'onboarding'].includes(fs.status)) return null;  // suspended or offboarded tenant
-  return { sessionId: s.id, session, actor, method: s.method, platform: false, csrf, onboarding: fs.status === 'onboarding' };
+  return { sessionId: s.id, session, actor, method: s.method, platform: false, csrf, onboarding: fs.status === 'onboarding', ...lab };
 }
 
 async function landing(c: Ctx, file = 'index.html') {
@@ -159,6 +192,7 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
   const { req, res, url } = c;
   const path = url.pathname;
   const page = (title: string, body: Html, status = 200) => send(res, status, V.layout({ title, body }));
+  if (path === '/early-access' && ['GET', 'HEAD'].includes(req.method ?? '')) { redirect(res, '/request-demo'); return true; }
   if (path === '/' || path === '/index.html') { await landing(c); return true; }
   if (path === '/tour' || path === '/tour/') {
     if (!['GET', 'HEAD'].includes(req.method ?? '')) { send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, HEAD' }); return true; }
@@ -256,6 +290,20 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
 async function route(c: Ctx) {
   const { req, res, url } = c;
   const path = url.pathname;
+  const appOrigin = appEntryOrigin();
+  const handoff = appOrigin && req.headers.host?.toLowerCase() !== new URL(appOrigin).host.toLowerCase();
+  if (handoff && req.method === 'POST' && ['/app/sign-in', '/request-demo', '/request-demo/', '/early-access',
+      '/app/auth/supabase/sign-in', '/app/auth/supabase/sign-up'].includes(path)) {
+    const destination = new URL(path.startsWith('/app') ? '/app/sign-in' : '/request-demo', appOrigin!);
+    return send(res, 409, V.layout({ title: 'Continue in Fido', body: html`<section class="card"><h1>Continue in Fido</h1><p>Open the account or request form, then submit it there.</p><p><a class="btn" href="${destination.toString()}">Continue</a></p></section>` }));
+  }
+  if (handoff && ['GET', 'HEAD'].includes(req.method ?? '') &&
+      ['/app', '/app/', '/app/sign-in', '/app/auth/supabase/sign-up', '/request-demo', '/request-demo/', '/tour', '/tour/', '/early-access', '/portal', '/portal/'].includes(path)) {
+    const destination = new URL(path, appOrigin);
+    const persona = safePersona(url.searchParams.get('persona'));
+    if (persona) destination.searchParams.set('persona', persona);
+    return redirect(res, destination.toString());
+  }
   if (path === '/healthz') return send(res, 200, JSON.stringify({ ok: true, db: c.db.kind }), 'application/json');
   if (path === '/readyz') {
     const r = await OPS.readiness(c.db, { workerExpected: process.env.FIDO_WORKER_EXPECTED === '1' });
@@ -283,19 +331,82 @@ async function route(c: Ctx) {
   if (path.startsWith('/app/static/')) return staticFile(res, join(ROOT, 'app'), path.slice('/app/static/'.length));
   const page = (title: string, body: Html, status = 200) => send(res, status, V.layout({ title, body }));
 
+  if (await handleSupabaseRoutes(c, {
+    config: supabaseConfig(), send, redirect, readForm, sameOrigin, secure, baseUrl, clientKey,
+    allow: (bucket, windowS, max) => S.allow(c.db, bucket, windowS, max),
+    render: (title, body) => V.layout({ title, body }),
+    canSignUp: email => {
+      const config = supabaseConfig();
+      return config ? PA.canSignUp(c.db, 'supabase:' + config.url, email) : Promise.resolve(false);
+    },
+    completeSignIn: async (identity, intent) => {
+      const personId = await PA.bindPlatformIdentity(c.db, identity);
+      if (!personId) throw Object.assign(new Error('Access is not approved.'), { status: 403 });
+      const previous = await S.loadSession(c.db, S.readCookie(req.headers.cookie));
+      await LAB.endController(c.db, LAB.readControllerCookie(req.headers.cookie));
+      if (previous) await S.revokeSession(c.db, previous.id, 'account signed in again');
+      const value = await S.createSession(c.db, { personId, firmId: null, method: 'supabase' });
+      // A role in a landing-page link is a preference only. All switching requires a later explicit POST.
+      const cookie = [S.sessionCookie(value, secure(req)), LAB.clearControllerCookie(), clearPortalCookie(), intent.persona ?
+        `fido_signin_intent=${seal(intent.persona, 'signin-intent')}; Path=/app; HttpOnly; SameSite=Lax; Max-Age=3600${secure(req) ? '; Secure' : ''}` : clearIntentCookie()];
+      return { to: '/app/mfa', cookie };
+    },
+  })) return;
+
+  // Controller routes precede staff authentication so the client portal can return here too.
+  if (path === '/app/platform/personas' || path.startsWith('/app/platform/personas/')) {
+    if (path === '/app/platform/personas/sign-out' && req.method === 'POST') {
+      if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
+      const value = LAB.readControllerCookie(req.headers.cookie), parsed = splitControllerCookie(value);
+      const form = await readForm(req);
+      if (!parsed || !safeEqual(form.get('_csrf') ?? '', csrfFor(parsed.id))) return send(res, 403, 'Form expired.', 'text/plain');
+      await LAB.endController(c.db, value);
+      return redirect(res, '/app/sign-in', { 'set-cookie': clearAccessCookies() });
+    }
+    const lc = await labController(c);
+    if (!lc) return page('Platform sign-in required', VA.resultPage('Platform sign-in required', 'Sign in with your verified platform account and complete MFA to switch demo personas.'), 403);
+    const csrf = csrfFor(lc.controller.id);
+    res.setHeader('set-cookie', LAB.controllerCookie(lc.value, secure(req)));
+    if (req.method === 'GET' && path === '/app/platform/personas') {
+      const current = await LAB.currentPersona(c.db, lc.value, S.readCookie(req.headers.cookie)?.split('.')[0], hashToken(S.readCookie(req.headers.cookie, 'fido_portal') ?? ''));
+      const preferred = LAB.PERSONAS.find(p => p.key === safePersona(url.searchParams.get('persona')));
+      return page('Switch demo persona', html`${personaLabBanner(lc.controller, current)}${preferred ? html`<p class="okmsg" role="status">You selected ${preferred.label}. Choose its Open button below to confirm switching.</p>` : ''}${personaLabPage(lc.controller, csrf, current)}`);
+    }
+    if (req.method !== 'POST') return send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, POST' });
+    if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
+    const form = await readForm(req);
+    if (!safeEqual(form.get('_csrf') ?? '', csrf)) return send(res, 403, 'Form expired.', 'text/plain');
+    if (path === '/app/platform/personas/sign-out') {
+      await LAB.endController(c.db, lc.value);
+      return redirect(res, '/app/sign-in', { 'set-cookie': clearAccessCookies() });
+    }
+    if (path !== '/app/platform/personas/switch') return send(res, 404, 'Not found', 'text/plain');
+    try {
+      const result = await LAB.startPersona(c.db, lc.value, form.get('persona') ?? '', { clientAck: form.get('client_ack') === 'synthetic' });
+      const cookies = [LAB.controllerCookie(lc.value, secure(req)),
+        result.kind === 'client' ? S.clearCookie() : S.sessionCookie(result.sessionValue, secure(req)),
+        result.kind === 'client' ? `fido_portal=${result.sessionValue}; Path=/portal; HttpOnly; SameSite=Lax; Max-Age=3600${secure(req) ? '; Secure' : ''}` : clearPortalCookie()];
+      return redirect(res, result.destination, { 'set-cookie': cookies });
+    } catch (error) {
+      if (!(error as { status?: number }).status) throw error;
+      return page('Switch demo persona', personaLabPage(lc.controller, csrf, undefined, (error as Error).message), (error as { status: number }).status);
+    }
+  }
+
   // ----- sign-in (demo personas; identity providers) -----
   if (path === '/app/sign-in' && req.method === 'GET') {
-    const demo = process.env.FIDO_ENV === 'production' ? [] : await S.demoDirectory(c.db);
-    return send(res, 200, V.signInPage(demo, undefined, { oidc: !!oidcConfig(), mock: mockProviderAllowed() }));
+    const demo = demoSignInAllowed() ? await S.demoDirectory(c.db) : [];
+    return send(res, 200, V.signInPage(demo, undefined, { oidc: !!oidcConfig(), mock: mockSignInAllowed(), supabase: !!supabaseConfig(), persona: safePersona(url.searchParams.get('persona')) }));
   }
   if (path === '/app/sign-in' && req.method === 'POST') {
     if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
     const f = await readForm(req);
     if (f.get('provider') === 'mock') {
-      if (!mockProviderAllowed()) return send(res, 403, 'Test identity provider is disabled in production', 'text/plain');
+      if (!mockSignInAllowed()) return send(res, 403, 'Test identity provider is disabled', 'text/plain');
       if (!(await S.allow(c.db, 'signin:' + clientKey(req), 300, 20))) return page('Too many attempts', VA.resultPage('Too many attempts', 'Please wait a few minutes.'), 429);
       return signInIdentity(c, mockIdentity(f.get('email') ?? '', ''), 'mock_idp');
     }
+    if (!demoSignInAllowed()) return send(res, 403, 'Public demo sign-in is disabled. Use your verified account.', 'text/plain');
     const person = f.get('person') ?? '', firm = f.get('firm') ?? '';
     const dir = await S.demoDirectory(c.db);
     const hit = UUID.test(person) && dir.find(d => d.person_id === person && (d.firm_id ?? '') === firm);
@@ -307,7 +418,8 @@ async function route(c: Ctx) {
     if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
     const s = await S.loadSession(c.db, S.readCookie(req.headers.cookie));
     if (s) await S.revokeSession(c.db, s.id, 'signed out');
-    return redirect(res, '/app/sign-in', { 'set-cookie': S.clearCookie() });
+    await LAB.endController(c.db, LAB.readControllerCookie(req.headers.cookie));
+    return redirect(res, '/app/sign-in', { 'set-cookie': clearAccessCookies() });
   }
 
   // ----- invitations -----
@@ -451,6 +563,10 @@ function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, sta
        ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/workload', label: 'Workload', key: 'workload' }, { href: '/app/migrate', label: 'Migration', key: 'migrate' }, { href: '/app/admin', label: 'Administration', key: 'admin' }] : []),
        { href: '/docs', label: 'Documentation', key: 'docs' }];
   const badge = a.method === 'demo' ? 'Demo persona · fictional demo data' : a.method === 'mock_idp' ? 'Test identity (mock) · staging' : a.actor.environment === 'production' ? 'Signed in' : 'Signed in · staging';
+  if (a.lab) {
+    nav.unshift({ href: '/app/platform/personas', label: 'Switch demo persona', key: 'personas' });
+    body = html`${personaLabBanner(a.lab, a.labPersona)}${body}`;
+  }
   return send(c.res, status, V.layout({ title, actor: a.actor, active, body, q, nav, badge, noSearch: a.platform }));
 }
 export type Render = (title: string, body: Html, active?: string, status?: number) => void;
@@ -463,6 +579,12 @@ async function getRoutes(c: Ctx, auth: Auth) {
   const msg = url.searchParams.get('ok'), err = url.searchParams.get('err');
 
   if (auth.platform) {
+    if (path === '/app' || path === '/app/') {
+      const value = S.readCookie(c.req.headers.cookie, 'fido_signin_intent');
+      let persona: string | undefined;
+      try { persona = value ? safePersona(unseal(value, 'signin-intent')) : undefined; } catch { /* expired or invalid preference */ }
+      if (persona && auth.lab) return redirect(res, '/app/platform/personas?persona=' + persona, { 'set-cookie': clearIntentCookie() });
+    }
     if (path === '/app' || path === '/app/') return redirect(res, '/app/platform/waitlist');
     if (path === '/app/platform/waitlist') {
       const st = url.searchParams.get('status') || undefined;

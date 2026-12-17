@@ -14,13 +14,17 @@ import { dollars } from './routes.ts';
 import { safeEqual } from '../core/secrets.ts';
 import type { Db } from '../db/client.ts';
 import type { BlobStore } from '../storage/blob.ts';
+import * as LAB from '../auth/persona_lab.ts';
+import * as S from '../auth/session.ts';
+import { personaLabBanner } from './views_persona_lab.ts';
+import { hashToken } from '../core/secrets.ts';
 
 type H = {
   send: (res: ServerResponse, status: number, body: string | Buffer, type?: string, extra?: Record<string, string>) => void;
   redirect: (res: ServerResponse, to: string, extra?: Record<string, string>) => void;
   readForm: (req: IncomingMessage, limit?: number) => Promise<URLSearchParams>;
   sameOrigin: (req: IncomingMessage) => boolean; secure: (req: IncomingMessage) => boolean; baseUrl: (req: IncomingMessage) => string;
-  csrfFor: (sid: string) => string; layout: (o: { title: string; body: Html }) => string;
+  csrfFor: (sid: string) => string; layout: (o: { title: string; body: Html; theme?: 'client' }) => string;
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const COOKIE = 'fido_portal';
@@ -35,7 +39,7 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
   const { req, res, url, db } = c;
   const path = url.pathname;
   if (path !== '/portal' && !path.startsWith('/portal/')) return false;
-  const page = (title: string, body: Html, status = 200) => h.send(res, status, h.layout({ title: `${title} · Client portal`, body: html`${banner}${body}` }));
+  const page = (title: string, body: Html, status = 200) => h.send(res, status, h.layout({ title: `${title} · Client portal`, theme: 'client', body: html`${banner}${body}` }));
   const msg = html`${url.searchParams.get('ok') ? html`<p class="okmsg" role="status">${url.searchParams.get('ok')}</p>` : ''}${url.searchParams.get('err') ? html`<p class="err" role="alert">${url.searchParams.get('err')}</p>` : ''}`;
   const isPost = req.method === 'POST';
   if (isPost && !h.sameOrigin(req)) { h.send(res, 403, 'Cross-origin request refused', 'text/plain'); return true; }
@@ -65,6 +69,11 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
   }
   const s = await P.loadSession(db, readCookie(req.headers.cookie));
   if (!s) {
+    if (isPost && path === '/portal/sign-out' && LAB.readControllerCookie(req.headers.cookie)) {
+      await LAB.endController(db, LAB.readControllerCookie(req.headers.cookie));
+      res.setHeader('set-cookie', [cookie('', h.secure(req), 0), S.clearCookie(), LAB.clearControllerCookie()]);
+      h.redirect(res, '/app/sign-in'); return true;
+    }
     if (isPost) { h.redirect(res, '/portal', { 'set-cookie': cookie('', h.secure(req), 0) }); return true; }
     page('Sign in', html`<header class="ph"><h1>Client portal</h1><p>Sign in with the email your firm invited.</p></header><section class="card"><form method="post" action="/portal/sign-in" class="stack">
       <label>Email <input type="email" name="email" required autocomplete="email"></label><button class="btn">Email me a sign-in link</button></form>
@@ -88,14 +97,26 @@ export async function portalRoutes(c: { req: IncomingMessage; res: ServerRespons
     if (!safeEqual(f.get('_csrf') ?? '', csrf)) { h.send(res, 403, 'Form expired. Go back, reload and try again.', 'text/plain'); return true; }
   }
 
-  if (path === '/portal/sign-out' && isPost) { await P.signOut(db, s.sid); h.redirect(res, '/portal', { 'set-cookie': cookie('', h.secure(req), 0) }); return true; }
+  if (path === '/portal/sign-out' && isPost) {
+    await P.signOut(db, s.sid);
+    const controllerValue = LAB.readControllerCookie(req.headers.cookie);
+    if (controllerValue) {
+      await LAB.endController(db, controllerValue);
+      res.setHeader('set-cookie', [cookie('', h.secure(req), 0), S.clearCookie(), LAB.clearControllerCookie()]);
+      h.redirect(res, '/app/sign-in');
+    } else h.redirect(res, '/portal', { 'set-cookie': cookie('', h.secure(req), 0) });
+    return true;
+  }
   if (path === '/portal/consent' && isPost) {
     await P.inPortal(db, s, q => P.setConsent(q, f!.get('granted') === '1'));
     back('/portal/account', undefined, f!.get('granted') === '1' ? 'Email notices turned on.' : 'Email notices withdrawn. Messages stay in the portal.');
     return true;
   }
   const shell = async (): Promise<Shell> => P.inPortal(db, s, P.shellInfo);
-  const app = async (title: string, active: 'home' | 'matter' | 'account', body: Html, status = 200) => page(title, portalShell(await shell(), active, body, form), status);
+  const controllerValue = LAB.readControllerCookie(req.headers.cookie);
+  const controller = await LAB.loadController(db, controllerValue);
+  const labBanner = controller ? personaLabBanner(controller, await LAB.currentPersona(db, controllerValue, undefined, hashToken(s.sid))) : '';
+  const app = async (title: string, active: 'home' | 'matter' | 'account', body: Html, status = 200) => page(title, html`${labBanner}${portalShell(await shell(), active, body, form)}`, status);
   if (path === '/portal' && !isPost) {
     const d = await P.inPortal(db, s, q => P.home(q));
     await app('Overview', 'home', clientHome(d, form, msg));

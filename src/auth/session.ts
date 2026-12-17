@@ -6,10 +6,12 @@
 import type { Db } from '../db/client.ts';
 import { hashToken, safeEqual, token, seal, unseal } from '../core/secrets.ts';
 import { matchStep, newTotpSecret } from './totp.ts';
+import { validAppChild } from './lab_guard.ts';
+import { platformSessionValid } from './platform_access.ts';
 
 export const COOKIE = 'fido_session';
 const TTL_MS = 8 * 60 * 60 * 1000;
-export type Method = 'demo' | 'mock_idp' | 'oidc';
+export type Method = 'demo' | 'mock_idp' | 'oidc' | 'supabase';
 export type SessionRow = { id: string; person_id: string; firm_id: string | null; method: Method; mfa_verified_at: string | null; expires_at: string };
 
 export function authMode(): 'demo' {
@@ -34,7 +36,8 @@ export async function loadSession(db: Db, cookieValue: string | undefined): Prom
   const [s] = await db.admin.query<SessionRow & { token_hash: string }>(
     `update auth_sessions set last_seen_at = now() where id = $1 and revoked_at is null and expires_at > now()
      returning id, token_hash, person_id, firm_id, method, mfa_verified_at, expires_at`, [id]);
-  if (!s || !safeEqual(s.token_hash, hashToken(tok))) return null;
+  if (!s || !safeEqual(s.token_hash, hashToken(tok)) || !(await validAppChild(db, id))) return null;
+  if (s.method === 'supabase' && !(await platformSessionValid(db, s.person_id))) return null;
   return s;
 }
 export const revokeSession = (db: Db, id: string, reason: string) =>
