@@ -32,7 +32,11 @@ test('landing and health are public; workspaces require sign-in', async () => {
   assert.equal((await get('/assets/../../package.json')).status, 404);
   const r = await get('/app/w/owner');
   assert.equal(r.status, 303);
-  assert.equal(r.headers.get('location'), '/app/sign-in');
+  const continuation = new URL(r.headers.get('location')!, base);
+  assert.equal(continuation.pathname, '/app/sign-in');
+  assert.deepEqual([...continuation.searchParams.keys()], ['continue']);
+  assert.match(continuation.searchParams.get('continue')!, /^[A-Za-z0-9_-]{24}$/);
+  assert.ok(r.headers.getSetCookie().some(c => c.startsWith('fido_continue_') && /HttpOnly/.test(c) && /SameSite=Lax/.test(c)));
   const page = await (await get('/app/sign-in')).text();
   assert.match(page, /Demo sign-in/);
   assert.match(page, /Dana Whitfield/);

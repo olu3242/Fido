@@ -44,9 +44,10 @@ import * as VW from './views_workflow.ts';
 import * as VO from './views_ops.ts';
 import { opsContext } from './routes.ts';
 import { docsRoutes, docsTopbar } from './routes_docs.ts';
-import { handleSupabaseRoutes } from './routes_supabase.ts';
+import { handleSupabaseRoutes, clearSupabaseFlowCookies } from './routes_supabase.ts';
 import { supabaseConfig } from '../auth/supabase.ts';
-import { safePersona } from './views_supabase.ts';
+import { safePersona, authQuery } from './views_supabase.ts';
+import * as CONT from '../auth/continuation.ts';
 import * as PA from '../auth/platform_access.ts';
 import * as LAB from '../auth/persona_lab.ts';
 import { splitControllerCookie, type LabController } from '../auth/lab_guard.ts';
@@ -71,7 +72,7 @@ export function send(res: ServerResponse, status: number, body: string | Buffer,
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...SECURITY_HEADERS, ...extra });
   res.end(body);
 }
-export const redirect = (res: ServerResponse, to: string, extra: Record<string, string | string[]> = {}) => { res.writeHead(303, { location: to, ...extra }); res.end(); };
+export const redirect = (res: ServerResponse, to: string, extra: Record<string, string | string[]> = {}) => { res.writeHead(303, { 'cache-control': 'no-store', ...SECURITY_HEADERS, location: to, ...extra }); res.end(); };
 
 export async function readForm(req: IncomingMessage, limit = 10_000): Promise<URLSearchParams> {
   let body = '';
@@ -97,7 +98,7 @@ const demoSignInAllowed = () => process.env.FIDO_ENV !== 'production' && process
 const mockSignInAllowed = () => demoSignInAllowed() && mockProviderAllowed();
 const clearPortalCookie = () => 'fido_portal=; Path=/portal; HttpOnly; SameSite=Lax; Max-Age=0';
 const clearIntentCookie = () => 'fido_signin_intent=; Path=/app; HttpOnly; SameSite=Lax; Max-Age=0';
-const clearAccessCookies = () => [S.clearCookie(), clearPortalCookie(), LAB.clearControllerCookie(), clearIntentCookie()];
+const clearAccessCookies = () => [S.clearCookie(), clearPortalCookie(), LAB.clearControllerCookie(), clearIntentCookie(), 'fido_oidc=; Path=/app/auth; HttpOnly; SameSite=Lax; Max-Age=0'];
 
 /** The storefront may hand public GET entry points to the durable app, never credentials or POSTs. */
 function appEntryOrigin(): string | null {
@@ -129,6 +130,46 @@ function sameOrigin(req: IncomingMessage) {
   return !origin || origin === `http://${req.headers.host}` || origin === `https://${req.headers.host}`;
 }
 
+function appendCookies(res: ServerResponse, ...cookies: string[]) {
+  const current = res.getHeader('set-cookie');
+  res.setHeader('set-cookie', [...(Array.isArray(current) ? current.map(String) : current ? [String(current)] : []), ...cookies.filter(Boolean)]);
+}
+const continueTo = (path: string, id?: string) => path + authQuery(undefined, id);
+async function continuationId(c: Ctx, value: unknown = c.url.searchParams.getAll('continue').length === 1 ? c.url.searchParams.get('continue') : null) {
+  const row = await CONT.inspectContinuation(c.db, value, c.req.headers.cookie);
+  return row?.id;
+}
+/** Capture only GET navigation, never a mutation body or unreviewed query values. */
+async function captureContinuation(c: Ctx, destination = c.url.pathname + c.url.search) {
+  let id = await continuationId(c);
+  if (!id && ['GET', 'HEAD'].includes(c.req.method ?? '') &&
+      await S.allow(c.db, 'continuation:' + clientKey(c.req), 300, 60)) {
+    const started = await CONT.startContinuation(c.db, destination, c.req.headers.cookie, secure(c.req));
+    if (started) {
+      id = started.id;
+      appendCookies(c.res, started.cookie);
+      // The new proof cookie reaches the browser in this response; include it when binding now.
+      const value = S.readCookie(c.req.headers.cookie);
+      if (value) await CONT.bindContinuation(c.db, id, [c.req.headers.cookie, started.cookie.split(';')[0]].filter(Boolean).join('; '), value);
+    }
+  }
+  return id;
+}
+async function requestSignIn(c: Ctx, target: '/app/sign-in' | '/app/mfa' = '/app/sign-in', destination = c.url.pathname + c.url.search) {
+  const id = await captureContinuation(c, destination);
+  if (target === '/app/sign-in') appendCookies(c.res, S.clearCookie());
+  return redirect(c.res, continueTo(target, id));
+}
+
+async function bindSignInContinuation(c: Ctx, value: string, id?: string) {
+  return id && await CONT.bindContinuation(c.db, id, c.req.headers.cookie, value) ? id : undefined;
+}
+
+/** Invalidated access ends at a clear denial instead of repeatedly restarting authentication. */
+function accessDenied(c: Ctx) {
+  return send(c.res, 403, V.layout({ title: 'Access unavailable', body: html`<section class="pub"><a class="brand" href="/"><img src="/assets/fido-mark.png" alt="" width="44" height="44">Fido</a><h1>Access unavailable</h1><p>Your current account no longer has access to this workspace. Contact your administrator or sign out to use another approved account.</p><form method="post" action="/app/sign-out"><button class="btn">Sign out</button></form></section>` }));
+}
+
 /** Platform administrators get an actor with no firm and no workspaces. */
 function platformActor(p: { id: string; name: string }): R.Actor {
   return { id: p.id, name: p.name, title: 'Platform administrator', firmId: '', firmName: 'Fido platform', environment: 'platform',
@@ -136,7 +177,7 @@ function platformActor(p: { id: string; name: string }): R.Actor {
 }
 
 /** Session row → MFA state → re-checked membership (or platform role) → actor. */
-async function authenticate(c: Ctx): Promise<Auth | 'mfa' | 'choose' | null> {
+async function authenticate(c: Ctx): Promise<Auth | 'mfa' | 'choose' | 'denied' | null> {
   const s = await S.loadSession(c.db, S.readCookie(c.req.headers.cookie));
   if (!s) return null;
   if (S.needsMfa(s)) return 'mfa';
@@ -151,10 +192,10 @@ async function authenticate(c: Ctx): Promise<Auth | 'mfa' | 'choose' | null> {
   }
   const session = { firmId: s.firm_id, personId: s.person_id };
   const actor = await R.inSession(c.db, session, q => R.loadActor(q, s.person_id));
-  if (!actor) return null;
-  if (s.method === 'demo' && actor.environment !== 'demo') return null; // demo personas only exist in demo firms
+  if (!actor) return 'denied';
+  if (s.method === 'demo' && actor.environment !== 'demo') return 'denied'; // demo personas only exist in demo firms
   const [fs] = await c.db.admin.query(`select status from firms where id = $1`, [s.firm_id]);
-  if (!fs || !['active', 'onboarding'].includes(fs.status)) return null;  // suspended or offboarded tenant
+  if (!fs || !['active', 'onboarding'].includes(fs.status)) return 'denied';  // suspended or offboarded tenant
   return { sessionId: s.id, session, actor, method: s.method, platform: false, csrf, onboarding: fs.status === 'onboarding', ...lab };
 }
 
@@ -164,12 +205,15 @@ async function landing(c: Ctx, file = 'index.html') {
 }
 
 /** Sign an identity in: link to an existing person, then pick a firm (or the platform). */
-async function signInIdentity(c: Ctx, id: VerifiedIdentity, method: S.Method) {
+async function signInIdentity(c: Ctx, id: VerifiedIdentity, method: S.Method, continuation?: string) {
   const [row] = await c.db.admin.query(`update identities set last_login_at = now() where provider = $1 and subject = $2 returning person_id`, [id.provider, id.subject]);
   if (!row) return send(c.res, 403, V.layout({ title: 'No account', body: VA.resultPage('No Fido account for this identity', 'Ask your firm for an invitation. Identities are linked when an invitation is accepted.') }));
-  const firms = await c.db.admin.query(`select f.id from memberships m join firms f on f.id = m.firm_id where m.person_id = $1 and m.status = 'active' and f.environment <> 'demo'`, [row.person_id]);
+  const firms = await c.db.admin.query(`select f.id from memberships m join firms f on f.id = m.firm_id where m.person_id = $1 and m.status = 'active' and f.environment <> 'demo' and f.status in ('active','onboarding')`, [row.person_id]);
+  const previous = await S.loadSession(c.db, S.readCookie(c.req.headers.cookie));
+  if (previous) await S.revokeSession(c.db, previous.id, 'account signed in again');
   const cookie = await S.createSession(c.db, { personId: row.person_id, firmId: firms.length === 1 ? firms[0].id : null, method });
-  return redirect(c.res, '/app', { 'set-cookie': S.sessionCookie(cookie, secure(c.req)) });
+  const cid = await bindSignInContinuation(c, cookie, continuation);
+  return redirect(c.res, continueTo(cid ? '/app/mfa' : '/app', cid), { 'set-cookie': S.sessionCookie(cookie, secure(c.req)) });
 }
 
 async function acceptInvite(c: Ctx, t: string, id: VerifiedIdentity, method: S.Method) {
@@ -304,6 +348,10 @@ async function route(c: Ctx) {
   const path = url.pathname;
   const appOrigin = appEntryOrigin();
   const handoff = appOrigin && req.headers.host?.toLowerCase() !== new URL(appOrigin).host.toLowerCase();
+  if (handoff && ['GET', 'HEAD'].includes(req.method ?? '')) {
+    const destination = CONT.safeDestination(path + url.search);
+    if (destination) return redirect(res, new URL(destination, appOrigin).toString());
+  }
   if (handoff && req.method === 'POST' && ['/app/sign-in', '/request-demo', '/request-demo/', '/early-access',
       '/app/auth/supabase/sign-in', '/app/auth/supabase/sign-up'].includes(path)) {
     const destination = new URL(path.startsWith('/app') ? '/app/sign-in' : '/request-demo', appOrigin!);
@@ -314,6 +362,11 @@ async function route(c: Ctx) {
     const destination = new URL(path, appOrigin);
     const persona = safePersona(url.searchParams.get('persona'));
     if (persona) destination.searchParams.set('persona', persona);
+    if (path === '/app/sign-in') {
+      const pending = await CONT.inspectContinuation(c.db, url.searchParams.get('continue'), req.headers.cookie);
+      const next = pending?.destination ?? (url.searchParams.getAll('next').length === 1 ? CONT.safeDestination(url.searchParams.get('next')) : null);
+      if (next) destination.searchParams.set('next', next);
+    }
     return redirect(res, destination.toString());
   }
   if (path === '/healthz') return send(res, 200, JSON.stringify({ ok: true, db: c.db.kind }), 'application/json');
@@ -346,6 +399,7 @@ async function route(c: Ctx) {
   if (await handleSupabaseRoutes(c, {
     config: supabaseConfig(), send, redirect, readForm, sameOrigin, secure, baseUrl, clientKey,
     allow: (bucket, windowS, max) => S.allow(c.db, bucket, windowS, max),
+    validateContinuation: value => continuationId(c, value),
     render: (title, body) => V.layout({ title, body }),
     canSignUp: email => {
       const config = supabaseConfig();
@@ -358,10 +412,11 @@ async function route(c: Ctx) {
       await LAB.endController(c.db, LAB.readControllerCookie(req.headers.cookie));
       if (previous) await S.revokeSession(c.db, previous.id, 'account signed in again');
       const value = await S.createSession(c.db, { personId, firmId: null, method: 'supabase' });
+      const cid = await bindSignInContinuation(c, value, intent.continuation);
       // A role in a landing-page link is a preference only. All switching requires a later explicit POST.
       const cookie = [S.sessionCookie(value, secure(req)), LAB.clearControllerCookie(), clearPortalCookie(), intent.persona ?
         `fido_signin_intent=${seal(intent.persona, 'signin-intent')}; Path=/app; HttpOnly; SameSite=Lax; Max-Age=3600${secure(req) ? '; Secure' : ''}` : clearIntentCookie()];
-      return { to: '/app/mfa', cookie };
+      return { to: continueTo('/app/mfa', cid), cookie };
     },
   })) return;
 
@@ -373,10 +428,15 @@ async function route(c: Ctx) {
       const form = await readForm(req);
       if (!parsed || !safeEqual(form.get('_csrf') ?? '', csrfFor(parsed.id))) return send(res, 403, 'Form expired.', 'text/plain');
       await LAB.endController(c.db, value);
-      return redirect(res, '/app/sign-in', { 'set-cookie': clearAccessCookies() });
+      return redirect(res, '/app/sign-in', { 'set-cookie': [...clearAccessCookies(), ...clearSupabaseFlowCookies(req, secure(req)), ...await CONT.cancelContinuations(c.db, req.headers.cookie, secure(req))] });
     }
     const lc = await labController(c);
-    if (!lc) return page('Platform sign-in required', VA.resultPage('Platform sign-in required', 'Sign in with your verified platform account and complete MFA to switch demo personas.'), 403);
+    if (!lc) {
+      const session = await S.loadSession(c.db, S.readCookie(req.headers.cookie));
+      if (req.method === 'GET' && path === '/app/platform/personas' && (!session || S.needsMfa(session)))
+        return requestSignIn(c, session ? '/app/mfa' : '/app/sign-in');
+      return page('Platform sign-in required', VA.resultPage('Platform sign-in required', 'Sign in with your verified platform account and complete MFA to switch demo personas.'), 403);
+    }
     const csrf = csrfFor(lc.controller.id);
     res.setHeader('set-cookie', LAB.controllerCookie(lc.value, secure(req)));
     if (req.method === 'GET' && path === '/app/platform/personas') {
@@ -390,7 +450,7 @@ async function route(c: Ctx) {
     if (!safeEqual(form.get('_csrf') ?? '', csrf)) return send(res, 403, 'Form expired.', 'text/plain');
     if (path === '/app/platform/personas/sign-out') {
       await LAB.endController(c.db, lc.value);
-      return redirect(res, '/app/sign-in', { 'set-cookie': clearAccessCookies() });
+      return redirect(res, '/app/sign-in', { 'set-cookie': [...clearAccessCookies(), ...clearSupabaseFlowCookies(req, secure(req)), ...await CONT.cancelContinuations(c.db, req.headers.cookie, secure(req))] });
     }
     if (path !== '/app/platform/personas/switch') return send(res, 404, 'Not found', 'text/plain');
     try {
@@ -415,19 +475,31 @@ async function route(c: Ctx) {
       if (target.host.toLowerCase()!==req.headers.host?.toLowerCase()) {
         const persona=safePersona(url.searchParams.get('persona'));
         if (persona) target.searchParams.set('persona',persona);
+        const pending=await CONT.inspectContinuation(c.db,url.searchParams.get('continue'),req.headers.cookie);
+        const next=pending?.destination??(url.searchParams.getAll('next').length===1?CONT.safeDestination(url.searchParams.get('next')):null);
+        if (next) target.searchParams.set('next',next);
         return redirect(res,target.toString());
       }
     }
+    let cid = await continuationId(c);
+    if (!cid && url.searchParams.getAll('next').length === 1) {
+      const next = CONT.safeDestination(url.searchParams.get('next'));
+      if (next && await S.allow(c.db, 'continuation:' + clientKey(req), 300, 60)) {
+        const started = await CONT.startContinuation(c.db, next, req.headers.cookie, secure(req));
+        if (started) { cid = started.id; appendCookies(res, started.cookie); }
+      }
+    }
     const demo = demoSignInAllowed() ? await S.demoDirectory(c.db) : [];
-    return send(res, 200, V.signInPage(demo, undefined, { oidc: !!oidcConfig(), mock: mockSignInAllowed(), supabase: !!supabaseConfig(), persona: safePersona(url.searchParams.get('persona')) }));
+    return send(res, 200, V.signInPage(demo, undefined, { oidc: !!oidcConfig(), mock: mockSignInAllowed(), supabase: !!supabaseConfig(), persona: safePersona(url.searchParams.get('persona')), continuation: cid }));
   }
   if (path === '/app/sign-in' && req.method === 'POST') {
     if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
     const f = await readForm(req);
+    const cid = f.getAll('continue').length === 1 ? await continuationId(c, f.get('continue')) : undefined;
     if (f.get('provider') === 'mock') {
       if (!mockSignInAllowed()) return send(res, 403, 'Test identity provider is disabled', 'text/plain');
       if (!(await S.allow(c.db, 'signin:' + clientKey(req), 300, 20))) return page('Too many attempts', VA.resultPage('Too many attempts', 'Please wait a few minutes.'), 429);
-      return signInIdentity(c, mockIdentity(f.get('email') ?? '', ''), 'mock_idp');
+      return signInIdentity(c, mockIdentity(f.get('email') ?? '', ''), 'mock_idp', cid);
     }
     if (!demoSignInAllowed()) return send(res, 403, 'Public demo sign-in is disabled. Use your verified account.', 'text/plain');
     const person = f.get('person') ?? '', firm = f.get('firm') ?? '';
@@ -435,14 +507,33 @@ async function route(c: Ctx) {
     const hit = UUID.test(person) && dir.find(d => d.person_id === person && (d.firm_id ?? '') === firm);
     if (!hit) return send(res, 400, V.signInPage(dir, 'Unknown persona.', { oidc: !!oidcConfig(), mock: mockProviderAllowed() }));
     const cookie = await S.createSession(c.db, { personId: person, firmId: hit.firm_id, method: 'demo' });
-    return redirect(res, '/app', { 'set-cookie': S.sessionCookie(cookie, secure(req)) });
+    const continued = await bindSignInContinuation(c, cookie, cid);
+    return redirect(res, continueTo(continued ? '/app/continue' : '/app', continued), { 'set-cookie': S.sessionCookie(cookie, secure(req)) });
   }
   if (path === '/app/sign-out' && req.method === 'POST') {
     if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
     const s = await S.loadSession(c.db, S.readCookie(req.headers.cookie));
     if (s) await S.revokeSession(c.db, s.id, 'signed out');
     await LAB.endController(c.db, LAB.readControllerCookie(req.headers.cookie));
-    return redirect(res, '/app/sign-in', { 'set-cookie': clearAccessCookies() });
+    return redirect(res, '/app/sign-in', { 'set-cookie': [...clearAccessCookies(), ...clearSupabaseFlowCookies(req, secure(req)), ...await CONT.cancelContinuations(c.db, req.headers.cookie, secure(req))] });
+  }
+
+  if (path === '/app/auth/cancel') {
+    if (req.method !== 'POST') return send(res, 405, 'Use the sign-in form.', 'text/plain', { allow: 'POST' });
+    if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
+    const f = await readForm(req);
+    if (!checkFormToken(f.get('ft'), Date.now(), 0, 3_600_000)) return send(res, 403, 'Form expired.', 'text/plain');
+    const cid = f.getAll('continue').length === 1 ? await continuationId(c, f.get('continue')) : undefined;
+    if (cid) {
+      const pending = await CONT.inspectContinuation(c.db, cid, req.headers.cookie);
+      const name = CONT.CONTINUATION_COOKIE_PREFIX + cid;
+      const proof = (req.headers.cookie ?? '').split(';').find(v => v.trim().startsWith(name + '='));
+      appendCookies(res, ...await CONT.cancelContinuations(c.db, proof, secure(req)));
+      appendCookies(res, ...clearSupabaseFlowCookies(req, secure(req), cid));
+      const value = S.readCookie(req.headers.cookie), s = await S.loadSession(c.db, value);
+      if (s && S.needsMfa(s) && pending?.initial_session_id === s.id) { await S.revokeSession(c.db, s.id, 'sign-in cancelled'); appendCookies(res, S.clearCookie()); }
+    }
+    return redirect(res, '/app/sign-in');
   }
 
   // ----- invitations -----
@@ -466,7 +557,8 @@ async function route(c: Ctx) {
     if (!cfg) return page('Not configured', VA.resultPage('Identity provider not configured', 'No live identity provider is configured in this environment.'), 404);
     const st = await oidcStart(cfg);
     const invite = url.searchParams.get('invite') ?? '';
-    const sealed = seal(JSON.stringify({ ...st, invite, exp: Date.now() + 600_000 }), 'oidc');
+    const continuation = await continuationId(c);
+    const sealed = seal(JSON.stringify({ ...st, invite, continuation, exp: Date.now() + 600_000 }), 'oidc');
     return redirect(res, st.url, { 'set-cookie': `fido_oidc=${sealed}; Path=/app/auth; HttpOnly; SameSite=Lax; Max-Age=600${secure(req) ? '; Secure' : ''}` });
   }
   if (path === '/app/auth/oidc/callback') {
@@ -479,7 +571,8 @@ async function route(c: Ctx) {
     try {
       const id = await oidcFinish(cfg, url.searchParams.get('code') ?? '', st.verifier, st.nonce);
       res.setHeader('set-cookie', clear['set-cookie']);
-      return st.invite ? acceptInvite(c, st.invite, id, 'oidc') : signInIdentity(c, id, 'oidc');
+      const continuation = await continuationId(c, st.continuation);
+      return st.invite ? acceptInvite(c, st.invite, id, 'oidc') : signInIdentity(c, id, 'oidc', continuation);
     } catch (e) {
       console.error(JSON.stringify({ level: 'warn', msg: 'oidc callback rejected', error: (e as Error).message }));
       return send(res, 400, V.layout({ title: 'Sign-in failed', body: VA.resultPage('Sign-in failed', 'The identity provider response could not be verified.') }), undefined, clear);
@@ -502,10 +595,19 @@ async function route(c: Ctx) {
   // ----- MFA gate (identity-provider sessions) -----
   if (path.startsWith('/app/mfa')) return mfaRoutes(c);
   const auth = await authenticate(c);
-  if (auth === 'mfa') return redirect(res, '/app/mfa');
+  if (auth === 'mfa') return requestSignIn(c, '/app/mfa');
   if (auth === 'choose') return chooseFirm(c);
-  if (!auth) return redirect(res, '/app/sign-in', { 'set-cookie': S.clearCookie() });
+  if (auth === 'denied') return accessDenied(c);
+  if (!auth) return requestSignIn(c);
   if (path === '/app/firm') return chooseFirm(c);
+  if (path === '/app/continue') {
+    if (req.method !== 'GET') return send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET' });
+    const cid = await continuationId(c);
+    const destination = await CONT.consumeContinuation(c.db, cid, req.headers.cookie, S.readCookie(req.headers.cookie)!);
+    if (cid) appendCookies(res, CONT.clearContinuationCookie(cid, secure(req)));
+    // Permission is checked afresh by the canonical destination GET (including resource RLS).
+    return redirect(res, destination ?? '/app');
+  }
 
   if (req.method === 'POST') {
     if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
@@ -522,52 +624,65 @@ async function route(c: Ctx) {
 
 async function chooseFirm(c: Ctx) {
   const s = await S.loadSession(c.db, S.readCookie(c.req.headers.cookie));
-  if (!s || S.needsMfa(s)) return redirect(c.res, '/app/sign-in');
-  const firms = await c.db.admin.query(`select f.id, f.name from memberships m join firms f on f.id = m.firm_id where m.person_id = $1 and m.status = 'active' and f.environment <> 'demo' order by f.name`, [s.person_id]);
+  if (!s || S.needsMfa(s)) return requestSignIn(c, s ? '/app/mfa' : '/app/sign-in');
+  let cid = await captureContinuation(c);
+  const firms = await c.db.admin.query(`select f.id, f.name from memberships m join firms f on f.id = m.firm_id where m.person_id = $1 and m.status = 'active' and f.environment <> 'demo' and f.status in ('active','onboarding') order by f.name`, [s.person_id]);
   if (c.req.method === 'POST') {
+    if (!sameOrigin(c.req)) return send(c.res, 403, 'Cross-origin request refused', 'text/plain');
     const f = await readForm(c.req);
+    cid = f.getAll('continue').length === 1 ? await continuationId(c, f.get('continue')) : undefined;
     if (!safeEqual(f.get('_csrf') ?? '', csrfFor(s.id))) return send(c.res, 403, 'Form expired.', 'text/plain');
     const pick = firms.find(x => x.id === f.get('firm'));
     if (!pick || s.method === 'demo') return send(c.res, 400, 'Not a member of that firm', 'text/plain');
     await S.revokeSession(c.db, s.id, 'firm switched');
     const cookie = await S.createSession(c.db, { personId: s.person_id, firmId: pick.id, method: s.method, mfa: true });
-    return redirect(c.res, '/app', { 'set-cookie': S.sessionCookie(cookie, secure(c.req)) });
+    const bound = await bindSignInContinuation(c, cookie, cid);
+    return redirect(c.res, continueTo(bound ? '/app/continue' : '/app', bound), { 'set-cookie': S.sessionCookie(cookie, secure(c.req)) });
   }
   if (!firms.length) return send(c.res, 403, V.layout({ title: 'No firm', body: VA.resultPage('No active firm', 'You have no active firm membership.') }));
-  return send(c.res, 200, V.layout({ title: 'Choose a firm', body: VA.firmChooser(firms as any, csrfFor(s.id)) }));
+  if (c.req.method !== 'GET') return send(c.res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, POST' });
+  return send(c.res, 200, V.layout({ title: 'Choose a firm', body: VA.firmChooser(firms as any, csrfFor(s.id), cid) }));
 }
 
 async function mfaRoutes(c: Ctx) {
   const { req, res, url } = c;
   const s = await S.loadSession(c.db, S.readCookie(req.headers.cookie));
-  if (!s) return redirect(res, '/app/sign-in', { 'set-cookie': S.clearCookie() });
-  if (s.method === 'demo' || !S.needsMfa(s)) return redirect(res, '/app');
+  if (!s) return requestSignIn(c);
+  let cid = await continuationId(c);
+  if (cid) await CONT.bindContinuation(c.db, cid, req.headers.cookie, S.readCookie(req.headers.cookie)!);
+  if (s.method === 'demo' || !S.needsMfa(s)) return redirect(res, continueTo(cid ? '/app/continue' : '/app', cid));
   const csrf = csrfFor(s.id);
   const page = (title: string, body: Html, status = 200) => send(res, status, V.layout({ title, body }));
   const [p] = await c.db.admin.query(`select email from persons where id = $1`, [s.person_id]);
   const state = await S.mfaState(c.db, s.person_id);
   if (req.method === 'GET') {
-    if (state === 'active') return page('Verify', VA.mfaChallengePage(csrf));
+    if (state === 'active') return page('Verify', VA.mfaChallengePage(csrf, undefined, cid));
     const secret = (state === 'pending' && await S.pendingSecret(c.db, s.person_id)) || await S.beginEnrollment(c.db, s.person_id);
-    return page('Set up MFA', VA.mfaEnrollPage(secret, otpauthUri(secret, p.email), csrf));
+    return page('Set up MFA', VA.mfaEnrollPage(secret, otpauthUri(secret, p.email), csrf, undefined, cid));
   }
+  if (req.method !== 'POST') return send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, POST' });
   if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused', 'text/plain');
   const f = await readForm(req);
+  cid = f.getAll('continue').length === 1 ? await continuationId(c, f.get('continue')) : undefined;
+  if (cid) await CONT.bindContinuation(c.db, cid, req.headers.cookie, S.readCookie(req.headers.cookie)!);
   if (!safeEqual(f.get('_csrf') ?? '', csrf)) return send(res, 403, 'Form expired.', 'text/plain');
   if (!(await S.allow(c.db, 'mfa:' + s.person_id, 300, 6))) return page('Too many attempts', VA.resultPage('Too many attempts', 'Wait five minutes and try again.'), 429);
   const code = f.get('code') ?? '';
   if (url.pathname === '/app/mfa/enroll' && state === 'pending') {
     const codes = await S.confirmEnrollment(c.db, s.person_id, code);
-    if (!codes) { const secret = (await S.pendingSecret(c.db, s.person_id))!; return page('Set up MFA', VA.mfaEnrollPage(secret, otpauthUri(secret, p.email), csrf, 'That code did not match. Check the time on your device.'), 400); }
-    await S.markMfaVerified(c.db, s.id);
-    return page('Recovery codes', VA.recoveryCodesPage(codes));
+    if (!codes) { const secret = (await S.pendingSecret(c.db, s.person_id))!; return page('Set up MFA', VA.mfaEnrollPage(secret, otpauthUri(secret, p.email), csrf, 'That code did not match. Check the time on your device.', cid), 400); }
+    const rotated = await S.rotateMfaSession(c.db, S.readCookie(req.headers.cookie)!);
+    if (!rotated) return accessDenied(c);
+    appendCookies(res, S.sessionCookie(rotated, secure(req)));
+    return page('Recovery codes', VA.recoveryCodesPage(codes, cid));
   }
   if (url.pathname === '/app/mfa/verify' && state === 'active') {
-    if (!(await S.verifyMfa(c.db, s.person_id, code))) return page('Verify', VA.mfaChallengePage(csrf, 'That code did not match or was already used.'), 400);
-    await S.markMfaVerified(c.db, s.id);
-    return redirect(res, '/app');
+    if (!(await S.verifyMfa(c.db, s.person_id, code))) return page('Verify', VA.mfaChallengePage(csrf, 'That code did not match or was already used.', cid), 400);
+    const rotated = await S.rotateMfaSession(c.db, S.readCookie(req.headers.cookie)!);
+    if (!rotated) return accessDenied(c);
+    return redirect(res, continueTo(cid ? '/app/continue' : '/app', cid), { 'set-cookie': S.sessionCookie(rotated, secure(req)) });
   }
-  return redirect(res, '/app/mfa');
+  return redirect(res, continueTo('/app/mfa', cid));
 }
 
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {

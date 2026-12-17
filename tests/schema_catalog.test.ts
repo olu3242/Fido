@@ -14,7 +14,7 @@ const GLOBAL: Record<string, 'none' | 'read' | 'platform'> = {
   identities: 'none', mfa_factors: 'none', mfa_recovery_codes: 'none', mock_provider_state: 'none',
   http_metrics: 'none', security_events: 'none', rate_limits: 'none', waitlist_tokens: 'none',
   worker_runs: 'none', worker_heartbeats: 'none', schema_migrations: 'none',
-  persona_lab_sessions: 'none', platform_access_approvals: 'none',
+  persona_lab_sessions: 'none', platform_access_approvals: 'none', auth_continuations: 'none',
   firms: 'platform', persons: 'platform', consent_events: 'platform', ops_alerts: 'platform',
   platform_messages: 'platform', platform_staff: 'platform', provider_webhook_events: 'platform',
   waitlist_demos: 'platform', waitlist_events: 'platform', waitlist_migration_interest: 'platform', waitlist_notes: 'platform',

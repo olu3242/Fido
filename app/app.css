@@ -85,6 +85,7 @@ body.app{display:grid;grid-template-columns:268px 1fr;min-height:100vh}
 body.bare .main{max-width:980px;margin:0 auto}
 .signin .hero{background:linear-gradient(160deg,var(--navy),#1c2f63);color:#fff;border-radius:20px;padding:28px;margin:0 0 24px}
 .signin .hero h1{font-size:36px;margin:10px 0 6px}.signin .hero p{color:#dfe5f3;margin:6px 0}.signin .hero .note{color:var(--navy)}
+.signin .hero p.err{color:var(--bad)}
 .signin h2{font-size:22px;margin:18px 0 10px}
 .personas{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
 .personas button{width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;font:inherit;cursor:pointer;transition:transform .15s,box-shadow .15s}

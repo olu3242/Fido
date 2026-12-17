@@ -71,6 +71,8 @@ jobs:
             dist/email-brand/*.png
             dist/email-brand/*.json
             dist/email-template-fixtures/*
+            dist/session-continuation/*.png
+            dist/session-continuation/*.json
           if-no-files-found: error
           retention-days: 30
 

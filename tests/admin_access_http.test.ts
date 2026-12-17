@@ -93,17 +93,22 @@ const csrf = (jar: Jar) => csrfFor(controllerId(jar));
 async function enroll(email: string, persona = 'owner') {
   const { jar, response } = await signIn(email, persona);
   assert.equal(response.status, 303); assert.equal(response.location, '/app/mfa');
-  const sessionId = jar.get('fido_session')!.split('.')[0];
-  const [session] = await w.db.admin.query('select person_id, mfa_verified_at, method from auth_sessions where id = $1', [sessionId]);
+  const pendingCookie = jar.get('fido_session')!, pendingId = pendingCookie.split('.')[0];
+  const [session] = await w.db.admin.query('select person_id, mfa_verified_at, method from auth_sessions where id = $1', [pendingId]);
   assert.equal(session.method, 'supabase'); assert.equal(session.mfa_verified_at, null);
-  assert.equal((await request('/app/platform/personas', jar)).status, 403, 'MFA required before entering lab');
+  const gate = await request('/app/platform/personas', jar);
+  assert.equal(gate.status, 303); assert.equal(new URL(gate.location!, base).pathname, '/app/mfa', 'MFA required before entering lab');
+  assert.ok(new URL(gate.location!, base).searchParams.get('continue'));
   const mfa = await request('/app/mfa', jar);
   assert.match(mfa.text, /Set up multi-factor authentication/);
   const secret = await S.pendingSecret(w.db, session.person_id); assert.ok(secret);
-  const enrolled = await request('/app/mfa/enroll', jar, { _csrf: csrfFor(sessionId), code: totp(secret, stepAt()) });
+  const enrolled = await request('/app/mfa/enroll', jar, { _csrf: csrfFor(pendingId), code: totp(secret, stepAt()) });
   assert.equal(enrolled.status, 200); assert.match(enrolled.text, /Save your recovery codes/);
   const codes = [...enrolled.text.matchAll(/<li><code>([a-z0-9]{8})<\/code><\/li>/g)].map(m => m[1]);
   assert.equal(codes.length, 10);
+  const sessionId = jar.get('fido_session')!.split('.')[0];
+  assert.notEqual(sessionId, pendingId, 'MFA replaces the pre-authentication session');
+  assert.equal(await S.loadSession(w.db, pendingCookie), null, 'pre-MFA cookie stays revoked');
   return { jar, personId: String(session.person_id), sessionId, codes };
 }
 
@@ -112,7 +117,9 @@ test('public entry accepts persona intent without exposing people or allowing se
   assert.equal(page.status, 200); assert.match(page.text, /name="persona" value="finance"/);
   assert.doesNotMatch(page.text, /name="person"|Seeded workspaces|name="provider" value="mock"/);
   assert.equal(jar.has('fido_session'), false);
-  assert.equal((await request('/app/platform/personas?persona=owner', jar)).status, 403);
+  const protectedEntry = await request('/app/platform/personas?persona=owner', jar);
+  assert.equal(protectedEntry.status, 303); assert.equal(new URL(protectedEntry.location!, base).pathname, '/app/sign-in');
+  assert.ok(new URL(protectedEntry.location!, base).searchParams.get('continue'));
   assert.equal((await request('/app/sign-in', jar, { person: person('dana'), firm: firm('juniper') })).status, 403);
   assert.equal((await request('/app/sign-in', jar, { provider: 'mock', email: 'forged@access.example' })).status, 403);
   const sanitized = await request('/app/sign-in?persona=platform_admin', jar);
@@ -251,8 +258,9 @@ test('reauthentication retires old controller and portal child before requiring 
   assert.ok(again.response.cookies.some(c => c.startsWith('fido_portal=;') && /Path=\/portal/.test(c) && /Max-Age=0/.test(c)));
   assert.equal(await S.loadSession(w.db, previousController), null);
   assert.ok((await w.db.admin.query('select revoked_at from portal_sessions where token_hash = $1', [hashToken(previousPortal)]))[0].revoked_at);
-  assert.equal((await request('/app/platform/personas', jar)).status, 403, 'old MFA proof cannot authorize the new login');
-  assert.equal((await request('/app', jar)).location, '/app/mfa');
+  const labGate = await request('/app/platform/personas', jar);
+  assert.equal(labGate.status, 303); assert.equal(new URL(labGate.location!, base).pathname, '/app/mfa', 'old MFA proof cannot authorize the new login');
+  assert.equal(new URL((await request('/app', jar)).location!, base).pathname, '/app/mfa');
   const [session] = await w.db.admin.query('select mfa_verified_at from auth_sessions where id = $1', [jar.get('fido_session')!.split('.')[0]]);
   assert.equal(session.mfa_verified_at, null);
   await request('/app/sign-out', jar, {});
@@ -266,6 +274,8 @@ test('mock public preview can link to the established Admin login without forwar
     const before=providerCalls;
     const entry=await request('/app/sign-in?persona=finance&code=private&next=https://foreign.example');
     assert.equal(entry.status,303); assert.equal(entry.location,'https://admin.integration.example/app/sign-in?persona=finance');
+    const continued=await request('/app/sign-in?persona=finance&next='+encodeURIComponent('/app/tasks?status=open')+'&code=private');
+    assert.equal(continued.location,'https://admin.integration.example/app/sign-in?persona=finance&next=%2Fapp%2Ftasks%3Fstatus%3Dopen');
     assert.equal((await request('/app/sign-in',new Map(),{provider:'mock',email:'private@access.example'})).status,403);
     const blocked=await request('/app/auth/supabase/sign-in',new Map(),{email:'private@access.example',password});
     assert.equal(blocked.status,503); assert.equal(blocked.location,null); assert.equal(providerCalls,before);

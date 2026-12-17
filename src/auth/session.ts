@@ -31,8 +31,8 @@ export async function createSession(db: Db, o: { personId: string; firmId: strin
 }
 
 export async function loadSession(db: Db, cookieValue: string | undefined): Promise<SessionRow | null> {
-  const [id, tok] = (cookieValue ?? '').split('.');
-  if (!id || !tok || id.length > 40 || tok.length > 60) return null;
+  if (!/^[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{43}$/.test(cookieValue ?? '')) return null;
+  const [id, tok] = cookieValue!.split('.');
   const [s] = await db.admin.query<SessionRow & { token_hash: string }>(
     `update auth_sessions set last_seen_at = now() where id = $1 and revoked_at is null and expires_at > now()
      returning id, token_hash, person_id, firm_id, method, mfa_verified_at, expires_at`, [id]);
@@ -49,7 +49,8 @@ export function sessionCookie(value: string, secure: boolean): string {
 }
 export const clearCookie = () => `${COOKIE}=; Path=/app; HttpOnly; SameSite=Lax; Max-Age=0`;
 export function readCookie(header: string | undefined, name = COOKIE): string | undefined {
-  return header?.split(';').map(s => s.trim()).find(s => s.startsWith(name + '='))?.slice(name.length + 1);
+  const values = header?.split(';').map(s => s.trim()).filter(s => s.startsWith(name + '='));
+  return values?.length === 1 ? values[0].slice(name.length + 1) : undefined;
 }
 
 /** Demo persona directory (privileged read; demo firms only, refused in production). */
@@ -110,6 +111,31 @@ export async function verifyMfa(db: Db, personId: string, code: string): Promise
 }
 export const markMfaVerified = (db: Db, sessionId: string) =>
   db.admin.query(`update auth_sessions set mfa_verified_at = now() where id = $1`, [sessionId]);
+
+/** Completing MFA replaces the bearer secret and ID atomically; the pre-MFA cookie stays revoked. */
+export async function rotateMfaSession(db: Db, value: string): Promise<string | null> {
+  const previous = await loadSession(db, value);
+  if (!previous || !needsMfa(previous) || (await mfaState(db, previous.person_id)) !== 'active') return null;
+  const id = token(18), secret = token(32), [, oldSecret] = value.split('.');
+  const rows = await db.admin.query(`with eligible as (
+      select s.* from auth_sessions s where s.id = $1 and s.token_hash = $2
+        and s.revoked_at is null and s.expires_at > now() and s.mfa_verified_at is null
+        and exists (select 1 from mfa_factors f where f.person_id = s.person_id and f.confirmed_at is not null and f.disabled_at is null)
+        and (s.firm_id is null or exists (select 1 from memberships m join firms f on f.id = m.firm_id
+          where m.person_id = s.person_id and m.firm_id = s.firm_id and m.status = 'active' and f.status in ('active','onboarding')))
+        and (s.method <> 'supabase' or exists (select 1 from platform_access_approvals a
+          join platform_staff p on p.person_id = a.bound_person and p.role = 'platform_admin' and p.revoked_at is null
+          where a.bound_person = s.person_id and a.bound_at is not null and a.revoked_at is null))
+      for update of s
+    ), retired as (
+      update auth_sessions s set revoked_at = now(), revoked_reason = 'MFA session rotated'
+        from eligible e where s.id = e.id and s.revoked_at is null
+        returning e.person_id, e.firm_id, e.method, e.expires_at
+    ) insert into auth_sessions(id, token_hash, person_id, firm_id, method, mfa_verified_at, expires_at)
+      select $3, $4, person_id, firm_id, method, now(), expires_at from retired returning id`,
+    [previous.id, hashToken(oldSecret), id, hashToken(secret)]);
+  return rows.length === 1 ? `${id}.${secret}` : null;
+}
 /** Bounded attempts per key (true while allowed). */
 export async function allow(db: Db, bucket: string, windowS: number, max: number): Promise<boolean> {
   const [r] = await db.admin.query<{ ok: boolean }>(`select rate_hit($1, $2, $3) ok`, [bucket, windowS, max]);
