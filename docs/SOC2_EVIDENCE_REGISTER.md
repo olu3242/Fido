@@ -65,6 +65,12 @@ This continuation starts from PR #23 `47a69f45575a09eed4a82a59e4da0d3a28469570` 
 |---|---|---|---|---|---|---|---|---|
 | EV-033 | CC2/CC6/CC7/CC8/PI1/C1/P1–P4 | Branded transactional renderers, generic 303 confirmation, original mark integrity, blocked-image fallback and bounded delivery recovery contracts | [TRANSACTIONAL_EMAIL.md](TRANSACTIONAL_EMAIL.md); `email_templates.ts`, `email.ts`, `email_config.ts`, migration 033; `tests/email_templates.test.ts`, `tests/email_visual.test.mjs`, `tests/request_demo.test.mjs`, delivery/workflow tests; final source/CI in RELEASE_CERTIFICATION | Local HTTP/CSP and Chromium; synthetic contacts, mock inbox and controlled transport fixtures | 2026-12-17 implementation cycle | CODE_EVIDENCE / TESTED_LOCAL_FOCUSED | Engineering / Product / Privacy | Template 9/9 and browser 13/13 executed locally; web/master PNG SHA-256 unchanged, responsive templates/thank-you and explicit simulated delivery. Encrypted immutable retries use four attempts/23h/5min leases, provider identity/receipt and current consent/token/proposal checks; final regression counts recorded separately. Customer domain/sender/reply-to intentionally unset, external mail off. Confirmed appointment is a mock-only preview. No live delivery/calendar, domain ownership, policy approval, hosted authenticated journey, observation period, independent custody or attestation claim |
 
+## Hosted authentication and security review
+
+| Evidence ID | Control | Existing evidence | SHA / URI | Environment | Period | Status | Owner | Limitation |
+|---|---|---|---|---|---|---|---|---|
+| EV-034 | CC6/CC7/CC8/C1 | B15 baseline scan reconciliation, minimal source/fixture fixes, callback/account probes and explicit hosted twelve-path gates | [HOSTED_AUTH_CERTIFICATION.md](HOSTED_AUTH_CERTIFICATION.md); [AUTH_CONTINUATION.md](AUTH_CONTINUATION.md); final source/CI/scan evidence in delivery report | Local synthetic HTTP/Chromium/PostgreSQL; read-only project/account status and invalid-token redirect probe | 2026-12-17 | REVIEWED_BASELINE / CODE_EVIDENCE / HOSTED_AUTH_BLOCKED | Engineering / Auth administrator / Security | Baseline job success did not negate nine active findings. Exact final scans and checks required; no alert dismissal or broad suppression. Callback/template/browser gates and operational auth-audit limitations remain. No actual hosted twelve-path certification, production permission or attestation |
+
 Required evidence pipeline:
 
 1. Record artifact URI or immutable SHA.

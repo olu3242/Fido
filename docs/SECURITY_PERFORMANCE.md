@@ -1,5 +1,7 @@
 # Security and performance (B15)
 
+Hosted-authentication B15 audit: [HOSTED_AUTH_CERTIFICATION.md](HOSTED_AUTH_CERTIFICATION.md) distinguishes successful scan jobs from active findings and records cookie-handle validation, fixed-loopback fixture requests, single-pass decoding, complete report markers, keyed provider identity and minimized nonredirecting HTTPS alert transport. Final closure requires actual scanner/check evidence; no query exclusions or alert dismissals are used. Hosted authentication and production remain independently gated.
+
 Scope: synthetic demo workspaces only. This is an internal engineering assessment, **not** an independent penetration test or audit. No SOC 2 or ISO claim is made.
 
 ## B07–B10 integration evidence (2026-12-16)

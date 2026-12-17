@@ -2,7 +2,7 @@
 // No external credentials, hosted identity, database or provider email is involved.
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
 import { beginSignup, createPkceStart, finishPkce, passwordSignIn, supabaseConfig, SupabaseAuthError, type SupabaseConfig } from '../src/auth/supabase.ts';
@@ -95,6 +95,26 @@ function post(path: string, over: Record<string, string> = {}, headers: Record<s
 function flowCookie(response: Response): string {
   return response.headers.getSetCookie().find(v => v.startsWith(SUPABASE_FLOW_COOKIE + '='))!.split(';')[0];
 }
+/** Provider output may supply query state, never the network destination of this test client. */
+function fetchCallback(value: string | URL, suppliedCookie?: string): Promise<Response> {
+  const generated = new URL(value), path = '/app/auth/supabase/callback';
+  assert.equal(generated.origin, base); assert.equal(generated.pathname, path);
+  assert.equal(generated.username, ''); assert.equal(generated.password, ''); assert.equal(generated.hash, '');
+  for (const key of generated.searchParams.keys()) assert.ok(key === 'state' || key === 'code');
+  const port = (app.address() as AddressInfo).port;
+  return new Promise((resolve, reject) => {
+    const request = httpRequest({ protocol: 'http:', hostname: '127.0.0.1', port, method: 'GET',
+      path: path + generated.search, headers: suppliedCookie ? { cookie: suppliedCookie } : {},
+      signal: AbortSignal.timeout(10_000) }, response => {
+      const chunks: Buffer[] = [], headers = new Headers();
+      for (let i = 0; i < response.rawHeaders.length; i += 2) headers.append(response.rawHeaders[i], response.rawHeaders[i + 1]);
+      response.on('data', chunk => chunks.push(Buffer.from(chunk)));
+      response.on('error', reject);
+      response.on('end', () => resolve(new Response(Buffer.concat(chunks), { status: response.statusCode!, headers })));
+    });
+    request.on('error', reject); request.end();
+  });
+}
 async function assertNoProviderSecrets(response: Response) {
   const text = await response.text(), headers = JSON.stringify([...response.headers]);
   for (const value of [password, accessToken, refreshToken]) {
@@ -114,6 +134,15 @@ test('config is optional, normalized, and refuses secret keys and unsafe origins
   for (const url of ['http://project.supabase.co', 'https://user:pass@project.supabase.co', 'https://project.supabase.co/auth/v1', 'https://project.supabase.co?key=x', 'https://project.supabase.co#fragment'])
     assert.throws(() => supabaseConfig({ FIDO_SUPABASE_URL: url, FIDO_SUPABASE_PUBLISHABLE_KEY: publicKey }), SupabaseAuthError);
   assert.throws(() => supabaseConfig({ FIDO_ENV: 'production', FIDO_SUPABASE_URL: config.url, FIDO_SUPABASE_PUBLISHABLE_KEY: publicKey }, { allowLoopbackHttp: true }), SupabaseAuthError);
+});
+
+test('callback fixture transport refuses foreign origins, credentials, routes and unreviewed parameters', () => {
+  for (const value of ['https://attacker.invalid/app/auth/supabase/callback?code=fixture',
+    new URL('/app/sign-in?code=fixture', base).toString(),
+    new URL('/app/auth/supabase/callback?next=https://attacker.invalid', base).toString()])
+    assert.throws(() => fetchCallback(value, 'synthetic-cookie'));
+  const credentialUrl = new URL('/app/auth/supabase/callback', base); credentialUrl.username = 'synthetic';
+  assert.throws(() => fetchCallback(credentialUrl));
 });
 
 test('password sign-in uses the project user API, ignores forged claims and never returns roles or tokens', async () => {
@@ -249,7 +278,7 @@ test('email confirmation flow binds state, browser, project, identity and person
   for (const value of [email, password, accessToken, refreshToken, String(requests[0].body.code_challenge)]) assert.equal(cookie.includes(value), false);
   await assertNoProviderSecrets(started);
   mode = 'ok'; redirect.searchParams.set('code', randomBytes(24).toString('base64url'));
-  const callback = await fetch(redirect, { redirect: 'manual', headers: { cookie } });
+  const callback = await fetchCallback(redirect, cookie);
   assert.equal(callback.status, 303); assert.equal(callback.headers.get('location'), '/app/mfa/enroll');
   assert.equal(callback.headers.get('referrer-policy'), 'no-referrer');
   assert.equal(complete.length, 1); assert.equal(complete[0].persona, 'platform');
@@ -262,7 +291,6 @@ test('missing, altered, expired and mismatched callback state never exchanges a 
   const started = await post('/app/auth/supabase/sign-up'), cookie = flowCookie(started), redirect = new URL(signupRedirect);
   mode = 'ok'; requests = [];
   redirect.searchParams.set('code', randomBytes(24).toString('base64url'));
-  const fetchCallback = (value: string, suppliedCookie?: string) => fetch(value, { redirect: 'manual', headers: suppliedCookie ? { cookie: suppliedCookie } : {} });
   const missingCookie = await fetchCallback(redirect.toString());
   assert.equal(missingCookie.status, 400);
   assert.equal(missingCookie.headers.get('referrer-policy'), 'no-referrer');

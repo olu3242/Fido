@@ -1,13 +1,12 @@
 // B13 live adapters behind Fido's provider-independent contracts. Each is off unless the environment
 // selects live mode AND lists the provider in FIDO_LIVE_PROVIDERS (approval). Base URLs are injectable
 // so contracts are tested against local fake servers; nothing here has been run against a real account.
-import { createPrivateKey, createSign } from 'node:crypto';
+import { createHmac, createPrivateKey, createSign } from 'node:crypto';
 import type { Db } from '../db/client.ts';
 import type { EmailProvider, Message } from '../platform/email.ts';
 import { request, requireLive, secretList, ProviderError } from './http.ts';
 import { verifyStripe, verifySvix, verifyDocusign } from './webhooks.ts';
 import { requireEmailSender } from '../platform/email_config.ts';
-import { hashToken } from '../core/secrets.ts';
 
 type Env = NodeJS.ProcessEnv;
 const form = (o: Record<string, string>) => new URLSearchParams(o).toString();
@@ -23,7 +22,10 @@ export function resendEmail(env: Env = process.env, fetchImpl?: typeof fetch): E
   const sender = requireEmailSender(env, testTransport);
   return {
     mode: 'live',
-    identity: hashToken(JSON.stringify([base,sender.from,sender.replyTo??'',env.RESEND_API_KEY,env.FIDO_EMAIL_PUBLIC_ORIGIN,env.FIDO_EMAIL_VERIFIED_DOMAIN])),
+    // A configuration MAC keyed by the provider credential, not a stored password hash.
+    // Re-keying or changing any approved destination suppresses replay of an older message.
+    identity: createHmac('sha256', env.RESEND_API_KEY!).update('fido:resend-config:v2:' +
+      JSON.stringify([base,sender.from,sender.replyTo??'',env.FIDO_EMAIL_PUBLIC_ORIGIN,env.FIDO_EMAIL_VERIFIED_DOMAIN])).digest('hex'),
     async send(_db: Db, m: Message) {
       const result = await request(`${base}/emails`, { method: 'POST', fetchImpl, idempotencyKey: m.idempotencyKey,
         headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },

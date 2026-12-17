@@ -2,6 +2,7 @@
 // production preflight and data-integrity verification (used after a restore).
 import { readdirSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import type { Db } from '../db/client.ts';
 import { storageKind, type BlobStore } from '../storage/blob.ts';
@@ -201,7 +202,17 @@ export async function verifyIntegrity(db: Db, blobs?: BlobStore) {
 // signal clears. Routing: FIDO_ALERT_WEBHOOK_URL (HMAC-signed JSON); without it, the alert is recorded
 // as not delivered ('not_configured') and shown on the platform operations page. Never a confirmation.
 export type AlertPost = (url: string, body: string, signature: string) => Promise<number>;
-const defaultPost: AlertPost = async (url, body, signature) => (await fetch(url, { method: 'POST', body, headers: { 'content-type': 'application/json', 'fido-signature': signature }, signal: AbortSignal.timeout(5000) })).status;
+export async function postAlertWebhook(value: string, body: string, signature: string, fetchImpl: typeof fetch = fetch): Promise<number> {
+  if (value.length > 2048 || Buffer.byteLength(body) > 1024 || /[\u0000-\u0020\u007f\\]/.test(value)) throw new Error('Invalid alert webhook configuration.');
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error('Invalid alert webhook configuration.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash || !url.hostname.includes('.') || isIP(url.hostname) || url.hostname.endsWith('.') ||
+      /(?:^|\.)(?:localhost|local|internal)$/.test(url.hostname) || !/^[a-f0-9]{64}$/.test(signature))
+    throw new Error('Invalid alert webhook configuration.');
+  return (await fetchImpl(url.toString(), { method: 'POST', body, redirect: 'error',
+    headers: { 'content-type': 'application/json', 'fido-signature': signature }, signal: AbortSignal.timeout(5000) })).status;
+}
+const defaultPost: AlertPost = postAlertWebhook;
 export async function evaluateAlerts(db: Db, o: { workerExpected?: boolean; post?: AlertPost; env?: NodeJS.ProcessEnv } = {}) {
   const env = o.env ?? process.env;
   const worker = o.workerExpected ? await workerSignal(db, env) : null;
@@ -225,9 +236,13 @@ export async function evaluateAlerts(db: Db, o: { workerExpected?: boolean; post
       const detail = { beat_age_s: x.beat_age, worker_signal: worker?.detail, dead_jobs_1h: x.dead, security_events_15m: x.sec, webhook_rejections_15m: x.wh, server_errors_15m: x.se };
       let delivery = 'not_configured', info: string | null = null;
       if (env.FIDO_ALERT_WEBHOOK_URL) {
-        const body = JSON.stringify({ kind, severity, detail, at: new Date().toISOString() });
+        // External alerts carry aggregate counters and a boolean only. File/config-derived
+        // worker diagnostics stay in the internal operations record, never in a webhook body.
+        const external = { beat_age_s: x.beat_age, worker_ready: worker ? worker.ok === true : null,
+          dead_jobs_1h: x.dead, security_events_15m: x.sec, webhook_rejections_15m: x.wh, server_errors_15m: x.se };
+        const body = JSON.stringify({ kind, severity, detail: external, at: new Date().toISOString() });
         try { const st = await (o.post ?? defaultPost)(env.FIDO_ALERT_WEBHOOK_URL, body, createHmac('sha256', env.FIDO_ALERT_WEBHOOK_SECRET ?? '').update(body).digest('hex')); delivery = st >= 200 && st < 300 ? 'sent' : 'failed'; info = `HTTP ${st}`; }
-        catch (e) { delivery = 'failed'; info = (e as Error).message.slice(0, 200); }
+        catch { delivery = 'failed'; info = 'Alert transport failed.'; }
       }
       const r = await db.admin.query(`insert into ops_alerts(kind, severity, detail, delivery, delivery_detail) values ($1, $2, $3, $4, $5) on conflict do nothing returning id`, [kind, severity, JSON.stringify(detail), delivery, info]);
       if (r.length) opened.push(kind);

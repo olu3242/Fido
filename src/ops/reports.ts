@@ -47,7 +47,7 @@ export function check(def: ReportDef, a: Actor) {
 export async function run(q: Q, a: Actor, raw: ReportDef) {
   const { ds, def } = check(raw, a);
   const params: string[] = [];
-  const where = Object.entries(def.filters).map(([k, v]) => { params.push(v); return ds.filters[k].sql.replace('$', '$' + params.length); });
+  const where = Object.entries(def.filters).map(([k, v]) => { params.push(v); return ds.filters[k].sql.replaceAll('$', '$' + params.length); });
   const rows = await q.query(`select ${def.columns.map((c, i) => `${ds.cols[c].sql} as c${i}`).join(', ')} from ${ds.from}${where.length ? ' where ' + where.join(' and ') : ''} order by ${ds.order} limit ${MAX_ROWS + 1}`, params);
   const truncated = rows.length > MAX_ROWS;
   return { header: def.columns.map(c => ds.cols[c].label), money: def.columns.map(c => !!ds.cols[c].money), rows: rows.slice(0, MAX_ROWS).map(r => def.columns.map((_, i) => r['c' + i] ?? '')), truncated, def };

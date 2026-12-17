@@ -11,6 +11,7 @@ import { platformSessionValid } from './platform_access.ts';
 
 export const COOKIE = 'fido_session';
 const TTL_MS = 8 * 60 * 60 * 1000;
+const SESSION_HANDLE = /^[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{43}$/;
 export type Method = 'demo' | 'mock_idp' | 'oidc' | 'supabase';
 export type SessionRow = { id: string; person_id: string; firm_id: string | null; method: Method; mfa_verified_at: string | null; expires_at: string };
 
@@ -31,7 +32,7 @@ export async function createSession(db: Db, o: { personId: string; firmId: strin
 }
 
 export async function loadSession(db: Db, cookieValue: string | undefined): Promise<SessionRow | null> {
-  if (!/^[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{43}$/.test(cookieValue ?? '')) return null;
+  if (!SESSION_HANDLE.test(cookieValue ?? '')) return null;
   const [id, tok] = cookieValue!.split('.');
   const [s] = await db.admin.query<SessionRow & { token_hash: string }>(
     `update auth_sessions set last_seen_at = now() where id = $1 and revoked_at is null and expires_at > now()
@@ -45,6 +46,8 @@ export const revokeSession = (db: Db, id: string, reason: string) =>
 export const needsMfa = (s: SessionRow) => s.method !== 'demo' && !s.mfa_verified_at;
 
 export function sessionCookie(value: string, secure: boolean): string {
+  // Only an opaque database lookup handle belongs here, never a password, provider JWT or claims.
+  if (!SESSION_HANDLE.test(value)) throw new Error('Invalid Fido session handle.');
   return `${COOKIE}=${value}; Path=/app; HttpOnly; SameSite=Lax; Max-Age=${TTL_MS / 1000}${secure ? '; Secure' : ''}`;
 }
 export const clearCookie = () => `${COOKIE}=; Path=/app; HttpOnly; SameSite=Lax; Max-Age=0`;
@@ -116,7 +119,8 @@ export const markMfaVerified = (db: Db, sessionId: string) =>
 export async function rotateMfaSession(db: Db, value: string): Promise<string | null> {
   const previous = await loadSession(db, value);
   if (!previous || !needsMfa(previous) || (await mfaState(db, previous.person_id)) !== 'active') return null;
-  const id = token(18), secret = token(32), [, oldSecret] = value.split('.');
+  // Same opaque handle convention as createSession; the MFA factor and identity stay server-side.
+  const id = token(18), tok = token(32), [, oldToken] = value.split('.');
   const rows = await db.admin.query(`with eligible as (
       select s.* from auth_sessions s where s.id = $1 and s.token_hash = $2
         and s.revoked_at is null and s.expires_at > now() and s.mfa_verified_at is null
@@ -133,8 +137,8 @@ export async function rotateMfaSession(db: Db, value: string): Promise<string | 
         returning e.person_id, e.firm_id, e.method, e.expires_at
     ) insert into auth_sessions(id, token_hash, person_id, firm_id, method, mfa_verified_at, expires_at)
       select $3, $4, person_id, firm_id, method, now(), expires_at from retired returning id`,
-    [previous.id, hashToken(oldSecret), id, hashToken(secret)]);
-  return rows.length === 1 ? `${id}.${secret}` : null;
+    [previous.id, hashToken(oldToken), id, hashToken(tok)]);
+  return rows.length === 1 ? `${id}.${tok}` : null;
 }
 /** Bounded attempts per key (true while allowed). */
 export async function allow(db: Db, bucket: string, windowS: number, max: number): Promise<boolean> {

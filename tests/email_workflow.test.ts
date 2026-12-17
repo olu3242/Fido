@@ -174,7 +174,7 @@ test('early-access branding preserves unsubscribe, no marketing opt-in and withd
   const [mail] = await inbox(email), lead = await leadFor(email);
   assert.equal(mail.subject, 'Confirm your Fido early-access request');
   assert.match(mail.html, /&lt;script&gt;/);
-  assert.doesNotMatch(mail.html, /<script>/);
+  assert.doesNotMatch(mail.html, /<script\b/i);
   assert.match(mail.text, /24 hours/);
   assert.ok(mail.text.includes(PUBLIC + '/early-access/verify?token='));
   assert.equal(lead.marketing_consent, false);

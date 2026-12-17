@@ -181,6 +181,8 @@ test('G39 alerts open once, route to a signed webhook (or record "not configured
   assert.deepEqual((await OPS.evaluateAlerts(w.db, { env, post, workerExpected: false })).opened, ['server_errors']);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].sig, createHmac('sha256', 'test-secret').update(calls[0].body).digest('hex'));
+  assert.deepEqual(Object.keys(JSON.parse(calls[0].body).detail).sort(), ['beat_age_s', 'dead_jobs_1h', 'security_events_15m', 'server_errors_15m', 'webhook_rejections_15m', 'worker_ready']);
+  assert.equal(JSON.parse(calls[0].body).detail.worker_ready, null, 'file-derived worker diagnostics are not transmitted');
   assert.equal((await OPS.evaluateAlerts(w.db, { env, post })).opened.length, 0, 'one open alert per kind');
   assert.equal(calls.length, 1);
   const st = await OPS.evaluateAlerts(w.db, { env: {}, workerExpected: true });
