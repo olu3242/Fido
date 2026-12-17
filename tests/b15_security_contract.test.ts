@@ -13,7 +13,9 @@ test('session cookie accepts only an opaque lookup handle and retains HTTPS/Http
 });
 
 test('session cookie refuses passwords, provider JWTs, claims, malformed and header-injected values', () => {
-  for (const value of ['a password', 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYWRtaW4ifQ.signature',
+  const fakeJwt = [JSON.stringify({ alg: 'HS256' }), JSON.stringify({ role: 'admin' })]
+    .map(part => Buffer.from(part).toString('base64url')).concat('signature').join('.');
+  for (const value of ['a password', fakeJwt,
     '{"role":"platform_admin"}', token(18), token(18) + '.' + token(32) + '.extra',
     token(18) + '.' + token(32) + '\r\nX-Leak: value', token(18) + '.' + token(32) + '; Domain=foreign.example']) {
     assert.throws(() => sessionCookie(value, true), { message: 'Invalid Fido session handle.' });
