@@ -10,6 +10,8 @@ Created: 2026-12-16. Evidence baseline: `main` at `67e543ebe3e3ba1926f666a5027d1
 
 ## B11–B12 conversion and pilot evidence update
 
+**B15 correction, 2026-12-17:** successful `ci/codeql` jobs establish analysis execution, not absence of findings. The separate baseline security check failed on two new High B14 findings; full branch scanning has nine findings including earlier test/operational issues. EV-034 and [HOSTED_AUTH_CERTIFICATION.md](HOSTED_AUTH_CERTIFICATION.md) record minimal remediation, exact-head scan requirements and missing hosted twelve-path evidence. RelayGrid project access is available; callback probes reject both Fido paths on the tested error path. No hosted-control effectiveness, enforced-review history or attestation credit is claimed.
+
 **Baseline:** unmerged draft PR #23 at `47a69f45575a09eed4a82a59e4da0d3a28469570`; new work is on `feat/b11-b12-conversion-pilot`. The schema now has **31 migrations and 130 tables**. Historical PR #23 observations above remain dated evidence; their green CI does not certify the new source.
 
 The concise public `/` leads to the preserved `/tour` and new `/request-demo`. Four public showcase labels map to Owner, Lawyer, Paralegal and Finance examples; they do not change or grant any of the application's seven role permissions. Each has four stages with synthetic screenshots, registry-backed sample agent descriptions and explicit human decisions. The request form collects work email, categorical firm size/bottleneck/perspective and an optional contact name. Required purpose-specific consent is not marketing consent; a request is not a scheduled meeting. Unknown firm/software fields stay unknown. Privacy approval and public-launch authorization remain external.

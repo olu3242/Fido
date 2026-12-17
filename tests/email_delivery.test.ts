@@ -103,6 +103,8 @@ test('injected Resend transport receives html, text, reply_to and stable idempot
   assert.equal(saved.lease_token, null); assert.equal(saved.lease_until, null);
   assert.equal(provider.identity, resendEmail(env, transport).identity);
   assert.notEqual(provider.identity, resendEmail({ ...env, RESEND_API_KEY: 'rotated-synthetic-key' }, transport).identity);
+  assert.notEqual(provider.identity, resendEmail({ ...env, FIDO_EMAIL_REPLY_TO: 'other@example.test' }, transport).identity);
+  assert.notEqual(provider.identity, resendEmail({ ...env, FIDO_EMAIL_PUBLIC_ORIGIN: 'https://other.example.test' }, transport).identity);
 });
 
 test('provider success without a receipt is uncertain and never recorded as accepted delivery', async () => {

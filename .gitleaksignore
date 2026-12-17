@@ -1,3 +1,8 @@
 # Historical synthetic test value (not a credential): a cron secret literal in tests/serverless.test.ts
 # at df03010, replaced by a per-run random value in 8296875. History is not rewritten (no force-push).
 df03010cfc17383ca497ae87e2ebdf4d8004fc4c:tests/serverless.test.ts:generic-api-key:15
+
+# Historical negative-test fixture only: a constructed JWT shape with literal "signature",
+# no valid signature, issuer, subject or expiry. This is not a usable credential.
+# The live fixture is now generated at runtime. Keep full-history scanning and every rule.
+04ae3d6eb085d85c9a20d2f31c4c7e2559145db6:tests/b15_security_contract.test.ts:generic-api-key:16

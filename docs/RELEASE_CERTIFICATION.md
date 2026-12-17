@@ -4,6 +4,12 @@ Historical provenance: on 2026-12-10, `claude/optimistic-meitner-9s7eae` deliver
 
 Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed) · **hosted-verified** (only the explicitly observed deployment behavior) · **production-certified** (none).
 
+## B15 hosted authentication and security audit — checkpoint
+
+**Date:** 2026-12-17. **Baseline:** PR #27 at `07ba2db`; minimal scanner corrections are isolated on `feat/b15-hosted-auth`. [HOSTED_AUTH_CERTIFICATION.md](HOSTED_AUTH_CERTIFICATION.md) records the full nine-finding inventory, callback/account evidence, twelve hosted paths and owners. B14's five green workflow jobs did not establish that the separate CodeQL security check was green: two new High findings and seven older branch findings require exact-head verification. No final green outcome is inferred from edits or scan upload alone.
+
+RelayGrid now exposes the correct Supabase project. Both Fido callbacks fall back to localhost on the tested invalid-token error path; actual settings/template administration and an approved test browser remain gates. The owner is already confirmed/bound/MFA-enrolled; do not reset that enrollment for tests. Protected-pilot and production certification remain NO-GO/BLOCKED. Final counts/source/scans/preview belong in the delivery report.
+
 ## B14 sign-in continuation and session recovery — implementation checkpoint
 
 **Date:** 2026-12-17. **Branch/base:** `feat/b14-signin-continuation`, `268f06fa3b3a5e93d4c40859eb56e4e0c27a66ae` (ahead of the requested PR #25 baseline). The full audit, route/state contracts, twelve-path certification matrix and verification limits are in [AUTH_CONTINUATION.md](AUTH_CONTINUATION.md).

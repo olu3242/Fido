@@ -42,13 +42,20 @@ async function request(path: string, jar: Jar = new Map(), fields?: Record<strin
   }
   return { status: r.status, text: await r.text(), location: r.headers.get('location'), cookies };
 }
-const unescape = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+// Decode each original attribute entity once; a nested entity remains encoded.
+const unescape = (s: string) => s.replace(/&(?:amp|quot|#39);/g, entity =>
+  entity === '&amp;' ? '&' : entity === '&quot;' ? '"' : "'");
 function hidden(text: string): Record<string, string> {
   return Object.fromEntries([...text.matchAll(/<input\b[^>]*type="hidden"[^>]*>/g)].map(([tag]) => {
     const name = /name="([^"]+)"/.exec(tag)?.[1], value = /value="([^"]*)"/.exec(tag)?.[1];
     return [name ?? '', unescape(value ?? '')];
   }).filter(([name]) => name));
 }
+
+test('hidden form fixtures preserve nested entities without double decoding', () => {
+  assert.deepEqual(hidden('<input type="hidden" name="fixture" value="&amp;quot;&quot;&amp;#39;&#39;&amp;amp;">'),
+    { fixture: '&quot;"&#39;\'&amp;' });
+});
 async function recovery(p: string): Promise<string> {
   if (!codes.has(p)) {
     const secret = await S.beginEnrollment(w.db, person(p));

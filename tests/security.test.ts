@@ -38,7 +38,14 @@ const get = async (path: string, cookie?: string) => {
   }
   throw new Error('unreachable');
 };
-const unescape = (s: string) => s.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+// Attribute values are decoded once, matching the browser rather than interpreting nested entities.
+const unescape = (s: string) => s.replace(/&(?:amp|quot|#39);/g, entity =>
+  entity === '&amp;' ? '&' : entity === '&quot;' ? '"' : "'");
+
+test('security crawl fixtures decode attributes once and preserve nested encodings', () => {
+  assert.equal(unescape('/app/search?q=&amp;quot;&quot;&amp;#39;&#39;&amp;amp;'),
+    '/app/search?q=&quot;"&#39;\'&amp;');
+});
 
 type Crawl = { pages: Map<string, { status: number; body: string }>; forms: Set<string> };
 const crawls = new Map<string, Crawl>();
