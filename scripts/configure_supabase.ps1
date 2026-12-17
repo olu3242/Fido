@@ -11,7 +11,7 @@ credentials, sends account email, or changes Supabase or production settings.
 .PARAMETER CheckOnly
 Validate the supplied public key and provider settings without saving or uploading.
 .PARAMETER ConfigureVercelPreview
-Also save the three public entries as encrypted, branch-specific Vercel preview values.
+Save the Fido provider URL/key and disable public demo sign-in on the named preview branch.
 .PARAMETER UseSavedKey
 Read only a saved public key from .env.local, without evaluating or printing file content.
 .EXAMPLE
@@ -170,22 +170,36 @@ function Set-StagingPreviewEntries([Collections.IDictionary]$Entries) {
       throw 'The Vercel project or team does not match fido-staging. No values were uploaded.'
     }
     Assert-PreviewBranchPublished
-    $payload = @($Entries.GetEnumerator() | ForEach-Object {
-      [ordered]@{ key = [string]$_.Key; value = [string]$_.Value; type = 'encrypted'; target = @('preview'); gitBranch = $previewBranch }
-    })
-    [IO.File]::WriteAllText($payloadPath, ($payload | ConvertTo-Json -Depth 5), $utf8)
-    # CLI handles its normal credential internally. Capture all API output because
-    # responses can echo values. Neither a token nor key is passed in process arguments.
-    $uploadJson = & $vercel.Source api "/v10/projects/${stagingProjectId}/env?teamId=${stagingTeamId}&upsert=true" --method POST --input $payloadPath --raw --non-interactive --scope $stagingScope 2>$null
-    if ($LASTEXITCODE -ne 0) { throw (Get-SafePreviewFailure @($uploadJson)) }
-    try { $upload = ($uploadJson -join "`n") | ConvertFrom-Json } catch { throw 'Could not verify Vercel configuration results. Review preview settings before deployment.' }
-    if ($null -eq $upload -or -not ($upload.PSObject.Properties.Name -contains 'created')) {
-      throw 'Could not verify the saved preview settings. Review fido-staging preview settings before deployment.'
+    # Disable the public selector before provider configuration, including if a later
+    # request fails. The legacy anon alias is needed locally only, not by Fido's app.
+    $previewEntries = [ordered]@{
+      FIDO_DEMO_SIGNIN = 'off'
+      FIDO_SUPABASE_URL = [string]$Entries['FIDO_SUPABASE_URL']
+      FIDO_SUPABASE_PUBLISHABLE_KEY = [string]$Entries['FIDO_SUPABASE_PUBLISHABLE_KEY']
     }
-    if ($upload.PSObject.Properties.Name -contains 'failed' -and @($upload.failed).Count -gt 0) {
-      throw (Get-SafePreviewFailure @($uploadJson))
+    foreach ($entry in $previewEntries.GetEnumerator()) {
+      # CLI 54.2 parses --input arrays but serializes only plain objects as JSON.
+      # Send one object per idempotent upsert so the body stays valid on that CLI.
+      $payload = [ordered]@{ key = [string]$entry.Key; value = [string]$entry.Value; type = 'encrypted'; target = @('preview'); gitBranch = $previewBranch }
+      [IO.File]::WriteAllText($payloadPath, ($payload | ConvertTo-Json -Depth 5), $utf8)
+      # CLI handles its normal credential internally. Capture all API output because
+      # responses can echo values. Neither a token nor key is passed in process arguments.
+      $uploadJson = & $vercel.Source api "/v10/projects/${stagingProjectId}/env?teamId=${stagingTeamId}&upsert=true" --method POST --input $payloadPath --raw --non-interactive --scope $stagingScope 2>$null
+      if ($LASTEXITCODE -ne 0) { throw (Get-SafePreviewFailure @($uploadJson)) }
+      try { $upload = ($uploadJson -join "`n") | ConvertFrom-Json } catch { throw 'Could not verify Vercel configuration results. Review preview settings before deployment.' }
+      if ($null -eq $upload -or -not ($upload.PSObject.Properties.Name -contains 'created')) {
+        throw 'Could not verify the saved preview settings. Review fido-staging preview settings before deployment.'
+      }
+      if ($upload.PSObject.Properties.Name -contains 'failed' -and @($upload.failed).Count -gt 0) {
+        throw (Get-SafePreviewFailure @($uploadJson))
+      }
+      $created = @($upload.created)
+      if ($created.Count -ne 1 -or $created[0].key -cne [string]$entry.Key -or $created[0].gitBranch -cne $previewBranch -or
+        @($created[0].target).Count -ne 1 -or $created[0].target[0] -cne 'preview') {
+        throw 'Vercel did not confirm the exact requested preview entry. Review fido-staging preview settings before deployment.'
+      }
     }
-    Write-Host "Saved public Auth configuration to fido-staging / preview / $previewBranch."
+    Write-Host "Saved Fido Auth configuration and disabled public demo sign-in for fido-staging / preview / $previewBranch."
   } finally {
     if (Test-Path -LiteralPath $payloadPath) { Remove-Item -LiteralPath $payloadPath -Force }
     Pop-Location

@@ -23,7 +23,9 @@ vercel login
 pwsh -File .\scripts\configure_supabase.ps1 -UseSavedKey -ConfigureVercelPreview
 ```
 
-That option uses the installed CLI login to verify project `fido-staging` (`prj_XS4jNpIEFEVS5OwAR7MB23onAyxi`) in Eduradius LLC and writes encrypted preview overrides only for `feat/admin-access-persona-wiring`. It leaves the local Vercel project link untouched and does not deploy.
+That option uses the installed CLI login to verify project `fido-staging` (`prj_XS4jNpIEFEVS5OwAR7MB23onAyxi`) in Eduradius LLC and writes encrypted preview overrides only for `feat/admin-access-persona-wiring`: `FIDO_SUPABASE_URL`, `FIDO_SUPABASE_PUBLISHABLE_KEY` and `FIDO_DEMO_SIGNIN=off`. It disables the public demo selector first, so sample persona access goes through the verified platform account and MFA. The legacy `SUPABASE_ANON_KEY` alias stays local. The script leaves the local Vercel project link untouched and does not deploy.
+
+Each preview entry is uploaded as a separate JSON object. This supports Vercel CLI 54.2.0, whose API command sends array payloads incorrectly and returns `Invalid JSON (400)`. Existing values can be safely upserted again if an upload is interrupted; returned values are never printed.
 
 If the branch check fails, push the completed branch or restore normal Git access and rerun the command. The local public configuration remains saved; the script does not push source or alter the staging project's repository connection.
 
