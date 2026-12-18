@@ -1,0 +1,2 @@
+# Recovery scripts run under Bash on Linux and Windows Git Bash.
+*.sh text eol=lf

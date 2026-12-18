@@ -12,18 +12,21 @@ credentials, sends account email, or changes Supabase or production settings.
 Validate the supplied public key and provider settings without saving or uploading.
 .PARAMETER ConfigureVercelPreview
 Save the Fido provider URL/key and disable public demo sign-in on the named preview branch.
+.PARAMETER PreviewBranch
+Exact published branch to configure. Required with ConfigureVercelPreview; no implicit branch is selected.
 .PARAMETER UseSavedKey
 Read only a saved public key from .env.local, without evaluating or printing file content.
 .EXAMPLE
 pwsh -File .\scripts\configure_supabase.ps1
 .EXAMPLE
-pwsh -File .\scripts\configure_supabase.ps1 -ConfigureVercelPreview
+pwsh -File .\scripts\configure_supabase.ps1 -ConfigureVercelPreview -PreviewBranch 'feat/b16-b20-certification'
 #>
 [CmdletBinding()]
 param(
   [string]$ProjectUrl = 'https://liuysrdrxiksfgneprhs.supabase.co',
   [switch]$CheckOnly,
   [switch]$ConfigureVercelPreview,
+  [string]$PreviewBranch,
   [switch]$UseSavedKey
 )
 
@@ -34,7 +37,6 @@ $stagingProjectId = 'prj_XS4jNpIEFEVS5OwAR7MB23onAyxi'
 $stagingProjectName = 'fido-staging'
 $stagingTeamId = 'team_zNHlJbJHa4YZFwN4p9lcHzEH'
 $stagingScope = 'eduradiusllc'
-$previewBranch = 'feat/admin-access-persona-wiring'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $envPath = Join-Path $projectRoot '.env.local'
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -170,10 +172,12 @@ function Set-StagingPreviewEntries([Collections.IDictionary]$Entries) {
       throw 'The Vercel project or team does not match fido-staging. No values were uploaded.'
     }
     Assert-PreviewBranchPublished
-    # Disable the public selector before provider configuration, including if a later
+    # Apply safe staging modes before provider configuration, including if a later
     # request fails. The legacy anon alias is needed locally only, not by Fido's app.
     $previewEntries = [ordered]@{
       FIDO_DEMO_SIGNIN = 'off'
+      FIDO_EMAIL_MODE = 'mock'
+      FIDO_AI_MODE = 'off'
       FIDO_SUPABASE_URL = [string]$Entries['FIDO_SUPABASE_URL']
       FIDO_SUPABASE_PUBLISHABLE_KEY = [string]$Entries['FIDO_SUPABASE_PUBLISHABLE_KEY']
     }
@@ -207,6 +211,14 @@ function Set-StagingPreviewEntries([Collections.IDictionary]$Entries) {
 }
 
 if ($CheckOnly -and $ConfigureVercelPreview) { throw 'Choose CheckOnly or ConfigureVercelPreview, not both.' }
+if ($ConfigureVercelPreview -and [string]::IsNullOrWhiteSpace($PreviewBranch)) {
+  throw 'ConfigureVercelPreview requires -PreviewBranch with the exact published staging branch. No implicit or legacy branch is selected.'
+}
+if ($PreviewBranch -and ($PreviewBranch.Length -gt 200 -or $PreviewBranch -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._/-]*$' -or
+  $PreviewBranch -match '\.\.|//|(?:^|/)\.|\.lock(?:/|$)|[./]$')) {
+  throw 'PreviewBranch must be an exact short Git branch name without ref prefixes, traversal, spaces or special characters.'
+}
+if ($PreviewBranch -and $PreviewBranch.StartsWith('refs/')) { throw 'Use a short branch name for PreviewBranch, without refs/heads/.' }
 try {
   $parsed = [Uri]::new($ProjectUrl)
   if ($parsed.Scheme -cne 'https' -or $parsed.UserInfo -or $parsed.AbsolutePath -cne '/' -or $parsed.Query -or $parsed.Fragment -or

@@ -229,7 +229,7 @@ test('first-time signup callback carries browser-bound continuation through enro
   await ctx.close();
 });
 
-test('signup cancellation clears Path-scoped callback state and permits safe retry; default callback also clears legacy state', async () => {
+test('signup cancellation clears Path-scoped callback state and permits safe retry; default callback clears per-state material', async () => {
   const { context: ctx, page } = await context(), user = await account('signup-cancel');
   const destination = '/app/platform/tenants', oldId = await deepLink(page, destination);
   await page.getByRole('link', { name: 'First time here? Set up your invited account', exact: true }).click();
@@ -253,9 +253,9 @@ test('signup cancellation clears Path-scoped callback state and permits safe ret
   await form.locator('[name=email]').fill(legacyUser.email); await form.locator('[name=password]').fill(password);
   await Promise.all([legacyPage.waitForNavigation({ waitUntil: 'domcontentloaded' }), form.getByRole('button', { name: 'Create account and confirm email', exact: true }).click()]);
   await legacyPage.getByRole('heading', { name: 'Check your email', exact: true }).waitFor();
-  assert.equal((await legacyContext.cookies()).filter(cookie => cookie.name === 'fido_supabase_flow').length, 1);
+  assert.equal((await legacyContext.cookies()).filter(cookie => cookie.name.startsWith('fido_supabase_flow_')).length, 1);
   await legacyPage.goto(legacyUser.callback.toString()); await at(legacyPage, '/app/mfa');
-  assert.equal((await legacyContext.cookies()).some(cookie => cookie.name.startsWith('fido_supabase_flow')), false, 'default callback clears its legacy cookie');
+  assert.equal((await legacyContext.cookies()).some(cookie => cookie.name.startsWith('fido_supabase_flow')), false, 'default callback clears its per-state cookie');
   await finishMfa(legacyPage); assert.equal(currentPath(legacyPage), '/app/platform/waitlist');
   observations.push({ path: 'signup-cancel-safe-retry-and-default-callback', passed: true, callbackCookiesCleared: true, cancelledCallbackStatus: 400 });
   await privateState(legacyPage); await legacyContext.close();

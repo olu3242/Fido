@@ -1,0 +1,258 @@
+{
+  "baseline": {
+    "repository": "olu3242/Fido",
+    "pr": 28,
+    "sha": "0d72059ccd2c6bb4e9d1b561a403f1ce91c808c7"
+  },
+  "supabase": {
+    "projectRef": "liuysrdrxiksfgneprhs",
+    "name": "FIDO AI",
+    "status": "ACTIVE_HEALTHY",
+    "account": "RelayGrid",
+    "urlConfigRead": false,
+    "urlConfigChanged": false,
+    "confirmationTemplateRead": false
+  },
+  "browser": {
+    "available": false,
+    "error": "The browser access host is unavailable",
+    "operator": "Agreed to sign in with approved synthetic test identities",
+    "authenticatedPaths": {
+      "pass": 0,
+      "fail": 0,
+      "blocked": 12
+    },
+    "retry": "Direct visible in-app tab creation also returned browser access host unavailable",
+    "administratorResponse": "Operator will verify/save callback and confirmation template; completion not yet confirmed"
+  },
+  "staging": {
+    "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+    "deploymentId": "dpl_5vph771LAU3dNJrrtuTGKdJPTLSr",
+    "sha": "0d72059ccd2c6bb4e9d1b561a403f1ce91c808c7",
+    "immutableUrl": "https://fido-staging-qv2knjlhn-eduradiusllc.vercel.app",
+    "protection": "Vercel Authentication enabled",
+    "http": [
+      {
+        "path": "/readyz",
+        "status": 200,
+        "body": {
+          "ok": true,
+          "checks": {
+            "database": {
+              "ok": true
+            },
+            "migrations": {
+              "ok": true,
+              "detail": "34 applied"
+            },
+            "worker": {
+              "ok": true,
+              "detail": "cron invocation freshness: last success 55873s ago; window 90000s; schedule 17 7 * * *"
+            },
+            "app_role": {
+              "ok": true,
+              "detail": "request role fido_staging_runtime: member of fido_app only"
+            },
+            "dead_letters": {
+              "ok": true,
+              "detail": "0 job(s) need review"
+            }
+          },
+          "integrations": {
+            "identity": "supabase",
+            "saas_billing": "mock",
+            "email": "mock",
+            "payments": "mock",
+            "signing": "mock",
+            "ai": "mock",
+            "bank_feed": "mock",
+            "storage": "postgres-encrypted",
+            "runtime": "vercel-preview"
+          }
+        }
+      },
+      {
+        "path": "/healthz",
+        "status": 200,
+        "body": {
+          "ok": true,
+          "db": "pg"
+        }
+      },
+      {
+        "path": "/app/sign-in",
+        "status": 200,
+        "brandedSignIn": true,
+        "passwordForm": true
+      }
+    ]
+  },
+  "scheduler": {
+    "historicalLogQuery": "Rejected: Hobby runtime log retention is one hour",
+    "correctedThirtyMinuteQuery": "No matching cron logs",
+    "recurringCadenceCertified": false
+  },
+  "github": {
+    "rulesets": [],
+    "classicMainProtectionViaConnector": "403 integration scope",
+    "classicMainProtectionViaCli": "404 Branch not protected",
+    "settingsChanged": false
+  },
+  "release": {
+    "customerEmail": "mock",
+    "payments": "mock",
+    "signing": "mock",
+    "ai": "mock/off",
+    "pilot": "NO-GO",
+    "production": "NO-GO",
+    "engineering": "GO for synthetic engineering review"
+  },
+  "authProbe": {
+    "recordedAtUtc": "2026-12-18T23:17:48.450Z",
+    "projectRef": "liuysrdrxiksfgneprhs",
+    "settings": {
+      "status": 200,
+      "emailEnabled": true,
+      "signupEnabled": true,
+      "emailConfirmationRequired": true
+    },
+    "callbacks": [
+      {
+        "requestedOrigin": "https://fido-staging-git-feat-b15-hosted-auth-eduradiusllc.vercel.app",
+        "requestedPath": "/app/auth/supabase/callback",
+        "status": 303,
+        "observedRedirect": {
+          "origin": "https://fido-staging-git-feat-b15-hosted-auth-eduradiusllc.vercel.app",
+          "path": "/app/auth/supabase/callback",
+          "queryKeys": [
+            "state"
+          ]
+        },
+        "successfulConfirmationCertified": false,
+        "allowlistConfigurationVerified": false
+      },
+      {
+        "requestedOrigin": "https://fido-staging-git-feat-b16-b20-certification-8ab495-eduradiusllc.vercel.app",
+        "requestedPath": "/app/auth/supabase/callback",
+        "status": 303,
+        "observedRedirect": {
+          "origin": "https://fido-staging-git-feat-b15-hosted-auth-eduradiusllc.vercel.app",
+          "path": "/",
+          "queryKeys": []
+        },
+        "successfulConfirmationCertified": false,
+        "allowlistConfigurationVerified": false
+      }
+    ],
+    "hostedAuthenticatedPathsPassed": 0
+  },
+  "delivery": {
+    "pr": "https://github.com/olu3242/Fido/pull/29",
+    "implementationCommit": "1618a864c64863739d93b811aa47a2078e896005",
+    "browserRegressionCommit": "b9a6789f973b2463a998d99711c47234bb4627f7",
+    "branch": "feat/b16-b20-certification-closure",
+    "configuredPreview": {
+      "id": "dpl_4hZ17KKvqnozhi28BytcoDfCZgVP",
+      "url": "https://fido-staging-iuqd9py0l-eduradiusllc.vercel.app",
+      "alias": "https://fido-staging-git-feat-b16-b20-certification-8ab495-eduradiusllc.vercel.app",
+      "target": null,
+      "identity": "supabase",
+      "email": "mock",
+      "ai": "off",
+      "demoSignin": "off"
+    },
+    "branchOverrides": [
+      "FIDO_DEMO_SIGNIN=off",
+      "FIDO_EMAIL_MODE=mock",
+      "FIDO_AI_MODE=off",
+      "FIDO_SUPABASE_URL=[correct public project URL]",
+      "FIDO_SUPABASE_PUBLISHABLE_KEY=[existing public key; value omitted]"
+    ],
+    "sourcePreview": {
+      "id": "dpl_AWXT9ZUvLLWzJDNP6efhkVsKncs2",
+      "url": "https://fido-staging-r9hbvxg1g-eduradiusllc.vercel.app",
+      "target": null,
+      "state": "READY",
+      "sha": "b9a6789f973b2463a998d99711c47234bb4627f7",
+      "readyHttpStatus": 200,
+      "identity": "supabase",
+      "storage": "postgres-encrypted",
+      "email": "mock",
+      "payments": "mock",
+      "signing": "mock",
+      "ai": "off"
+    }
+  },
+  "recovery": {
+    "environment": "local isolated PG18 / Linux CI PG16; synthetic data only",
+    "localStorage": {
+      "documents": 11,
+      "restoreAndVerifySeconds": 16.559,
+      "ciSeconds": 2.022
+    },
+    "pgStorage": {
+      "documents": 11,
+      "restoreAndVerifySeconds": 34.266,
+      "ciSeconds": 1.804
+    },
+    "hostedCertified": false
+  },
+  "initialRecordedAtUtc": "2026-12-18T23:05:33.798Z",
+  "updatedAtUtc": "2026-12-18T23:22:59.414Z",
+  "ci": {
+    "sourceSha": "b9a6789f973b2463a998d99711c47234bb4627f7",
+    "mergeSha": "27693e78d3600d488358732a957921ecf57d3ec4",
+    "pushRun": 50408718883,
+    "prRun": 50408726528,
+    "application": {
+      "tests": 454,
+      "pass": 454,
+      "fail": 0,
+      "skip": 0
+    },
+    "postgres16": {
+      "tests": 361,
+      "pass": 361,
+      "fail": 0,
+      "skip": 0
+    },
+    "smoke": {
+      "checks": 10,
+      "pass": 10
+    },
+    "jobs": [
+      "test",
+      "dependencies",
+      "secrets",
+      "container",
+      "codeql"
+    ],
+    "allJobs": "success",
+    "sourceAnalysis": {
+      "id": 2440246201,
+      "results": 0,
+      "error": ""
+    },
+    "mergeAnalysis": {
+      "id": 2440246296,
+      "results": 0,
+      "error": ""
+    },
+    "openAlerts": {
+      "source": 0,
+      "merge": 0
+    },
+    "advancedSecurity": {
+      "checkId": 155529963458,
+      "conclusion": "success"
+    },
+    "sourceArtifact": {
+      "id": 17276057378,
+      "digest": "sha256:1cc6c47d5263114e73a14d6b572fbd48202b267542513bd6c32ad7597a5efbbf"
+    },
+    "browserArtifact": {
+      "id": 17277335145,
+      "digest": "sha256:05a1d6179a669996ed85fce1c3d623c876359ba88ccc03edd6a1d190a85bbae8"
+    }
+  }
+}

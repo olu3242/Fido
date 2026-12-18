@@ -80,19 +80,17 @@ async function request(c: SupabaseConfig, path: string, body?: Json, accessToken
         ...(accessToken ? { authorization: 'Bearer ' + accessToken } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (res.status === 429) throw new SupabaseAuthError('rate_limited');
-    if (res.status >= 500) throw new SupabaseAuthError('unavailable');
-    if (!res.ok) {
-      // Read only the provider's documented machine code. Its diagnostic message may
-      // echo request data and must never appear in logs, URLs or Fido's HTML.
-      const failure: unknown = await res.json().catch(() => null);
-      if (record(failure) && failure.code === 'signup_disabled') throw new SupabaseAuthError('signup_disabled');
-      if (record(failure) && failure.code === 'email_not_confirmed') throw new SupabaseAuthError('unverified_email');
-      if (record(failure) && failure.code === 'weak_password') throw new SupabaseAuthError('weak_password');
-      throw new SupabaseAuthError('credentials');
+    if (res.status === 429 || res.status >= 500) {
+      // These statuses need no diagnostic body; release the connection immediately.
+      await res.body?.cancel().catch(() => {});
+      throw new SupabaseAuthError(res.status === 429 ? 'rate_limited' : 'unavailable');
     }
-    if (Number(res.headers.get('content-length') ?? 0) > 131_072) throw new SupabaseAuthError('unavailable');
-    // Bound even a chunked response; malformed provider output never becomes an identity.
+    if (Number(res.headers.get('content-length') ?? 0) > 131_072) {
+      await res.body?.cancel().catch(() => {});
+      throw new SupabaseAuthError('unavailable');
+    }
+    // Bound successful AND error bodies, including chunked responses. Provider errors
+    // can echo credentials too; do not parse them through an unbounded res.json().
     const reader = res.body?.getReader();
     if (!reader) throw new SupabaseAuthError('unavailable');
     const chunks: Uint8Array[] = []; let size = 0;
@@ -100,10 +98,19 @@ async function request(c: SupabaseConfig, path: string, body?: Json, accessToken
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 131_072) { await reader.cancel(); throw new SupabaseAuthError('unavailable'); }
+      if (size > 131_072) { await reader.cancel().catch(() => {}); throw new SupabaseAuthError('unavailable'); }
       chunks.push(value);
     }
-    const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    let value: unknown;
+    try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { value = null; }
+    if (!res.ok) {
+      // Only documented machine codes affect the public response. Diagnostics never
+      // appear in logs, URLs or HTML; malformed errors retain the generic denial.
+      if (record(value) && value.code === 'signup_disabled') throw new SupabaseAuthError('signup_disabled');
+      if (record(value) && value.code === 'email_not_confirmed') throw new SupabaseAuthError('unverified_email');
+      if (record(value) && value.code === 'weak_password') throw new SupabaseAuthError('weak_password');
+      throw new SupabaseAuthError('credentials');
+    }
     if (!record(value)) throw new SupabaseAuthError('unavailable');
     return value;
   } catch (error) {

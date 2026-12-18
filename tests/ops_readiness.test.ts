@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/http/server.ts';
@@ -123,17 +123,54 @@ test('backup → restore into an empty database → verify (real PostgreSQL, shi
   const [{ db }] = await w.db.admin.query(`select current_database() db`);
   const url = (name: string) => { const u = new URL(admin); u.pathname = '/' + name; return u.toString(); };
   const dest = mkdtempSync(join(tmpdir(), 'fido-backup-'));
-  const out = execFileSync('scripts/backup.sh', [dest], { env: { ...process.env, DATABASE_URL: url(db), FIDO_STORAGE_DIR: w.storageDir }, encoding: 'utf8' }).trim();
+  const bash = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git/bin/bash.exe') : 'bash';
+  if (spawnSync(bash, ['--version']).status !== 0) { t.skip('needs Bash for the shipped recovery scripts'); return; }
+  const env = { ...process.env, FIDO_STORAGE: 'local', DATABASE_URL: url(db), FIDO_STORAGE_DIR: w.storageDir };
+  const out = execFileSync(bash, ['scripts/backup.sh', dest], { env, encoding: 'utf8' }).trim();
+  const second = execFileSync(bash, ['scripts/backup.sh', dest], { env, encoding: 'utf8' }).trim();
+  assert.notEqual(out, second, 'separate backups never overwrite a recovery point');
+  const failedBackup = spawnSync(bash, ['scripts/backup.sh', dest], { env: { ...env, FIDO_STORAGE_DIR: join(dest, 'missing-store') }, encoding: 'utf8' });
+  assert.notEqual(failedBackup.status, 0, 'archive failure must fail the backup');
+  assert.equal(failedBackup.stdout.trim(), '', 'an incomplete backup never reports a usable recovery point');
+  if (process.platform !== 'win32') assert.equal(statSync(out).mode & 0o077, 0, 'backups are private to the operator');
   assert.deepEqual(readdirSync(out).sort(), ['SHA256SUMS', 'db.dump', 'storage.tgz']);
   assert.ok(statSync(join(out, 'db.dump')).size > 10_000);
   const target = db + '_restored';
   const restoredStore = mkdtempSync(join(tmpdir(), 'fido-restored-'));
   await w.db.admin.query(`create database ${target}`);
-  const r = spawnSync('scripts/restore.sh', [out], { env: { ...process.env, DATABASE_URL: url(target), FIDO_STORAGE_DIR: restoredStore }, encoding: 'utf8' });
+  const restoreEnv = { ...env, DATABASE_URL: url(target), FIDO_STORAGE_DIR: restoredStore };
+  const restore = (overrides: NodeJS.ProcessEnv = {}) => spawnSync(bash, ['scripts/restore.sh', out], { env: { ...restoreEnv, ...overrides }, encoding: 'utf8' });
+  const blank = await openPg(url(target));
+  try {
+    // A storage mistake must be rejected before any database schema is restored.
+    const sentinel = join(restoredStore, 'keep.txt');
+    writeFileSync(sentinel, 'existing synthetic document');
+    const occupiedStorage = restore();
+    assert.notEqual(occupiedStorage.status, 0);
+    assert.match(occupiedStorage.stderr, /Recovery storage directory must be empty/);
+    assert.equal(readFileSync(sentinel, 'utf8'), 'existing synthetic document');
+    assert.equal((await blank.admin.query(`select to_regclass('matters') m`))[0].m, null);
+    rmSync(sentinel);
+    const wrongMode = restore({ FIDO_STORAGE: 'pg' });
+    assert.notEqual(wrongMode.status, 0);
+    assert.match(wrongMode.stderr, /Local backup requires FIDO_STORAGE=local/);
+    // A function-only target is not empty either; no partial restore may be attempted.
+    await blank.admin.query(`create function recovery_sentinel() returns integer language sql as 'select 42'`);
+    const occupiedDb = restore();
+    assert.notEqual(occupiedDb.status, 0);
+    assert.match(occupiedDb.stderr, /Recovery database must be empty/);
+    assert.equal((await blank.admin.query(`select recovery_sentinel() n`))[0].n, 42);
+    assert.equal((await blank.admin.query(`select to_regclass('matters') m`))[0].m, null);
+    await blank.admin.query(`drop function recovery_sentinel()`);
+  } finally { await blank.close(); }
+  const restoreStarted = performance.now();
+  const r = restore();
+  const recoverySeconds = Number(((performance.now() - restoreStarted) / 1000).toFixed(3));
   assert.equal(r.status, 0, r.stderr);
   const report = JSON.parse(r.stdout.slice(r.stdout.indexOf('{')));
   assert.equal(report.ok, true);
   assert.equal(report.storage_checked, true);
+  t.diagnostic(JSON.stringify({ scope: 'local synthetic drill; hosted RTO/RPO not certified', storage: 'local', restore_and_verification_seconds: recoverySeconds, documents_checked: report.documents_checked }));
   const original = await OPS.verifyIntegrity(w.db);
   assert.deepEqual(report.counts, original.counts, 'restored row counts equal the source');
   // The restored database keeps its RLS: the app role still sees only one firm's rows.
@@ -143,8 +180,8 @@ test('backup → restore into an empty database → verify (real PostgreSQL, shi
     assert.deepEqual(seen.map(x => x.firm_id), [firm('cedar')]);
   } finally { await rdb.close(); }
   // Tampered backup is refused before anything is restored.
-  execFileSync('sh', ['-c', `printf x >> "${join(out, 'storage.tgz')}"`]);
-  const t2 = spawnSync('scripts/restore.sh', [out], { env: { ...process.env, DATABASE_URL: url(target), FIDO_STORAGE_DIR: restoredStore }, encoding: 'utf8' });
+  appendFileSync(join(out, 'storage.tgz'), 'x');
+  const t2 = restore();
   assert.notEqual(t2.status, 0);
   rmSync(dest, { recursive: true, force: true }); rmSync(restoredStore, { recursive: true, force: true });
 });

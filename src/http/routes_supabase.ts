@@ -173,12 +173,12 @@ export async function handleSupabaseRoutes(c: SupabaseRouteContext, h: SupabaseR
       }
       const start = createPkceStart(), origin = callbackOrigin(req, h);
       const callback = new URL(CALLBACK, origin); callback.searchParams.set('state', start.state);
-      if (continuation && (req.headers.cookie ?? '').split(';').filter(v => v.trim().startsWith(SUPABASE_FLOW_COOKIE + '_')).length >= 8)
+      if ((req.headers.cookie ?? '').split(';').filter(v => /^fido_supabase_flow(?:_[A-Za-z0-9_-]{43})?=/.test(v.trim())).length >= 8)
         throw new SupabaseAuthError('rate_limited');
       const flow: Flow = { state: start.state, verifier: start.verifier, email, persona, continuation, origin, provider: h.config.url, expires: Date.now() + FLOW_TTL };
       const result = await beginSignup(h.config, email, password, callback.toString(), start.challenge);
       if (result.kind === 'verified') await complete(result.identity, persona);
-      else reply(200, 'Check your email', supabaseConfirmationPage(persona, continuation), { 'set-cookie': flowCookie(seal(JSON.stringify(flow), FLOW_AAD), h.secure(req), FLOW_TTL / 1000, continuation ? start.state : undefined) });
+      else reply(200, 'Check your email', supabaseConfirmationPage(persona, continuation), { 'set-cookie': flowCookie(seal(JSON.stringify(flow), FLOW_AAD), h.secure(req), FLOW_TTL / 1000, start.state) });
     }
   } catch (error) {
     const e = errorResponse(error);

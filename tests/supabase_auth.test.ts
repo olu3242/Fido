@@ -17,7 +17,7 @@ const accessToken = [Buffer.from('{"alg":"none"}').toString('base64url'), Buffer
   sub: otherSubject, email: 'forged@synthetic.example', role: 'service_role', user_metadata: { platform_admin: true },
 })).toString('base64url'), randomBytes(12).toString('base64url')].join('.');
 const refreshToken = randomBytes(40).toString('base64url');
-type Mode = 'ok' | 'unconfirmed' | 'wrong_email' | 'wrong_id' | 'user_denied' | 'rate' | 'redirect' | 'signup' | 'broken' | 'missing_token' | 'weak_password' | 'signup_disabled';
+type Mode = 'ok' | 'unconfirmed' | 'wrong_email' | 'wrong_id' | 'user_denied' | 'rate' | 'redirect' | 'signup' | 'broken' | 'missing_token' | 'weak_password' | 'signup_disabled' | 'large_success' | 'large_error' | 'large_chunked_error' | 'malformed_error';
 let mode: Mode = 'ok', config: SupabaseConfig, issuer: Server, app: Server, base: string;
 let requests: { path: string; method: string; body: Record<string, unknown>; authorization?: string; apikey?: string }[] = [];
 let complete: { identity: VerifiedIdentity; persona?: string }[] = [], allowRequests: string[] = [], allowResult = true;
@@ -50,6 +50,13 @@ before(async () => {
       authorization: req.headers.authorization, apikey: String(req.headers.apikey ?? '') });
     if (mode === 'redirect') { res.writeHead(302, { location: '/credential-sink' }); res.end(); return; }
     if (mode === 'rate') { send(res, 429, { message: accessToken + password }); return; }
+    if (mode === 'large_success' || mode === 'large_error' || mode === 'large_chunked_error') {
+      const body = JSON.stringify({ code: 'weak_password', diagnostic: password + 'x'.repeat(131_073) });
+      res.writeHead(mode === 'large_success' ? 200 : 400, { 'content-type': 'application/json',
+        ...(mode === 'large_chunked_error' ? {} : { 'content-length': Buffer.byteLength(body) }) });
+      res.write(body.slice(0, 100)); res.end(body.slice(100)); return;
+    }
+    if (mode === 'malformed_error') { res.writeHead(400); res.end('not JSON: ' + password); return; }
     if (mode === 'broken') { res.writeHead(200); res.end('not JSON: ' + accessToken); return; }
     if (mode === 'weak_password' || mode === 'signup_disabled') { send(res, mode === 'signup_disabled' ? 403 : 422, { code: mode, message: accessToken + password }); return; }
     if (url.pathname === '/auth/v1/user') {
@@ -93,7 +100,7 @@ function post(path: string, over: Record<string, string> = {}, headers: Record<s
     body: new URLSearchParams({ ft: formToken(), email, password, ...over }) });
 }
 function flowCookie(response: Response): string {
-  return response.headers.getSetCookie().find(v => v.startsWith(SUPABASE_FLOW_COOKIE + '='))!.split(';')[0];
+  return response.headers.getSetCookie().find(v => v.startsWith(SUPABASE_FLOW_COOKIE + '_'))!.split(';')[0];
 }
 /** Provider output may supply query state, never the network destination of this test client. */
 function fetchCallback(value: string | URL, suppliedCookie?: string): Promise<Response> {
@@ -173,6 +180,19 @@ test('provider rate limits, malformed bodies and redirects fail with sanitized e
     });
   }
   assert.equal(requests.some(r => r.path.includes('credential-sink')), false);
+});
+
+test('provider error bodies obey the same size bound as successful responses and remain sanitized', async () => {
+  for (const fixture of ['large_success', 'large_error', 'large_chunked_error'] as const) {
+    mode = fixture;
+    await assert.rejects(passwordSignIn(config, email, password), error => {
+      assert.ok(error instanceof SupabaseAuthError); assert.equal(error.code, 'unavailable');
+      assert.equal(String(error).includes(password), false); return true;
+    });
+  }
+  mode = 'malformed_error';
+  await assert.rejects(passwordSignIn(config, email, password), { code: 'credentials' });
+  assert.equal(complete.length, 0);
 });
 
 test('signup sends only email/password and S256 challenge; immediate sessions also require authoritative verification', async () => {
@@ -318,4 +338,45 @@ test('provider failures and unsafe completion redirects never expose credentials
     const unsafe = await post('/app/auth/supabase/sign-in');
     assert.equal(unsafe.status, 400); assert.equal(unsafe.headers.get('set-cookie'), null); await assertNoProviderSecrets(unsafe);
   }
+});
+
+
+test('ordinary signup tabs keep independent PKCE state without protected destinations', async () => {
+  mode = 'signup';
+  const first = await post('/app/auth/supabase/sign-up'), firstCookie = flowCookie(first), firstCallback = new URL(signupRedirect);
+  const second = await post('/app/auth/supabase/sign-up', {}, { cookie: firstCookie });
+  const secondCookie = flowCookie(second), secondCallback = new URL(signupRedirect);
+  assert.notEqual(firstCookie.split('=')[0], secondCookie.split('=')[0]);
+  assert.equal(firstCallback.searchParams.get('state'), firstCookie.split('=')[0].slice((SUPABASE_FLOW_COOKIE + '_').length));
+  const bothCookies = firstCookie + '; ' + secondCookie;
+  mode = 'ok';
+  for (const [callback, cookie, other] of [[firstCallback, firstCookie, secondCookie], [secondCallback, secondCookie, firstCookie]] as const) {
+    callback.searchParams.set('code', randomBytes(24).toString('base64url'));
+    const response = await fetchCallback(callback, bothCookies);
+    assert.equal(response.status, 303);
+    assert.ok(response.headers.getSetCookie().some(value => value.startsWith(cookie.split('=')[0] + '=;')));
+    assert.equal(response.headers.getSetCookie().some(value => value.startsWith(other.split('=')[0] + '=;')), false);
+  }
+  assert.equal(complete.length, 2);
+});
+
+test('ordinary signup caps pending flows before contacting the provider', async () => {
+  mode = 'signup';
+  const cookies = Array.from({ length: 8 }, () => SUPABASE_FLOW_COOKIE + '_' + createPkceStart().state + '=pending').join('; ');
+  const response = await post('/app/auth/supabase/sign-up', {}, { cookie: cookies });
+  assert.equal(response.status, 429); assert.equal(requests.length, 0); assert.equal(complete.length, 0);
+});
+
+test('legacy shared PKCE cookies remain accepted and are cleared at both historical paths', async () => {
+  const state = createPkceStart();
+  const cookie = SUPABASE_FLOW_COOKIE + '=' + seal(JSON.stringify({ state: state.state, verifier: state.verifier,
+    email, origin: base, provider: config.url, expires: Date.now() + 30_000 }), 'fido:supabase-pkce:v1');
+  const callback = new URL('/app/auth/supabase/callback', base);
+  callback.searchParams.set('state', state.state); callback.searchParams.set('code', randomBytes(24).toString('base64url'));
+  const response = await fetchCallback(callback, cookie);
+  assert.equal(response.status, 303);
+  const cleared = response.headers.getSetCookie().filter(value => value.startsWith(SUPABASE_FLOW_COOKIE + '=;'));
+  assert.equal(cleared.length, 2);
+  assert.ok(cleared.some(value => value.includes('Path=/app;')));
+  assert.ok(cleared.some(value => value.includes('Path=/app/auth/supabase;')));
 });

@@ -26,9 +26,10 @@ export const proposalHash = (agent: string, version: string, p: Pick<Proposal, '
 
 // ---------- registry, evaluation, release gate ----------
 export async function syncAgents(db: Db) {
-  for (const a of AGENTS) await db.admin.query(`insert into agents(key, name, purpose, tools, triggers, proposal_kinds, version) values ($1,$2,$3,$4,$5,$6,$7)
+  for (const a of AGENTS) await db.admin.query(`with gate as materialized (select pg_advisory_xact_lock(hashtextextended($8, 0)))
+    insert into agents(key, name, purpose, tools, triggers, proposal_kinds, version) select $1,$2,$3,$4,$5,$6,$7 from gate
     on conflict (key) do update set name = excluded.name, purpose = excluded.purpose, tools = excluded.tools, triggers = excluded.triggers, proposal_kinds = excluded.proposal_kinds, version = excluded.version`,
-    [a.key, a.name, a.purpose, a.tools, a.triggers, a.kinds, a.version]);
+    [a.key, a.name, a.purpose, a.tools, a.triggers, a.kinds, a.version, `fido:agent-release:${a.key}`]);
 }
 /** Runs every agent's evaluation cases against stub tools and records the results for the release gate. */
 export async function evaluateAll(db: Db, defs: AgentDef[] = AGENTS) {
@@ -43,7 +44,8 @@ export async function evaluateAll(db: Db, defs: AgentDef[] = AGENTS) {
       passed = c.check(ps) && ps.every(p => a.kinds.includes(p.kind));
       detail = { proposals: ps.length, calls };
     } catch (e) { detail = { error: (e as Error).message }; }
-    await db.admin.query(`insert into agent_evals(id, agent_key, version, case_key, passed, detail) values ($1,$2,$3,$4,$5,$6)`, [randomUUID(), a.key, a.version, c.key, passed, JSON.stringify(detail)]);
+    await db.admin.query(`with gate as materialized (select pg_advisory_xact_lock(hashtextextended($7, 0)))
+      insert into agent_evals(id, agent_key, version, case_key, passed, detail) select $1,$2,$3,$4,$5,$6 from gate`, [randomUUID(), a.key, a.version, c.key, passed, JSON.stringify(detail), `fido:agent-release:${a.key}`]);
     out.push({ agent: a.key, case: c.key, passed });
   }
   return out;
@@ -59,10 +61,29 @@ export async function releaseGate(db: Db): Promise<Set<string>> {
   return ok;
 }
 
+/** Dispatch permission can be withdrawn while a job or proposal waits for a person/model. */
+async function hasCurrentRelease(q: Q, key: string): Promise<boolean> {
+  // Shared through publication/effect commit; authoritative registry/evaluation writes take
+  // the exclusive lock. A newer failure cannot slip between this check and its effect.
+  await q.query(`select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, [`fido:agent-release:${key}`]);
+  const a = agentByKey(key);
+  if (!a?.evals.length) return false;
+  const rows = await q.query(`select distinct on (e.case_key) e.case_key, e.passed from agent_evals e
+    join agents a on a.key = e.agent_key and a.version = e.version
+    where a.key = $1 and a.version = $2 order by e.case_key, e.run_at desc`, [key, a.version]);
+  const latest = new Map(rows.map(e => [e.case_key, e.passed]));
+  return a.evals.every(c => latest.get(c.key) === true);
+}
+
 // ---------- dispatch ----------
 export async function emitDaily(db: Db, date: string) {
-  await db.admin.query(`insert into outbox(firm_id, topic, subject_id) select f.id, 'schedule.daily', $1 from firms f
-    where f.status = 'active' and not exists (select 1 from outbox o where o.firm_id = f.id and o.topic = 'schedule.daily' and o.subject_id = $1)`, [date]);
+  // The lock and existence check must share a transaction. Separate autocommit invocations can
+  // both observe an absent event and dispatch duplicate scheduled work for the same firm/day.
+  await db.tx({ firmId: null, worker: true }, async q => {
+    await q.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`fido:schedule.daily:${date}`]);
+    await q.query(`insert into outbox(firm_id, topic, subject_id) select f.id, 'schedule.daily', $1 from firms f
+      where f.status = 'active' and not exists (select 1 from outbox o where o.firm_id = f.id and o.topic = 'schedule.daily' and o.subject_id = $1)`, [date]);
+  });
 }
 export async function dispatch(db: Db, limit = 500) {
   const gate = await releaseGate(db);
@@ -162,6 +183,7 @@ async function currentRun(q: Q, job: any, key: string, lock = false) {
   const [f] = await q.query(`select status, agents_paused_at from firms where id = app_firm()${lock ? ' for share' : ''}`);
   if (!f || !['active', 'onboarding'].includes(f.status)) throw new RunStopped('firm is no longer active');
   if (f.agents_paused_at) throw new RunStopped('firm paused agents', true);
+  if (!await hasCurrentRelease(q, key)) throw new RunStopped('agent release gate no longer passes');
   const [fa] = await q.query(`select enabled, revoked_at from firm_agents where firm_id = app_firm() and agent_key = $1${lock ? ' for share' : ''}`, [key]);
   if (!fa || !fa.enabled || fa.revoked_at) throw new RunStopped('agent revoked or disabled for this firm');
   const [j] = await q.query(`select status, attempts, lease_owner, locked_until > clock_timestamp() valid_lease from jobs where id = $1${lock ? ' for update' : ''}`, [job.id]);
@@ -203,6 +225,7 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
   const end = (outcome: string, error?: string) => db.admin.query(`update agent_runs set finished_at = now(), outcome = $2, error = $3 where id = $1`, [runId, outcome, error ?? null]);
   let timer: any;
   try {
+    await firmTx(db, job.firm_id, q => currentRun(q, job, a.key));
     const event: AgentEvent = job.payload.event;
     const ps = await Promise.race([a.run({ event, tools, model: m }), new Promise<never>((_, rej) => { timer = setTimeout(() => { active = false; rej(Object.assign(new Error('agent run timed out'), { timeout: true })); }, o.timeoutMs ?? 10_000); })]);
     clearTimeout(timer);
@@ -299,6 +322,12 @@ export async function reviewQueue(q: Q, a: Actor) {
 }
 /** Approve executes the deterministic command as the approving person; the agent's provenance is recorded. */
 export async function decide(q: Q, a: Actor, blobs: BlobStore, proposalId: string, decision: 'approve' | 'reject', expectedHash: string, note = ''): Promise<{ receipt: any; message?: Message | null }> {
+  const [candidate] = await q.query(`select * from agent_proposals where id = $1`, [proposalId]);
+  if (!candidate) throw new Forbidden('Proposal not available.');
+  // Match pause/revocation's lock order (governance before proposals), and retain these locks
+  // while the approving person's command awaits database/storage work.
+  const [f] = await q.query(`select agents_paused_at from firms where id = app_firm() for share`);
+  const [fa] = await q.query(`select revoked_at, enabled from firm_agents where agent_key = $1 for share`, [candidate.agent_key]);
   const [p] = await q.query(`select * from agent_proposals where id = $1 for update`, [proposalId]);
   if (!p) throw new Forbidden('Proposal not available.');
   if (!p.reviewer_roles.some((r: string) => a.roles.includes(r as any))) throw new Forbidden('This proposal is reviewed by another role.');
@@ -309,20 +338,23 @@ export async function decide(q: Q, a: Actor, blobs: BlobStore, proposalId: strin
     await audit(q, a, 'agent.proposal_rejected', 'agent_proposal', proposalId, p.matter_id, { agent: p.agent_key, kind: p.kind });
     return { receipt: { rejected: true } };
   }
-  const [f] = await q.query(`select agents_paused_at from firms where id = app_firm()`);
   if (f.agents_paused_at) throw new Conflict('Agents are paused for this firm. Resume them, or do the work manually.');
   const invalidate = async (why: string) => {
     await q.query(`update agent_proposals set status = 'invalidated', status_reason = $2 where id = $1`, [proposalId, why]);
     await audit(q, a, 'agent.proposal_invalidated', 'agent_proposal', proposalId, p.matter_id, { agent: p.agent_key, reason: why });
     throw new Stale(`This proposal is out of date: ${why}.`);
   };
-  const [fa] = await q.query(`select revoked_at, enabled from firm_agents where agent_key = $1`, [p.agent_key]);
   if (!fa || fa.revoked_at || !fa.enabled) await invalidate('the agent was revoked');
+  if (!await hasCurrentRelease(q, p.agent_key)) await invalidate('the agent release gate no longer passes');
   const [agent] = await q.query(`select version from agents where key = $1`, [p.agent_key]);
-  if (agent.version !== p.agent_version) await invalidate('the agent version changed');
+  if (!agent || agent.version !== p.agent_version) await invalidate('the agent version changed');
+  if (p.matter_id) {
+    const [m] = await q.query(`select restricted from matters where id = $1 for update`, [p.matter_id]);
+    if (!m || m.restricted) await invalidate('the matter is no longer available to agents');
+  }
   for (const e of p.evidence as { document_id: string; revision: number }[]) {
-    const [d] = await q.query(`select current_revision from documents where id = $1`, [e.document_id]);
-    if (!d || d.current_revision !== e.revision) await invalidate('its source document has a newer revision');
+    const [d] = await q.query(`select current_revision, purged_at from documents where id = $1 for share`, [e.document_id]);
+    if (!d || d.purged_at || d.current_revision !== e.revision) await invalidate('its source document is unavailable or has a newer revision');
   }
   if (!EXECUTABLE.includes(p.kind) && !['conflict_summary', 'document_summary', 'compliance_flag', 'insight', 'mapping_suggestion', 'onboarding_checklist'].includes(p.kind)) throw new Invalid('Unknown proposal kind.');
   await q.query(`update agent_proposals set status = 'approved', decided_by = $2, decided_hash = $3, decided_at = now() where id = $1`, [proposalId, a.id, p.proposal_hash]);

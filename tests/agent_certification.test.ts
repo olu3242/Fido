@@ -7,7 +7,8 @@ import * as O from '../src/workflow/ops.ts';
 import * as R from '../src/workspaces/read.ts';
 import { mockModel, type Model } from '../src/agents/model.ts';
 import { matter, person, sess, world, type World } from './helpers.ts';
-import type { Q } from '../src/db/client.ts';
+import type { Db, Q } from '../src/db/client.ts';
+import { AGENTS } from '../src/agents/registry.ts';
 
 let w: World;
 before(async () => { w = await world(); await AR.evaluateAll(w.db); });
@@ -113,4 +114,133 @@ test('provider completion after timeout records billable usage without publishin
   assert.ok(usage && usage.input_tokens > 0 && usage.output_tokens > 0 && Number(usage.cost_micros) > 0, 'late usage is charged to the run and budget');
   assert.equal(await count(job), 0);
   assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'queued');
+});
+
+
+async function failDocumentGate() {
+  await w.db.admin.query(`insert into agent_evals(id, agent_key, version, case_key, passed)
+    select gen_random_uuid(), key, version, 'injection', false from agents where key = 'document'`);
+}
+const accept = (p: any) => run('lee', (q, a) => AR.decide(q, a, w.blobs, p.id, 'approve', p.proposal_hash));
+
+test('a queued job withdrawn by the evaluation gate never calls its model', async () => {
+  const job = await documentJob('Queued evaluation boundary');
+  let calls = 0;
+  await failDocumentGate();
+  try {
+    await AR.runJob(w.db, w.blobs, job, { model: { ...mockModel, async complete(task, data) { calls++; return mockModel.complete(task, data); } } });
+    assert.equal(calls, 0, 'withdrawn evaluations prevent model execution, not only dispatch');
+    assert.equal(await count(job), 0);
+    assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'cancelled');
+  } finally { await AR.evaluateAll(w.db); }
+});
+
+test('an evaluation failure during a model call prevents publication', async () => {
+  const job = await documentJob('In-flight evaluation boundary'), blocked = blockedModel();
+  const running = AR.runJob(w.db, w.blobs, job, { model: blocked.model });
+  await waitForModel(blocked, running);
+  try {
+    await failDocumentGate();
+    blocked.release(); await running;
+    assert.equal(await count(job), 0, 'the dispatch gate is checked again at publication');
+    assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'cancelled');
+  } finally { blocked.release(); await running; await AR.evaluateAll(w.db); }
+});
+
+test('an evaluation failure invalidates a published proposal before human acceptance', async () => {
+  const job = await documentJob('Acceptance evaluation boundary');
+  await AR.runJob(w.db, w.blobs, job);
+  const p = await one('select * from agent_proposals where job_id = $1', [job.id]);
+  assert.ok(p);
+  await failDocumentGate();
+  try {
+    await assert.rejects(accept(p), (e: any) => e.status === 409);
+    const row = await one('select status, receipt from agent_proposals where id = $1', [p.id]);
+    assert.equal(row.status, 'invalidated');
+    assert.equal(row.receipt, null);
+    assert.equal(Number((await one(`select count(*) n from audit_events where action = 'agent.proposal_invalidated' and subject_id = $1`, [p.id])).n), 1);
+  } finally { await AR.evaluateAll(w.db); }
+});
+
+test('making a matter restricted invalidates agent proposals even for its assigned reviewer', async () => {
+  const job = await documentJob('Restricted acceptance boundary');
+  await AR.runJob(w.db, w.blobs, job);
+  const p = await one('select * from agent_proposals where job_id = $1', [job.id]);
+  await w.db.admin.query('update matters set restricted = true where id = $1', [matter('m1004')]);
+  try {
+    assert.equal((await run('lee', q => q.query('select id from agent_proposals where id = $1', [p.id]))).length, 1, 'reviewer still has matter access');
+    await assert.rejects(accept(p), (e: any) => e.status === 409);
+    assert.equal((await one('select status from agent_proposals where id = $1', [p.id])).status, 'invalidated');
+  } finally { await w.db.admin.query('update matters set restricted = false where id = $1', [matter('m1004')]); }
+});
+
+test('purging a source document invalidates its proposal without changing the revision', async () => {
+  const job = await documentJob('Purged source boundary');
+  await AR.runJob(w.db, w.blobs, job);
+  const p = await one('select * from agent_proposals where job_id = $1', [job.id]);
+  const id = p.evidence[0].document_id;
+  await w.db.admin.query('update documents set purged_at = now() where id = $1', [id]);
+  try {
+    await assert.rejects(accept(p), (e: any) => e.status === 409);
+    assert.equal((await one('select status from agent_proposals where id = $1', [p.id])).status, 'invalidated');
+  } finally { await w.db.admin.query('update documents set purged_at = null where id = $1', [id]); }
+});
+
+
+test('overlapping scheduler invocations emit one daily event per active firm and day', async () => {
+  // PostgreSQL uses independent pooled connections. Delay the insert after NOT EXISTS so all
+  // competing snapshots overlap; the embedded engine serializes its single connection.
+  if (w.db.kind === 'pg') await w.db.exec(`create function certification_daily_delay() returns trigger language plpgsql as $$
+    begin if new.topic = 'schedule.daily' then perform pg_sleep(0.1); end if; return new; end $$;
+    create trigger certification_daily_delay before insert on outbox for each row execute function certification_daily_delay();`);
+  try {
+    await Promise.all(Array.from({ length: 8 }, () => AR.emitDaily(w.db, '2099-06-16')));
+    await AR.emitDaily(w.db, '2099-06-16');
+    const firms = await w.db.admin.query(`select id from firms where status = 'active'`);
+    const events = await w.db.admin.query(`select firm_id, count(*)::int n from outbox
+      where topic = 'schedule.daily' and subject_id = '2099-06-16' group by firm_id`);
+    assert.equal(events.length, firms.length, 'every active firm receives its scheduled event');
+    assert.ok(events.every(e => e.n === 1), 'overlap and replay must not create duplicate daily events');
+    await AR.emitDaily(w.db, '2099-06-17');
+    assert.equal(Number((await one(`select count(*) n from outbox where topic = 'schedule.daily' and subject_id = '2099-06-17'`)).n), firms.length, 'next day is emitted independently');
+  } finally {
+    if (w.db.kind === 'pg') await w.db.exec('drop trigger certification_daily_delay on outbox; drop function certification_daily_delay();');
+  }
+});
+
+
+test('evaluation withdrawal cannot pass an acceptance that holds its current release authorization', async t => {
+  if (w.db.kind !== 'pg') { t.skip('requires independent PostgreSQL transactions'); return; }
+  const job = await documentJob('Serialized acceptance boundary');
+  await AR.runJob(w.db, w.blobs, job);
+  const p = await one('select * from agent_proposals where job_id = $1', [job.id]);
+  let ready!: () => void, release!: () => void;
+  const checked = new Promise<void>(r => { ready = r; });
+  const wait = new Promise<void>(r => { release = r; });
+  const guarded: Db = { ...w.db, tx: (ctx, fn) => w.db.tx(ctx, q => fn({ query: async (sql, params) => {
+    if (sql.includes("update agent_proposals set status = 'approved'")) { ready(); await wait; }
+    return q.query(sql, params);
+  } })) };
+  const accepting = W.inCommand(guarded, sess('lee'), async q => AR.decide(q, (await R.loadActor(q, person('lee')))!, w.blobs, p.id, 'approve', p.proposal_hash));
+  await Promise.race([checked, accepting.then(() => { throw new Error('Acceptance ended before the effect boundary'); })]);
+  const a = AGENTS.find(a => a.key === 'document')!;
+  let withdrawn = false;
+  const withdrawal = AR.evaluateAll(w.db, [{ ...a, evals: a.evals.map(c => ({ ...c, check: () => false })) }]).then(() => { withdrawn = true; });
+  try {
+    // A waiting exclusive advisory lock proves that the writer reached the locked boundary.
+    // Looking only at a short delay could falsely pass if the evaluator had not started yet.
+    let waiting = false;
+    for (let i = 0; i < 100; i++) {
+      waiting = (await w.db.admin.query(`select 1 from pg_locks where locktype = 'advisory' and not granted
+        and database = (select oid from pg_database where datname = current_database()) limit 1`)).length > 0;
+      if (waiting || withdrawn) break;
+      await new Promise(r => setTimeout(r, 10));
+    }
+    assert.equal(withdrawn, false, 'a newer evaluation cannot commit between authorization and effect');
+    assert.equal(waiting, true, 'evaluator is serialized by the current authorization transaction');
+  } finally {
+    release(); await accepting; await withdrawal;
+    await AR.evaluateAll(w.db);
+  }
+  assert.equal((await one('select status from agent_proposals where id = $1', [p.id])).status, 'executed', 'effect is ordered before the later withdrawal');
 });
