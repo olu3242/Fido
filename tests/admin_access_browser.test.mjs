@@ -138,7 +138,7 @@ test('actual signup form preserves Origin through provider errors and retry whil
   assert.equal(completed.referrerPolicy, 'same-origin');
   assert.equal(signupRequests, callsBefore + 2);
   await page.getByRole('heading', { name: 'Check your email', exact: true }).waitFor();
-  const flow = (await context.cookies()).find(cookie => cookie.name === 'fido_supabase_flow');
+  const flow = (await context.cookies()).find(cookie => /^fido_supabase_flow_[A-Za-z0-9_-]{43}$/.test(cookie.name));
   assert.ok(flow); assert.equal(flow.httpOnly, true); assert.equal(flow.path, '/app', 'logout and cancellation must receive pending callback state');
   assert.equal((await context.cookies()).some(cookie => cookie.name === 'fido_session'), false, 'confirmation does not create a Fido session');
   assert.equal((await w.db.admin.query('select bound_at from platform_access_approvals where email_norm = $1', [signupEmail]))[0].bound_at, null);
