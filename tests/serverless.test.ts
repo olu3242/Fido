@@ -265,14 +265,22 @@ test('backup → restore → verify with documents in the database (Vercel stora
   await seed(db, pgEncryptedStore(db));
   const dest = mkdtempSync(join(tmpdir(), 'fido-vbackup-'));
   const env = { ...process.env, FIDO_STORAGE: 'pg', FIDO_STORAGE_DIR: '' };
-  const out = execFileSync('scripts/backup.sh', [dest], { env: { ...env, DATABASE_URL: url }, encoding: 'utf8' }).trim();
+  const bash = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git/bin/bash.exe') : 'bash';
+  if (spawnSync(bash, ['--version']).status !== 0) { await db.close(); t.skip('needs Bash for the shipped recovery scripts'); return; }
+  const out = execFileSync(bash, ['scripts/backup.sh', dest], { env: { ...env, DATABASE_URL: url }, encoding: 'utf8' }).trim();
   assert.deepEqual(readdirSync(out).sort(), ['SHA256SUMS', 'db.dump'], 'documents travel inside the dump; the key does not');
   const target = (await freshUrl())!;
-  const r = spawnSync('scripts/restore.sh', [out], { env: { ...env, DATABASE_URL: target }, encoding: 'utf8' });
+  const wrongMode = spawnSync(bash, ['scripts/restore.sh', out], { env: { ...env, DATABASE_URL: target, FIDO_STORAGE: 'local' }, encoding: 'utf8' });
+  assert.notEqual(wrongMode.status, 0);
+  assert.match(wrongMode.stderr, /Database-only backup requires FIDO_STORAGE=pg/);
+  const restoreStarted = performance.now();
+  const r = spawnSync(bash, ['scripts/restore.sh', out], { env: { ...env, DATABASE_URL: target }, encoding: 'utf8' });
+  const recoverySeconds = Number(((performance.now() - restoreStarted) / 1000).toFixed(3));
   assert.equal(r.status, 0, r.stderr);
   const report = JSON.parse(r.stdout.slice(r.stdout.indexOf('{')));
   assert.equal(report.ok, true);
   assert.ok(report.documents_checked > 0 && report.storage_checked);
+  t.diagnostic(JSON.stringify({ scope: 'local synthetic drill; hosted RTO/RPO not certified', storage: 'pg', restore_and_verification_seconds: recoverySeconds, documents_checked: report.documents_checked }));
   // Without the storage key the restored documents do not open.
   const wrong = spawnSync('node', ['scripts/verify.ts'], { env: { ...env, DATABASE_URL: target, FIDO_STORAGE_KEY: Buffer.alloc(32, 7).toString('base64') }, encoding: 'utf8' });
   assert.notEqual(wrong.status, 0);

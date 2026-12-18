@@ -14,16 +14,18 @@ If the public key is already saved under `FIDO_SUPABASE_PUBLISHABLE_KEY` or `SUP
 
 The script checks the exact HTTPS project, Email provider and required email confirmation before updating only `FIDO_SUPABASE_URL`, `FIDO_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_ANON_KEY` in ignored `.env.local`. It preserves unrelated entries. Use `-CheckOnly` to validate without saving.
 
-Push the completed `feat/admin-access-persona-wiring` branch to the repository connected to `fido-staging` before uploading branch-specific environment variables. Vercel rejects an override for a branch it cannot find. The script checks `origin` for that exact branch before making any environment upload.
+Push the completed dedicated implementation branch to the repository connected to `fido-staging` before uploading branch-specific environment variables. Vercel rejects an override for a branch it cannot find. The script checks `origin` for that exact branch before making any environment upload.
 
 To also configure the prepared branch preview after the branch is pushed and local validation passes:
 
 ```powershell
 vercel login
-pwsh -File .\scripts\configure_supabase.ps1 -UseSavedKey -ConfigureVercelPreview
+pwsh -File .\scripts\configure_supabase.ps1 -UseSavedKey -ConfigureVercelPreview -PreviewBranch 'feat/b16-b20-certification'
 ```
 
-That option uses the installed CLI login to verify project `fido-staging` (`prj_XS4jNpIEFEVS5OwAR7MB23onAyxi`) in Eduradius LLC and writes encrypted preview overrides only for `feat/admin-access-persona-wiring`: `FIDO_SUPABASE_URL`, `FIDO_SUPABASE_PUBLISHABLE_KEY` and `FIDO_DEMO_SIGNIN=off`. It disables the public demo selector first, so sample persona access goes through the verified platform account and MFA. The legacy `SUPABASE_ANON_KEY` alias stays local. The script leaves the local Vercel project link untouched and does not deploy.
+Replace the example branch with the exact published branch under test. The upload requires an explicit `-PreviewBranch`; there is no default to an older implementation branch.
+
+That option uses the installed CLI login to verify project `fido-staging` (`prj_XS4jNpIEFEVS5OwAR7MB23onAyxi`) in Eduradius LLC and writes encrypted preview overrides only for the explicitly selected branch: `FIDO_SUPABASE_URL`, `FIDO_SUPABASE_PUBLISHABLE_KEY`, `FIDO_DEMO_SIGNIN=off`, `FIDO_EMAIL_MODE=mock` and `FIDO_AI_MODE=off`. It applies the staging modes first, so sample persona access goes through the verified platform account and MFA, customer email stays mock, and live AI stays off. The legacy `SUPABASE_ANON_KEY` alias stays local. The script leaves the local Vercel project link untouched and does not deploy.
 
 Each preview entry is uploaded as a separate JSON object. This supports Vercel CLI 54.2.0, whose API command sends array payloads incorrectly and returns `Invalid JSON (400)`. Existing values can be safely upserted again if an upload is interrupted; returned values are never printed.
 
