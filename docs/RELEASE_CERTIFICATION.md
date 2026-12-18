@@ -1,5 +1,10 @@
 # Release certification
 
+## B16–B20 verified continuation — 2026-12-18
+
+The current consolidated acceptance matrix, twelve-path authentication report, eight personas, full lifecycle, thirteen-agent coverage, recovery evidence, delivery provenance and release decisions are in [B16_B20_ACCEPTANCE.md](B16_B20_ACCEPTANCE.md). Earlier sections below are retained historical checkpoints. Current work fixes parallel signup PKCE isolation, bounded provider errors, effect-time agent governance, overlapping daily events and fail-closed recovery. Hosted authenticated paths remain 0/12; protected pilot and production remain NO-GO.
+
+
 Historical provenance: on 2026-12-10, `claude/optimistic-meitner-9s7eae` delivered V01–V05 at `df03010`; later sections retain those original records. Current hosting platform is Vercel (ADR-020); the current reconciliation is immediately below.
 
 Evidence levels: **implemented** (code exists) · **simulated** (mock provider or synthetic data) · **tested** (executed test passed) · **hosted-verified** (only the explicitly observed deployment behavior) · **production-certified** (none).

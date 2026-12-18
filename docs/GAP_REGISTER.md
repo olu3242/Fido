@@ -1,5 +1,10 @@
 # Gap register
 
+## B16–B20 control closure — 2026-12-18
+
+[B16_B20_ACCEPTANCE.md](B16_B20_ACCEPTANCE.md) records the current executed evidence and remaining owners. P1 implementation corrections cover independent signup cookies, bounded provider failures, explicit staging branch configuration, agent release/permission/source revalidation, daily-event overlap and isolated restore targets. Hosted authentication, all eight personas and the full hosted lifecycle remain BLOCKED by unavailable browser/admin capability and approved fixture execution. The operator agreed to sign in; no operator refusal is inferred. Resend stays mock-only; hosted recurring cadence/PITR/RTO/RPO, branch enforcement, policy/vendor/privacy approval and independent review remain open. Feature scores are unchanged under the canonical rubric.
+
+
 As of 2026-12-10, branch `claude/optimistic-meitner-9s7eae`.
 
 Updated 2026-12-16 for PR #20 Task Overview and PR #21 preliminary SOC 2 readiness. PR #20 and PR #21 remain separate drafts; neither merge nor production activation is implied.

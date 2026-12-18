@@ -1,5 +1,10 @@
 # Fido feature completion register
 
+## B16–B20 verified continuation — 2026-12-18
+
+The current consolidated acceptance matrix, twelve-path authentication report, eight personas, full lifecycle, thirteen-agent coverage, recovery evidence, delivery provenance and release decisions are in [B16_B20_ACCEPTANCE.md](B16_B20_ACCEPTANCE.md). Earlier sections below are retained historical checkpoints. Current work fixes parallel signup PKCE isolation, bounded provider errors, effect-time agent governance, overlapping daily events and fail-closed recovery. Hosted authenticated paths remain 0/12; protected pilot and production remain NO-GO.
+
+
 **B14 sign-in continuation (2026-12-17):** browser-bound single-use destinations now survive password/sign-up confirmation, MFA enrollment/challenge/recovery and firm selection. MFA rotates the complete session cookie, and destinations retain canonical tenant/role/resource authorization. [AUTH_CONTINUATION.md](AUTH_CONTINUATION.md) records the audit, twelve-path matrix and hosted-authentication blockers. Final test/CI/source evidence is reported separately; mock-only email and production restrictions remain.
 
 **Status:** B11–B12 conversion and pilot-evidence continuation, 2026-12-16. This is not SOC 2 attestation or production certification.
