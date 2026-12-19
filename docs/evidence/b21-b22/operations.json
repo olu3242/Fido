@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "recorded_at_utc": "2026-12-19T01:43:06.137Z",
-  "scope": "Read-only B21-B22 operational observations; synthetic local recovery is not hosted certification",
+  "scope": "Scoped synthetic worker manual/recurring observations with owned cleanup; local recovery is not hosted certification",
   "baseline": {
     "commit": "0031ca88379845dba26a63e4b33b1b52a8d62b33",
     "branch": "feat/b16-b20-certification-closure",
@@ -158,7 +158,485 @@
         "updatedAt": 1797663645276
       },
       "branch": "feat/b21-b22-certification",
-      "result": "BLOCKED: current c6d2cdf Preview schedule is inactive and returned zero invocations; no activation, invocation or shared-worker handoff was performed"
+      "result": "BLOCKED: current c6d2cdf Preview schedule is inactive and returned zero invocations; no activation, invocation or shared-worker handoff was performed",
+      "historicalSnapshot": true,
+      "supersededBy": [
+        "manual_b21_verification",
+        "recurring_b21_verification"
+      ]
+    },
+    "manual_b21_verification": {
+      "observedAtUtc": "2026-12-19T07:36:07.567Z",
+      "sourceSha": "39b7d5d15da5fc3d5db4fc8ceab14fafe19c3e42",
+      "deploymentId": "dpl_GGiBnsq6tckzPBYjoo4zqvU5zog2",
+      "immutableUrl": "https://fido-staging-6zs7xzvhz-eduradiusllc.vercel.app",
+      "modes": {
+        "ai": "off",
+        "email": "mock",
+        "payments": "mock",
+        "signing": "mock",
+        "bankFeed": "mock"
+      },
+      "before": {
+        "b21Schedule": {
+          "scheduleId": "sch_01MA6HMQJW5A90HV2FJR76QESM",
+          "ownerId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+          "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+          "name": "fido-worker",
+          "namespace": "default",
+          "timezone": "UTC",
+          "expression": {
+            "type": "cron",
+            "cron": "17 7 * * *"
+          },
+          "target": {
+            "type": "path",
+            "path": "/cron/tick",
+            "requestMethod": "GET"
+          },
+          "state": "inactive",
+          "source": "static",
+          "createdAt": 1797663645276,
+          "updatedAt": 1797663645276
+        },
+        "b21History": {
+          "data": [],
+          "metrics": {
+            "from": 1797406237941,
+            "to": 1797665437941,
+            "recordedInvocations": 0,
+            "failedInvocations": 0,
+            "errorRate": null,
+            "averageDurationMs": null
+          },
+          "cursor": null
+        },
+        "normalSchedule": {
+          "scheduleId": "sch_01MA0FA50X9F3BEWZM6J7NB0AW",
+          "ownerId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+          "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+          "name": "fido-worker",
+          "namespace": "default",
+          "timezone": "UTC",
+          "expression": {
+            "type": "cron",
+            "cron": "17 7 * * *"
+          },
+          "target": {
+            "type": "path",
+            "path": "/cron/tick",
+            "requestMethod": "GET"
+          },
+          "state": "active",
+          "source": "static",
+          "createdAt": 1797459874845,
+          "updatedAt": 1797460080684
+        },
+        "normalHistory": {
+          "data": [
+            {
+              "executionId": "schx_3SQHPCBRA62ZQDEY90N95XCEHA",
+              "invokeSource": "scheduled",
+              "status": "succeeded",
+              "firedAt": 1797665140150
+            },
+            {
+              "executionId": "schx_53QR3T01C64VJEMRJV00DFVVS0",
+              "invokeSource": "scheduled",
+              "status": "succeeded",
+              "firedAt": 1797578740117
+            },
+            {
+              "executionId": "schx_0A4D73M3QRXFAHBY4Z1DWSZ590",
+              "invokeSource": "scheduled",
+              "status": "succeeded",
+              "firedAt": 1797492340125
+            },
+            {
+              "executionId": "schx_6HFRA14KSBWA7N26CN9Z0VSWVN",
+              "invokeSource": "manual",
+              "status": "succeeded",
+              "firedAt": 1797460014916
+            }
+          ],
+          "metrics": {
+            "from": 1797406237941,
+            "to": 1797665437941,
+            "recordedInvocations": 4,
+            "failedInvocations": 0,
+            "errorRate": 0,
+            "averageDurationMs": 817.5
+          },
+          "cursor": null
+        }
+      },
+      "invocation": {
+        "method": "One native POST /v1/schedules/fido-worker/invoke with explicit B21 Preview branch/team/project/namespace and no body",
+        "requestedAtUtc": "2026-12-19T07:34:17.919Z",
+        "cliExitCode": 0,
+        "retries": 0
+      },
+      "after": {
+        "b21Schedule": {
+          "scheduleId": "sch_01MA6HMQJW5A90HV2FJR76QESM",
+          "ownerId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+          "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+          "name": "fido-worker",
+          "namespace": "default",
+          "timezone": "UTC",
+          "expression": {
+            "type": "cron",
+            "cron": "17 7 * * *"
+          },
+          "target": {
+            "type": "path",
+            "path": "/cron/tick",
+            "requestMethod": "GET"
+          },
+          "state": "inactive",
+          "source": "static",
+          "createdAt": 1797663645276,
+          "updatedAt": 1797663645276
+        },
+        "b21History": {
+          "data": [
+            {
+              "executionId": "schx_493D0635DXK345NF5MA0FGMYJB",
+              "invokeSource": "manual",
+              "status": "succeeded",
+              "firedAt": 1797665666521
+            }
+          ],
+          "metrics": {
+            "from": 1797579273048,
+            "to": 1797665673048,
+            "recordedInvocations": 1,
+            "failedInvocations": 0,
+            "errorRate": 0,
+            "averageDurationMs": 323
+          },
+          "cursor": null
+        },
+        "normalSchedule": {
+          "scheduleId": "sch_01MA0FA50X9F3BEWZM6J7NB0AW",
+          "ownerId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+          "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+          "name": "fido-worker",
+          "namespace": "default",
+          "timezone": "UTC",
+          "expression": {
+            "type": "cron",
+            "cron": "17 7 * * *"
+          },
+          "target": {
+            "type": "path",
+            "path": "/cron/tick",
+            "requestMethod": "GET"
+          },
+          "state": "active",
+          "source": "static",
+          "createdAt": 1797459874845,
+          "updatedAt": 1797460080684
+        }
+      },
+      "durableRead": {
+        "transaction": "READ ONLY",
+        "from": "2026-12-19T07:34:17Z",
+        "to": "2026-12-19T07:35:20Z",
+        "rows": [
+          {
+            "id": "7",
+            "started_at": "2026-12-19T07:34:28.210Z",
+            "finished_at": "2026-12-19T07:34:28.267Z",
+            "ok": true,
+            "ticks": 1,
+            "events": 0,
+            "jobs": 0,
+            "ran": 0,
+            "budget_exhausted": false,
+            "has_error": false,
+            "has_alerts_error": false
+          }
+        ],
+        "scope": "Time-correlated shared-database cron row; schema has no branch/deployment/SHA columns"
+      },
+      "result": "PASS for one bounded manual idle B21 handler/durable-result sample only. B21 schedule stayed inactive and normal shared worker stayed active. Not recurring execution, queue emptiness, all-13-agent execution, or hosted lifecycle certification.",
+      "runtimeLogQuery": "Exact deployment /cron/tick filter in bounded ten minutes returned no console logs; not treated as absence of native or durable execution."
+    },
+    "resultScope": "Initial requested B16 baseline snapshot; later B21 evidence is separately recorded",
+    "recurring_b21_verification": {
+      "sourceSha": "39b7d5d15da5fc3d5db4fc8ceab14fafe19c3e42",
+      "branch": "feat/b21-b22-certification",
+      "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+      "teamId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+      "scope": "Two current-handler automatic idle deliveries only; AI off holds agent work, normal consumer unchanged; no all-agent, queue-emptiness, hosted lifecycle or SLA certification",
+      "preflight": {
+        "observedAtUtc": "2026-12-19T07:42:05.209Z",
+        "sourceSha": "39b7d5d15da5fc3d5db4fc8ceab14fafe19c3e42",
+        "originalOrigin": "https://fido-staging-6zs7xzvhz-eduradiusllc.vercel.app",
+        "readinessStatus": 200,
+        "migrations": 34,
+        "restrictedRole": true,
+        "dataClass": "synthetic",
+        "environment": "staging",
+        "storage": "postgres-encrypted",
+        "modes": {
+          "identity": "supabase",
+          "saas_billing": "mock",
+          "email": "mock",
+          "payments": "mock",
+          "signing": "mock",
+          "ai": "off",
+          "bank_feed": "mock"
+        },
+        "existingBranchCadenceOverrides": 0,
+        "b21State": "inactive",
+        "normalState": "active"
+      },
+      "originalDeploymentId": "dpl_GGiBnsq6tckzPBYjoo4zqvU5zog2",
+      "temporaryDeployment": {
+        "observedAtUtc": "2026-12-19T01:43:15.6410461-06:00",
+        "id": "dpl_52upgLSUgrxFxDKPDV8xPSmkMiyM",
+        "url": "fido-staging-baxv7y6g1-eduradiusllc.vercel.app",
+        "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+        "state": "READY",
+        "target": null,
+        "gitSha": "39b7d5d15da5fc3d5db4fc8ceab14fafe19c3e42",
+        "gitBranch": "feat/b21-b22-certification"
+      },
+      "activation": {
+        "scheduleId": "sch_01MA6HMQJW5A90HV2FJR76QESM",
+        "ownerId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+        "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+        "name": "fido-worker",
+        "namespace": "default",
+        "timezone": "UTC",
+        "expression": {
+          "type": "cron",
+          "cron": "*/15 * * * *"
+        },
+        "target": {
+          "type": "path",
+          "path": "/cron/tick",
+          "requestMethod": "GET"
+        },
+        "state": "active",
+        "activeUntil": 1797673471531,
+        "source": "static",
+        "createdAt": 1797663645276,
+        "updatedAt": 1797666275299,
+        "activeUntilUtc": "2026-12-19T09:44:31.531Z",
+        "activatedAtUtc": "2026-12-19T07:44:35.299Z"
+      },
+      "createdCadenceEntries": [
+        {
+          "id": "2dRyAYELn0R9NbM0",
+          "key": "FIDO_CRON_SCHEDULE",
+          "value": "*/15 * * * *",
+          "target": [
+            "preview"
+          ],
+          "gitBranch": "feat/b21-b22-certification",
+          "type": "plain",
+          "createdAt": 1797666151777
+        },
+        {
+          "id": "aOvhcO8a7OvAJ2XH",
+          "key": "FIDO_CRON_MAX_AGE_S",
+          "value": "2700",
+          "target": [
+            "preview"
+          ],
+          "gitBranch": "feat/b21-b22-certification",
+          "type": "plain",
+          "createdAt": 1797666151777
+        }
+      ],
+      "scheduledExecutions": [
+        {
+          "executionId": "schx_393K5KBDAG5YYR7RD5RWQ9MBX9",
+          "invokeSource": "scheduled",
+          "status": "succeeded",
+          "firedAt": 1797668069403
+        },
+        {
+          "executionId": "schx_0T7VPHEV37NMWZZPMKAK8JYGGN",
+          "invokeSource": "scheduled",
+          "status": "succeeded",
+          "firedAt": 1797667169143
+        }
+      ],
+      "scheduledSuccessCount": 2,
+      "scheduledFailureCount": 0,
+      "manualExcluded": true,
+      "durableCorrelations": [
+        {
+          "status": "read_only",
+          "scope": "time-correlated shared database cron results; no branch/SHA columns",
+          "from": "2026-12-19T07:59:20Z",
+          "to": "2026-12-19T08:00:30Z",
+          "rows": [
+            {
+              "id": "8",
+              "started_at": "2026-12-19T07:59:31.338Z",
+              "finished_at": "2026-12-19T07:59:31.545Z",
+              "ok": true,
+              "ticks": 1,
+              "events": 0,
+              "jobs": 0,
+              "ran": 0,
+              "budget_exhausted": false,
+              "has_error": false,
+              "has_alerts_error": false
+            }
+          ]
+        },
+        {
+          "status": "read_only",
+          "scope": "time-correlated shared database cron results; no branch/SHA columns",
+          "from": "2026-12-19T08:14:20Z",
+          "to": "2026-12-19T08:15:30Z",
+          "rows": [
+            {
+              "id": "9",
+              "started_at": "2026-12-19T08:14:31.810Z",
+              "finished_at": "2026-12-19T08:14:31.985Z",
+              "ok": true,
+              "ticks": 1,
+              "events": 0,
+              "jobs": 0,
+              "ran": 0,
+              "budget_exhausted": false,
+              "has_error": false,
+              "has_alerts_error": false
+            }
+          ]
+        }
+      ],
+      "restoredDeployment": {
+        "id": "dpl_5RUnF9DP311kETq3Xjtqi3Y6RFuD",
+        "url": "https://fido-staging-6ke9dltp6-eduradiusllc.vercel.app",
+        "sha": "39b7d5d15da5fc3d5db4fc8ceab14fafe19c3e42",
+        "state": "READY",
+        "target": null
+      },
+      "final": {
+        "normal": {
+          "scheduleId": "sch_01MA0FA50X9F3BEWZM6J7NB0AW",
+          "ownerId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+          "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+          "name": "fido-worker",
+          "namespace": "default",
+          "timezone": "UTC",
+          "expression": {
+            "type": "cron",
+            "cron": "17 7 * * *"
+          },
+          "target": {
+            "type": "path",
+            "path": "/cron/tick",
+            "requestMethod": "GET"
+          },
+          "state": "active",
+          "source": "static",
+          "createdAt": 1797459874845,
+          "updatedAt": 1797460080684
+        },
+        "observedAtUtc": "2026-12-19T08:17:38.3016030+00:00",
+        "b21": {
+          "scheduleId": "sch_01MA6HMQJW5A90HV2FJR76QESM",
+          "ownerId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+          "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+          "name": "fido-worker",
+          "namespace": "default",
+          "timezone": "UTC",
+          "expression": {
+            "type": "cron",
+            "cron": "17 7 * * *"
+          },
+          "target": {
+            "type": "path",
+            "path": "/cron/tick",
+            "requestMethod": "GET"
+          },
+          "state": "inactive",
+          "source": "static",
+          "createdAt": 1797663645276,
+          "updatedAt": 1797668191370
+        },
+        "normalWorkerMutated": false,
+        "history": {
+          "data": [
+            {
+              "executionId": "schx_393K5KBDAG5YYR7RD5RWQ9MBX9",
+              "invokeSource": "scheduled",
+              "status": "succeeded",
+              "firedAt": 1797668069403
+            },
+            {
+              "executionId": "schx_0T7VPHEV37NMWZZPMKAK8JYGGN",
+              "invokeSource": "scheduled",
+              "status": "succeeded",
+              "firedAt": 1797667169143
+            },
+            {
+              "executionId": "schx_493D0635DXK345NF5MA0FGMYJB",
+              "invokeSource": "manual",
+              "status": "succeeded",
+              "firedAt": 1797665666521
+            }
+          ],
+          "metrics": {
+            "from": 1797581858212,
+            "to": 1797668258212,
+            "recordedInvocations": 3,
+            "failedInvocations": 0,
+            "errorRate": 0,
+            "averageDurationMs": 967.3333333333334
+          },
+          "cursor": null
+        },
+        "cleanupVerified": true,
+        "temporaryBranchOverridesRemaining": 0,
+        "readiness": {
+          "observedAtUtc": "2026-12-19T08:17:27.023Z",
+          "origin": "https://fido-staging-6ke9dltp6-eduradiusllc.vercel.app",
+          "status": 200,
+          "parsedJson": true,
+          "ok": true,
+          "checks": {
+            "database": true,
+            "migrations": {
+              "ok": true,
+              "detail": "34 applied"
+            },
+            "appRole": {
+              "ok": true,
+              "expectedRestrictedRole": true
+            },
+            "worker": {
+              "ok": true,
+              "evidenceScope": "shared_database",
+              "scheduleState": "not_checked",
+              "detail": "cron invocation freshness: last success 175s ago; window 90000s; schedule 17 7 * * *"
+            }
+          },
+          "modes": {
+            "identity": "supabase",
+            "saas_billing": "mock",
+            "email": "mock",
+            "payments": "mock",
+            "signing": "mock",
+            "ai": "off",
+            "bank_feed": "mock",
+            "storage": "postgres-encrypted",
+            "runtime": "vercel-preview"
+          }
+        }
+      },
+      "cleanupRequired": false,
+      "cleanupCompleted": true,
+      "result": "PASS for bounded current-handler recurrence and time-correlated durable idle results; original daily inactive B21 configuration restored and normal worker unchanged"
     }
   },
   "logs": {
@@ -195,5 +673,6 @@
       "documents_checked": 11
     },
     "hosted_restore": "BLOCKED: no explicitly approved isolated hosted recovery target/key-custody exercise available; no hosted RTO/RPO/PITR claim"
-  }
+  },
+  "updated_at_utc": "2026-12-19T08:20:03.034Z"
 }
