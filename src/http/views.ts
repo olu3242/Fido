@@ -42,7 +42,7 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
   <a class="brand" href="/app"><img src="${mark}" alt="">Fido</a>
   <div class="who"><strong>${a.name}</strong><small>${a.title ?? ''} · ${a.firmName}</small>
     <div class="chips">${a.roles.length ? a.roles.map(r => roleChip(r)) : roleChip('platform')}</div>
-    <span class="demo">${o.badge ?? 'Demo persona · fictional demo data'}</span></div>
+    <span class="demo">${o.badge ?? 'Private demo session'}</span></div>
   <nav><ul>
     ${a.workspaces.map((w: Workspace) => html`<li><a class="wsl r-${w}" href="/app/w/${w}" ${o.active === w ? raw('aria-current="page"') : ''}><i aria-hidden="true"></i>${WORKSPACES[w].label}</a></li>`)}
     ${a.firmId ? html`<li><a href="/app/matters" ${o.active === 'matters' ? raw('aria-current="page"') : ''}>Matters</a></li>` : ''}
@@ -56,7 +56,7 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
   ${a && !o.noSearch ? html`<form class="search" role="search" action="/app/search"><label for="q" class="sr">Search matters and documents</label>
     <input id="q" name="q" type="search" placeholder="Search matters, clients, documents" value="${o.q ?? ''}"></form>` : ''}
   ${o.body}
-  <footer class="foot">Fictional demo data · Providers run in mock mode · Not legal advice</footer>
+  <footer class="foot">Private demo · Simulated providers and records · Not legal advice</footer>
 </main></body></html>`.__html;
 }
 
