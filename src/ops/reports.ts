@@ -4,8 +4,9 @@
 import type { Q } from '../db/client.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
 import { Invalid, Conflict, audit } from '../admin/firm.ts';
+import * as Practice from '../practice/data.ts';
 
-type Filter = { sql: string; values?: readonly string[]; date?: true };
+type Filter = { sql: string; values?: readonly string[]; date?: true; text?: true };
 type Dataset = { label: string; roles: readonly string[]; from: string; order: string; cols: Record<string, { label: string; sql: string; money?: true }>; filters: Record<string, Filter> };
 const d = (col: string) => `to_char(${col}, 'YYYY-MM-DD')`;
 export const DATASETS: Record<string, Dataset> = {
@@ -24,20 +25,33 @@ export const DATASETS: Record<string, Dataset> = {
     cols: { matter: { label: 'Matter', sql: 'm.number' }, person: { label: 'Person', sql: 'p.display_name' }, work_date: { label: 'Date', sql: d('e.work_date') }, minutes: { label: 'Minutes', sql: 'e.minutes' }, amount: { label: 'Amount (USD)', sql: 'e.amount_cents', money: true }, status: { label: 'Status', sql: 'e.status' } },
     filters: { status: { sql: 'e.status = $', values: ['unbilled', 'billed', 'written_off'] }, from: { sql: 'e.work_date >= $::date', date: true }, to: { sql: 'e.work_date <= $::date', date: true } } },
 };
+for (const ds of Object.values(DATASETS)) {
+  ds.from += ' left join workflow_templates practice_config on practice_config.id=m.workflow_template_id';
+  ds.cols.practice = { label: 'Practice', sql: "coalesce(practice_config.definition->'practice'->>'name', practice_config.name, '')" };
+  ds.cols.practice_version = { label: 'Configuration version', sql: 'practice_config.version' };
+  ds.filters.practice = { sql: 'practice_config.practice_area = $', text: true };
+}
+DATASETS.practice_dimensions = {
+  label: 'Practice reporting dimensions', roles: ['owner', 'manager', 'lawyer', 'paralegal', 'intake'], from: '', order: '',
+  cols: { matter: { label: 'Matter', sql: '' }, practice: { label: 'Practice', sql: '' }, version: { label: 'Configuration version', sql: '' },
+    dimension: { label: 'Dimension', sql: '' }, value: { label: 'Value', sql: '' } },
+  filters: { practice: { sql: '', text: true }, dimension: { sql: '', text: true }, value: { sql: '', text: true } },
+};
 export type ReportDef = { dataset: string; columns: string[]; filters: Record<string, string> };
 const MAX_ROWS = 5000;
 
 export function check(def: ReportDef, a: Actor) {
-  const ds = DATASETS[def.dataset];
+  const ds = Object.hasOwn(DATASETS, def.dataset) ? DATASETS[def.dataset] : undefined;
   if (!ds) throw new Invalid('Unknown dataset.');
   if (!a.roles.some(r => ds.roles.includes(r))) throw new Forbidden(`Your roles do not include the ${ds.label.toLowerCase()} report.`);
   const cols = [...new Set(def.columns)];
-  if (!cols.length || cols.length > 12 || cols.some(c => !ds.cols[c])) throw new Invalid(`Columns must be from: ${Object.keys(ds.cols).join(', ')}.`);
+  if (!cols.length || cols.length > 12 || cols.some(c => !Object.hasOwn(ds.cols, c))) throw new Invalid(`Columns must be from: ${Object.keys(ds.cols).join(', ')}.`);
   const filters: Record<string, string> = {};
   for (const [k, v] of Object.entries(def.filters ?? {})) {
     if (v === '' || v == null) continue;
-    const f = ds.filters[k];
+    const f = Object.hasOwn(ds.filters, k) ? ds.filters[k] : undefined;
     if (!f) throw new Invalid(`Unknown filter ${k}.`);
+    if (typeof v !== 'string' || v.length > 160) throw new Invalid(`Filter ${k} must be text up to 160 characters.`);
     if (f.values && !f.values.includes(v)) throw new Invalid(`Filter ${k} must be one of: ${f.values.join(', ')}.`);
     if (f.date && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Invalid(`Filter ${k} is a date like 2026-12-31.`);
     filters[k] = v;
@@ -46,6 +60,14 @@ export function check(def: ReportDef, a: Actor) {
 }
 export async function run(q: Q, a: Actor, raw: ReportDef) {
   const { ds, def } = check(raw, a);
+  if (def.dataset === 'practice_dimensions') {
+    const available = await Practice.dimensions(q, a);
+    const [{ n: candidateCount }] = await q.query(`select count(*)::int n from matters m join workflow_templates t on t.id=m.workflow_template_id
+      where t.definition->'practice'->'commercial'->'reportingDimensions' is not null`);
+    const rows = available.filter(row => Object.entries(def.filters).every(([key, value]) => String(row[key as keyof typeof row]) === value));
+    return { header: def.columns.map(c => ds.cols[c].label), money: def.columns.map(() => false),
+      rows: rows.map(row => def.columns.map(c => row[c as keyof typeof row] ?? '')), truncated: available.length >= MAX_ROWS || candidateCount > MAX_ROWS, def };
+  }
   const params: string[] = [];
   const where = Object.entries(def.filters).map(([k, v]) => { params.push(v); return ds.filters[k].sql.replaceAll('$', '$' + params.length); });
   const rows = await q.query(`select ${def.columns.map((c, i) => `${ds.cols[c].sql} as c${i}`).join(', ')} from ${ds.from}${where.length ? ' where ' + where.join(' and ') : ''} order by ${ds.order} limit ${MAX_ROWS + 1}`, params);

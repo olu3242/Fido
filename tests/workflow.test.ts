@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // B02 acceptance: the transactional lifecycle, inquiry → close (GOLDEN-02, -03, -09, -15),
 // duplicate request = one matter, conflicts on the exact party list (nicknames, restricted
 // hits), evidence-revision invalidation, mock signing outside demo firms, deadline
@@ -17,7 +19,7 @@ import { firm, matter, person, sess, world, type World } from './helpers.ts';
 
 let w: World, server: Server, base: string;
 before(async () => {
-  w = await world();
+  w = await world(); practiceChoice = await legacyPractice(w);
   server = createApp(w.db, w.blobs);
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -32,7 +34,7 @@ const status = (n: number) => (e: any) => e?.status === n;
 
 /** Inquiry → routed → cleared → agreement signed (mock) → submitted. Returns ids. */
 async function toSubmitted(key: string, client: string, reviewer = 'sam') {
-  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: key, clientName: client, parties: [], adverse: [], notes: 'SAMPLE inquiry (fictional).' }));
+  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: key, clientName: client, parties: [], adverse: [], notes: 'SAMPLE inquiry (fictional).' }));
   await run('priya', (q, a) => W.routeInquiry(q, a, matterId, person('ortega'), person(reviewer)));
   const c = await one(`select id, party_hash from conflict_checks where matter_id = $1 and status = 'pending_decision'`, [matterId]);
   await run('ortega', (q, a) => W.decideConflict(q, a, c.id, 'cleared', 'No hits (sample).', c.party_hash));
@@ -51,8 +53,8 @@ async function toApproved(key: string, client: string, reviewer = 'sam') {
 
 test('GOLDEN-02: inquiry to open matter with owner/manager/lawyer handoffs; duplicate request = one matter', async () => {
   const input = { requestKey: 'web-form:golden-02', clientName: 'Nora Quinn (sample)', parties: ['Owen Quinn (sample)'], adverse: [], notes: 'SAMPLE: wills for two.' };
-  const first = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, input));
-  const again = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, input));
+  const first = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, ...input }));
+  const again = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, ...input }));
   assert.equal(again.matterId, first.matterId);
   assert.equal(again.duplicate, true);
   assert.equal(await count(`select count(*) n from intake_requests where request_key = 'web-form:golden-02'`), 1);
@@ -60,7 +62,7 @@ test('GOLDEN-02: inquiry to open matter with owner/manager/lawyer handoffs; dupl
   assert.equal(await stage(id), 'inquiry');
   assert.match((await one(`select number from matters where id = $1`, [id])).number, /^M-\d{4}$/);
   // Paralegals do not record inquiries; intake does not route.
-  await assert.rejects(run('ava', (q, a) => W.createInquiry(q, w.blobs, a, { ...input, requestKey: 'web-form:golden-02b' })), status(403));
+  await assert.rejects(run('ava', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, ...input, requestKey: 'web-form:golden-02b' })), status(403));
   await assert.rejects(run('jordan', (q, a) => W.routeInquiry(q, a, id, person('ortega'), person('sam'))), status(403));
   await assert.rejects(run('priya', (q, a) => W.routeInquiry(q, a, id, person('ortega'), person('ortega'))), status(400));
   // Manager → lawyer handoff.
@@ -164,7 +166,7 @@ test('added party invalidates the conflict decision and pending opening; matter 
 });
 
 test('conflict search: nickname match across party, adverse and client; restricted hit withheld and owner notified', async () => {
-  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'web-form:conflict-001', clientName: 'Benjamin Rivera', parties: ['R. Whitaker'], adverse: [], notes: 'SAMPLE.' }));
+  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'web-form:conflict-001', clientName: 'Benjamin Rivera', parties: ['R. Whitaker'], adverse: [], notes: 'SAMPLE.' }));
   const before = await count(`select count(*) n from notifications where recipient_id = $1 and urgent`, [person('sam')]);
   await run('priya', (q, a) => W.routeInquiry(q, a, matterId, person('ortega'), null));
   const hits = (await one(`select hits from conflict_checks where matter_id = $1`, [matterId])).hits as any[];
@@ -178,14 +180,14 @@ test('conflict search: nickname match across party, adverse and client; restrict
   assert.equal(await count(`select count(*) n from notifications where recipient_id = $1 and urgent`, [person('sam')]), before + 1);
   // Aliases extend matching.
   await run('ortega', (q, a) => W.addAlias(q, a, 'Harold Brooks', 'Hal Brooks'));
-  const m2 = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'web-form:conflict-002', clientName: 'Hal Brooks', parties: [], adverse: [], notes: 'SAMPLE.' }));
+  const m2 = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'web-form:conflict-002', clientName: 'Hal Brooks', parties: [], adverse: [], notes: 'SAMPLE.' }));
   await run('priya', (q, a) => W.routeInquiry(q, a, m2.matterId, person('ortega'), null));
   const h2 = (await one(`select hits from conflict_checks where matter_id = $1`, [m2.matterId])).hits as any[];
   assert.ok(h2.some(h => h.matter === 'M-1008' && h.matched === 'Harold Brooks'));
 });
 
 test('declined conflict ends the matter as declined', async () => {
-  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'web-form:decline-001', clientName: 'Dora Decline (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
+  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'web-form:decline-001', clientName: 'Dora Decline (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
   await run('priya', (q, a) => W.routeInquiry(q, a, matterId, person('ortega'), null));
   const c = await one(`select id, party_hash from conflict_checks where matter_id = $1`, [matterId]);
   await run('ortega', (q, a) => W.decideConflict(q, a, c.id, 'declined', 'Prior representation of the other side (sample).', c.party_hash));
@@ -383,12 +385,13 @@ async function concurrentDeadline(title: string) {
   return { id, revision: source.current_revision };
 }
 async function blockedQuery(pid: () => number | undefined) {
-  for (let i = 0; i < 100; i++) {
+  const deadline = performance.now() + 5000;
+  while (performance.now() < deadline) {
     if (pid()) {
       const [waiting] = await w.db.admin.query(`select query from pg_stat_activity where pid = $1 and wait_event_type = 'Lock'`, [pid()]);
       if (waiting) return String(waiting.query);
     }
-    await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 20));
   }
   return '';
 }
@@ -453,10 +456,11 @@ test('HTTP: inquiry form, CSRF, duplicate submission lands on the same matter', 
   const jordan = await signIn('jordan');
   const page = await get('/app/intake/new', jordan);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /name="request_key"/);
+  assert.match(await page.text(), /name=["']request_key["']/);
   const ava = await signIn('ava');
   assert.equal((await get('/app/intake/new', ava)).status, 403);
-  const f = { request_key: 'web-form:http-001', client: 'Hana Http (sample)', parties: '', adverse: '', notes: 'SAMPLE', title: '' };
+  const f = { workflow_template_id: practiceChoice.workflowTemplateId, expected_template_hash: practiceChoice.expectedTemplateHash,
+    request_key: 'web-form:http-001', client: 'Hana Http (sample)', parties: '', adverse: '', notes: 'SAMPLE', title: '' };
   assert.equal((await post('/app/intake', f, jordan, false)).status, 403);
   const r1 = await post('/app/intake', f, jordan);
   assert.equal(r1.status, 303);

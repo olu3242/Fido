@@ -32,7 +32,7 @@ export function intakeQueueView(rows: any[], csrf: string, msg?: string | null, 
   return html`<header class="ph"><h1>Public intake submissions</h1><p class="hint">Requests from the firm's public form. The text is unverified and untrusted: it is shown as data and never acted on automatically. Accepting creates a normal inquiry (one per submission) for routing and conflict checks.</p></header>${flash(msg, err)}
   <section class="card">${rows.length ? html`<div class="scroll"><table class="tbl"><thead><tr><th>Received</th><th>From</th><th>Request</th><th>Status</th><th>Actions</th></tr></thead><tbody>
   ${rows.map(r => html`<tr><td>${day(r.created_at)}</td><td>${r.name}<small>${r.email}${r.phone ? ' · ' + r.phone : ''}</small></td><td><small>${r.practice_area ?? ''}</small><p class="wrap">${r.summary}</p></td><td>${r.status}${r.matter_id ? html` · <a href="/app/matters/${r.matter_id}">inquiry</a>` : ''}</td>
-    <td>${r.status === 'new' ? html`${f('/app/intake/public/accept', csrf, html`<input type="hidden" name="id" value="${r.id}">`, 'Accept as inquiry')}
+    <td>${r.status === 'new' ? html`<a class="btn" href="/app/intake/new?public_submission=${r.id}">Review practice and accept</a>
       ${f('/app/intake/public/decline', csrf, html`<input type="hidden" name="id" value="${r.id}"><label>Outcome <select name="status" aria-label="Outcome"><option value="declined">Decline</option><option value="spam">Spam</option></select></label><label>Note <input name="note" maxlength="500"></label>`, 'Record')}` : ''}</td></tr>`)}
   </tbody></table></div>` : html`<p class="empty">No submissions.</p>`}</section>`;
 }
@@ -69,7 +69,7 @@ export function reportsView(o: { roles: string[]; saved: any[]; result?: any; de
     <label>Dataset <select name="dataset" aria-label="Dataset" onchange="this.form.submit()">${sets.map(([key, d]) => html`<option value="${key}" ${key === def.dataset ? raw('selected') : ''}>${d.label}</option>`)}</select></label>
     ${ds ? html`<fieldset><legend>Columns</legend>${Object.entries(ds.cols).map(([c, x]) => html`<label class="check"><input type="checkbox" name="col" value="${c}" ${def.columns.includes(c) ? raw('checked') : ''}> ${x.label}</label>`)}</fieldset>
     <fieldset><legend>Filters</legend>${Object.entries(ds.filters).map(([fk, x]) => x.values ? html`<label>${fk.replace(/_/g, ' ')} <select name="f_${fk}"><option value="">Any</option>${x.values.map(v => html`<option ${def.filters?.[fk] === v ? raw('selected') : ''}>${v}</option>`)}</select></label>`
-      : html`<label>${fk.replace(/_/g, ' ')} <input type="date" name="f_${fk}" value="${def.filters?.[fk] ?? ''}"></label>`)}</fieldset>` : ''}
+      : html`<label>${fk.replace(/_/g, ' ')} <input type="${x.date ? 'date' : 'text'}" maxlength="160" name="f_${fk}" value="${def.filters?.[fk] ?? ''}"></label>`)}</fieldset>` : ''}
     <button class="btn">Run report</button></form></section>
   ${o.result ? html`<section class="card"><h2>Result (${o.result.rows.length}${o.result.truncated ? '+, truncated' : ''} rows)</h2>
     <p><a class="btn" href="/app/reports/export.csv?${qs(o.result.def)}">Download CSV</a></p>

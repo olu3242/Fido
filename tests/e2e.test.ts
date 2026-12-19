@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // End-to-end, one new matter through the whole lifecycle, on the same services the routes use:
 // Inquiry → Intake → Conflict → Engagement → Signing → Funding → Opening → Legal work → Billing →
 // Payment → Reconciliation → Closure → Retention. Runs on embedded PostgreSQL and on PostgreSQL 16.
@@ -16,7 +18,7 @@ import type { Q } from '../src/db/client.ts';
 import { person, sess, world, type World } from './helpers.ts';
 
 let w: World;
-before(async () => { w = await world(); });
+before(async () => { w = await world(); practiceChoice = await legacyPractice(w); });
 after(async () => { await w.db.close(); });
 
 const run = <T>(p: string, fn: (q: Q, a: any) => Promise<T>) => W.inCommand(w.db, sess(p), async q => fn(q, (await R.loadActor(q, person(p)))!));
@@ -28,8 +30,8 @@ const hook = (type: string, data: object) => { const body = JSON.stringify({ id:
 test('E2E: inquiry to retention on one matter, every hand-off by the right person, money reconciled', async () => {
   // 1 Inquiry (intake coordinator) — a duplicate submission lands on the same matter.
   const input = { requestKey: 'web-form:e2e-0001', clientName: 'Elena Marsh (sample)', parties: ['Elena Marsh (sample)'], adverse: ['Northwind Lettings (sample)'], notes: 'SAMPLE: lease dispute.' };
-  const { matterId: id } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, input));
-  assert.equal((await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, input))).matterId, id);
+  const { matterId: id } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, ...input }));
+  assert.equal((await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, ...input }))).matterId, id);
   assert.equal(await stage(id), 'inquiry');
 
   // 2 Intake routing (manager) → 3 Conflict decision (responsible lawyer) against the exact party list.

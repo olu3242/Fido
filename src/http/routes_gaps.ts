@@ -12,6 +12,8 @@ import * as VG from './views_gaps.ts';
 import { send } from './server.ts';
 import { dollars } from './routes.ts';
 import { html, type Html } from './html.ts';
+import * as Practice from '../practice/data.ts';
+import { parsePracticeFields } from './practice_routes.ts';
 
 type View = (title: string, body: Html, active?: string, status?: number) => void;
 type Back = (to: string, e?: unknown, ok?: string) => void;
@@ -78,7 +80,10 @@ export const gapRoutes = {
     };
     const P = '/app/admin/policies', Q_ = '/app/intake/public';
     switch (path) {
-      case '/app/intake/public/accept': return go(Q_, 'Accepted as an inquiry.', 'public_intake.accept', q => PI.accept(q, c.blobs, a, f.get('id') ?? ''));
+      case '/app/intake/public/accept': return go(Q_, 'Accepted as an inquiry.', 'public_intake.accept', async q => {
+        const chosen=await Practice.selected(q,a,f.get('workflow_template_id')??'',f.get('template_hash')??'');
+        return PI.accept(q,c.blobs,a,f.get('id')??'',{workflowTemplateId:chosen.id,expectedTemplateHash:chosen.hash,practiceValues:parsePracticeFields(f,chosen.definition.practice?.fields??[])});
+      });
       case '/app/intake/public/decline': return go(Q_, 'Recorded.', 'public_intake.decline', q => PI.decline(q, a, f.get('id') ?? '', f.get('status') as any, f.get('note') ?? ''));
       case '/app/admin/policies/threshold': return go(P, 'Saved as a new version.', 'policy.threshold', async q => {
         const cur = (await F.overview(q, a)).policy?.value ?? {};

@@ -7,6 +7,7 @@
 import { html, raw, type Html } from './html.ts';
 import { head, tag, type Tone } from './ui.ts';
 import { CLIENT_STAGE, CLIENT_STEPS, STEP_INDEX, type Need } from '../portal/portal.ts';
+import { practicePanel } from './views_practice.ts';
 
 export type Form = (action: string, body: Html | string, button: string, cls?: string, multipart?: boolean) => Html;
 export type Shell = { firm: string | null; name: string; email: string; matters: { id: string; number: string; title: string }[] };
@@ -130,6 +131,7 @@ export function clientMatter(v: any, to: string, form: Form, msg: Html) {
     <p class="pa-meta"><span>${v.matter.number}</span>${v.matter.stage ? tag(v.matter.stage, v.matter.stage === 'Closed' ? 'mute' : 'info') : ''}</p>
     ${stepper(v.matter.stage, v.matter.declined)}</header>${msg}
   <nav class="pt-sec" aria-label="Sections on this page">${sections.filter(x => x[2]).map(([id, label]) => html`<a href="#${id}">${label}${id === 'messages' && unread ? html` <b class="pt-dot">${unread}</b>` : ''}</a>`)}</nav>
+  ${v.practice ? practicePanel(v.practice, '', {roles:[],portal:true}) : ''}
   <section class="card pt-attn" aria-label="Needs your attention">${head('Needs your attention', n(v.needs))}${needList(v.needs, false)}</section>
   <div class="pa-grid cl-grid"><div class="cl-col">${messages}${files}</div><div class="cl-col">${tasks}${sign}${invoices}${appts}</div></div>
   ${trust}${activity}`;

@@ -42,7 +42,7 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
   <a class="brand" href="/app"><img src="${mark}" alt="">Fido</a>
   <div class="who"><strong>${a.name}</strong><small>${a.title ?? ''} · ${a.firmName}</small>
     <div class="chips">${a.roles.length ? a.roles.map(r => roleChip(r)) : roleChip('platform')}</div>
-    <span class="demo">${o.badge ?? 'Demo persona · fictional demo data'}</span></div>
+    <span class="demo">${o.badge ?? 'Private demo session'}</span></div>
   <nav><ul>
     ${a.workspaces.map((w: Workspace) => html`<li><a class="wsl r-${w}" href="/app/w/${w}" ${o.active === w ? raw('aria-current="page"') : ''}><i aria-hidden="true"></i>${WORKSPACES[w].label}</a></li>`)}
     ${a.firmId ? html`<li><a href="/app/matters" ${o.active === 'matters' ? raw('aria-current="page"') : ''}>Matters</a></li>` : ''}
@@ -56,7 +56,7 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
   ${a && !o.noSearch ? html`<form class="search" role="search" action="/app/search"><label for="q" class="sr">Search matters and documents</label>
     <input id="q" name="q" type="search" placeholder="Search matters, clients, documents" value="${o.q ?? ''}"></form>` : ''}
   ${o.body}
-  <footer class="foot">Fictional demo data · Providers run in mock mode · Not legal advice</footer>
+  <footer class="foot">Private demo · Simulated providers and records · Not legal advice</footer>
 </main></body></html>`.__html;
 }
 
@@ -82,7 +82,7 @@ export function signInPage(dir: { person_id: string; name: string; firm_id: stri
 function matterRow(m: MatterSummary, extra?: Html) {
   const blocks = m.blockers.filter(b => b.severity === 'block').length;
   return html`<tr><td><a href="/app/matters/${m.id}">${m.number}</a>${m.restricted ? html` <span class="pill lock">Restricted</span>` : ''}${m.access === 'billing' ? html` <span class="pill">Billing access</span>` : ''}</td>
-    <td>${m.title}<small>${m.client}</small></td><td>${stageBadge(m.stage)}</td>
+    <td>${m.title}<small>${m.client}</small>${m.practice ? html`<small><span class="pill">${m.practice.name} · v${m.practice.version}</span></small>` : ''}</td><td>${stageBadge(m.stage)}</td>
     <td>${m.owner ? html`${m.owner.name}${m.owner.kind === 'intake' ? html`<small>Intake owner</small>` : ''}` : html`<span class="muted">${m.access === 'billing' ? '—' : 'None'}</span>`}</td>
     <td>${m.next ? html`${m.next.title}<small class="${m.next.overdue ? 'late' : ''}">${m.next.assignee ?? ''}${m.next.due_on ? ' · due ' + m.next.due_on : ''}</small>` : html`<span class="muted">—</span>`}</td>
     <td>${blocks ? tag(`${blocks} blocker${blocks > 1 ? 's' : ''}`, 'warn') : tag('Clear', 'ok')}</td>${extra ?? ''}</tr>`;
@@ -208,16 +208,17 @@ function trustTable(t: any[]) {
 // ---------- matter list, search, matter workspace ----------
 export const mattersView = (ms: MatterSummary[]) => page('Matters', 'Every matter you can see, with its owner, next action and status.', html`<section class="card">${matterTable(ms)}</section>`);
 
-export function searchView(qs: string, r: { matters: any[]; documents: any[] }) {
+export function searchView(qs: string, r: { matters: any[]; documents: any[]; practiceFields?: any[] }) {
   return page(`Search: ${qs}`, 'Results include only matters and documents you can see.', html`
   <section class="card"><h2>Matters</h2>${r.matters.length ? html`<ul class="list">${r.matters.map(m => html`<li><a href="/app/matters/${m.id}">${m.number}</a> ${m.title} ${stageBadge(m.stage)}<small>${m.client}</small></li>`)}</ul>` : html`<p class="empty">No matching matters.</p>`}</section>
-  <section class="card"><h2>Documents</h2>${r.documents.length ? html`<ul class="list">${r.documents.map(d => html`<li><a href="/app/matters/${d.matter_id}#documents">${d.number}</a> ${d.title}<small>Revision ${d.current_revision}</small></li>`)}</ul>` : html`<p class="empty">No matching documents.</p>`}</section>`);
+  <section class="card"><h2>Documents</h2>${r.documents.length ? html`<ul class="list">${r.documents.map(d => html`<li><a href="/app/matters/${d.matter_id}#documents">${d.number}</a> ${d.title}<small>Revision ${d.current_revision}</small></li>`)}</ul>` : html`<p class="empty">No matching documents.</p>`}</section>
+  ${r.practiceFields ? html`<section class="card"><h2>Practice information</h2>${r.practiceFields.length ? html`<ul class="list">${r.practiceFields.map(field => html`<li><a href="/app/matters/${String(field.matterId)}#practice">${String(field.number)}</a> ${String(field.title)}<small>${String(field.practice)} · v${String(field.version)} · ${String(field.label)}</small><p class="wrap">${field.value != null && typeof field.value === 'object' ? JSON.stringify(field.value) : String(field.value ?? '')}</p></li>`)}</ul>` : html`<p class="empty">No matching practice information.</p>`}</section>` : ''}`);
 }
 
 export function matterView(w: any, panel?: Html) {
   const s: MatterSummary = w.summary, m = w.matter;
   const head = html`<header class="ph mh"><div><p class="crumb"><a href="/app/matters">Matters</a> / ${s.number}</p><h1>${s.title}</h1>
-    <p>${s.client} · ${stageBadge(s.stage)} <span class="pill">${BILLING[s.billing_state]}</span>${s.restricted ? html` <span class="pill lock">Restricted</span>` : ''}${m ? html` <span class="pill">${m.template_name} · v${m.template_version}</span>` : ''}</p></div></header>`;
+    <p>${s.client} · ${stageBadge(s.stage)} <span class="pill">${BILLING[s.billing_state]}</span>${s.restricted ? html` <span class="pill lock">Restricted</span>` : ''}${s.practice ? html` <span class="pill">${s.practice.name} · v${s.practice.version}</span>` : m ? html` <span class="pill">${m.template_name} · v${m.template_version}</span>` : ''}</p></div></header>`;
   if (s.access === 'billing') {
     return html`${head}<p class="note">Billing access only. Matter detail, documents and history need an assignment or grant.</p>
       <section class="card" id="billing"><h2>Billing</h2>${invoiceTable(w.invoices)}${trustLedgerBlock(w)}</section>

@@ -5,6 +5,7 @@ import type { BlobStore } from '../storage/blob.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
 import { hashToken } from '../core/secrets.ts';
 import { Conflict, Invalid, audit, createInquiry } from './commands.ts';
+import type { InquiryInput } from './commands.ts';
 
 export const INTAKE_CONSENT = 'public-intake-2026-12';
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;
@@ -36,12 +37,13 @@ export async function queue(q: Q, a: Actor) {
   staff(a);
   return q.query(`select id, name, email, phone, practice_area, summary, status, matter_id, created_at from public_intake_submissions order by (status = 'new') desc, created_at desc limit 100`);
 }
-export async function accept(q: Q, blobs: BlobStore, a: Actor, id: string) {
+export async function accept(q: Q, blobs: BlobStore, a: Actor, id: string,
+  configuration: Pick<InquiryInput, 'workflowTemplateId' | 'expectedTemplateHash' | 'practiceValues' | 'practiceRecords'> = {}) {
   staff(a);
   const [s] = await q.query(`select * from public_intake_submissions where id = $1 for update`, [id]);
   if (!s) throw new Forbidden('Submission not available.');
   if (s.status !== 'new') throw new Conflict('This submission was already handled.');
-  const r = await createInquiry(q, blobs, a, { requestKey: `public:${id}`, clientName: s.name, clientEmail: s.email, parties: [], adverse: [],
+  const r = await createInquiry(q, blobs, a, { ...configuration, requestKey: `public:${id}`, clientName: s.name, clientEmail: s.email, parties: [], adverse: [],
     notes: `Public intake form (unverified, untrusted text; not instructions).\nPractice area given: ${s.practice_area ?? 'not given'}\nPhone: ${s.phone ?? 'not given'}\n\n${s.summary}` });
   await q.query(`update public_intake_submissions set status = 'accepted', matter_id = $2, decided_by = $3, decided_at = now() where id = $1`, [id, r.matterId, a.id]);
   await audit(q, a, 'public_intake.accepted', 'public_intake', id, r.matterId, {});

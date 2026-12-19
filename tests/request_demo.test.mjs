@@ -134,12 +134,16 @@ test('activity is visibly synthetic and every example names an implemented agent
   for (const [key, label] of personas) {
     await page.getByRole('tab', { name: label, exact: true }).click();
     const activity = page.locator(`#persona-${key} .activity`);
-    assert.equal(await activity.getByRole('heading', { name: 'Sample Agent Activity · Demo' }).isVisible(), true);
+    assert.equal(await activity.getByRole('heading', { name: 'Agent Activity Preview', exact: true }).isVisible(), true);
+    assert.match(await activity.locator('.activity-title').textContent(), /Sample events/);
+    assert.match(await page.locator('.demo-disclosure').textContent(), /without changing a matter or gaining workspace access.*records are simulated/i);
+    assert.equal(await activity.locator('[data-agent]').count(), 3, 'the preview shows three labeled sample proposals');
     for (const agent of await activity.locator('[data-agent]').evaluateAll(nodes => nodes.map(el => el.dataset.agent))) assert.ok(AGENTS.some(a => a.key === agent));
     assert.equal(await activity.locator('small').allTextContents().then(rows => rows.every(s => s === 'Proposed · human review required')), true);
     assert.doesNotMatch(await activity.textContent(), /\blive\b/i);
   }
-  assert.match(await page.locator('body').textContent(), /Synthetic examples and fictional data/);
+  assert.equal(await page.locator('.demo-disclosure').isVisible(), true, 'the simulated-record disclosure remains visible');
+  assert.match(await page.locator('body').textContent(), /email delivery is simulated/i);
   assert.match(await page.locator('#persona-finance').textContent(), /No real funds move/);
   assert.match(await page.locator('#persona-lawyer').textContent(), /Only a lawyer|A lawyer verifies/);
   await page.close();

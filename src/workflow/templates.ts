@@ -7,6 +7,7 @@ import { canonical, sha256 } from '../core/ids.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
 import { Conflict, Invalid, Stale, audit } from './commands.ts';
 import { AGENTS } from '../agents/registry.ts';
+import { validatePractice, type PracticeDefinition } from '../practice/definition.ts';
 
 export const APPLIED_STAGES = ['conflict_review', 'engagement', 'active', 'closing'] as const;
 export const TEMPLATE_ROLES = ['responsible_lawyer', 'reviewing_lawyer', 'paralegal', 'intake', 'manager', 'finance'] as const;
@@ -24,6 +25,7 @@ export type TemplateDefinition = {
   ai_agents?: string[];
   exceptions?: { key: string; title: string; roles: string[] }[];
   jurisdiction_policy: { legal_review: 'not_reviewed' | 'reviewed'; note: string };
+  practice?: PracticeDefinition;
 };
 
 const fail = (m: string): never => { throw new Invalid(`Template: ${m}`); };
@@ -34,7 +36,7 @@ const only = (o: object, keys: string[], what: string) => { for (const k of Obje
 /** Strict validation: unknown fields, unknown roles or agents, bad references and dependency cycles are refused. */
 export function validateDefinition(d: any): TemplateDefinition {
   if (!d || typeof d !== 'object' || Array.isArray(d)) fail('definition must be an object');
-  only(d, ['stages', 'timezone', 'billing', 'approvals', 'ai_agents', 'exceptions', 'jurisdiction_policy'], 'definition');
+  only(d, ['stages', 'timezone', 'billing', 'approvals', 'ai_agents', 'exceptions', 'jurisdiction_policy', 'practice'], 'definition');
   if (typeof d.timezone !== 'string' || !/^[A-Za-z_]+\/[A-Za-z_]+$/.test(d.timezone)) fail('timezone must be an IANA name such as America/Chicago');
   if (!Array.isArray(d.stages) || !d.stages.length) fail('at least one stage');
   const keys = new Set<string>(), seenStages = new Set<string>();
@@ -91,6 +93,13 @@ export function validateDefinition(d: any): TemplateDefinition {
   only(d.jurisdiction_policy, ['legal_review', 'note'], 'jurisdiction_policy');
   if (!['not_reviewed', 'reviewed'].includes(d.jurisdiction_policy.legal_review)) fail('jurisdiction_policy.legal_review must be not_reviewed or reviewed');
   str(d.jurisdiction_policy.note, 'jurisdiction_policy.note', d.jurisdiction_policy.legal_review === 'reviewed' ? 20 : 3, 500);
+  if (d.practice != null) {
+    d = { ...d, practice: validatePractice(d.practice) };
+    for (const p of d.practice.phases) for (const k of p.taskKeys ?? []) {
+      if (!d.stages.some((s: TemplateStage) => s.stage === p.stage && s.tasks?.some(t => t.key === k))) fail(`phase ${p.key} references a task outside its canonical stage`);
+    }
+    for (const a of d.practice.agents ?? []) if (a.enabled && d.ai_agents && !d.ai_agents.includes(a.key)) fail(`practice agent ${a.key} is outside ai_agents`);
+  }
   return d as TemplateDefinition;
 }
 export const definitionHash = (d: unknown) => sha256(canonical(d));
@@ -102,8 +111,12 @@ export async function createDraft(q: Q, a: Actor, v: { key: string; name: string
   if (!KEY.test(v.key) || v.key.length < 3) throw new Invalid('Template key: lowercase letters, digits and _ (3–41).');
   const def = validateDefinition(v.definition);
   if (!/^US(-[A-Z]{2})?$/.test(v.jurisdiction)) throw new Invalid('Jurisdiction like US-TX.');
-  const [pa] = await q.query(`select 1 from practice_templates where key = $1 and status = 'pilot'`, [v.practiceArea]);
+  const [pa] = def.practice
+    ? await q.query(`select 1 from practice_catalog where key = $1 and status = 'active'`, [v.practiceArea])
+    : await q.query(`select 1 from practice_templates where key = $1 and status = 'pilot'`, [v.practiceArea]);
   if (!pa) throw new Invalid('Practice area must be an enabled pilot practice area.');
+  if (def.practice && def.practice.key !== v.practiceArea) throw new Invalid('Practice key must match the catalog binding.');
+  await q.query(`select pg_advisory_xact_lock(hashtextextended('fido:workflow:' || app_firm()::text || ':' || $1, 0))`, [v.key]);
   const [{ n }] = await q.query(`select coalesce(max(version), 0) + 1 n from workflow_templates where key = $1`, [v.key]);
   const [t] = await q.query(`insert into workflow_templates(firm_id, key, version, name, practice_area, jurisdiction, definition, definition_hash, created_by)
     values (app_firm(), $1, $2, $3, $4, $5, $6, $7, $8) returning id`, [v.key, n, str(v.name, 'name', 3, 120), v.practiceArea, v.jurisdiction, JSON.stringify(def), definitionHash(def), a.id]);
@@ -118,26 +131,48 @@ export async function newVersionFrom(q: Q, a: Actor, templateId: string) {
   return createDraft(q, a, { key: t.key, name: t.name, practiceArea: t.practice_area, jurisdiction: t.jurisdiction, definition: t.definition });
 }
 
-export async function updateDraft(q: Q, a: Actor, id: string, definition: unknown, name?: string) {
+export async function updateDraft(q: Q, a: Actor, id: string, definition: unknown, name?: string, expectedHash?: string) {
   admin(a);
   const [t] = await q.query(`select * from workflow_templates where id = $1 for update`, [id]);
   if (!t) throw new Forbidden('Template not available.');
   if (t.status !== 'draft') throw new Conflict('Published versions are immutable. Create a new version.');
   const def = validateDefinition(definition);
+  if (def.practice && def.practice.key !== t.practice_area) throw new Invalid('Practice key must match the immutable catalog binding.');
+  if (t.definition.practice && !def.practice) throw new Invalid('A practice configuration cannot remove its practice metadata.');
+  if ((t.definition.practice || def.practice || expectedHash != null) && expectedHash !== t.definition_hash) throw new Stale('The draft changed since you opened it. Reload and compare before saving.');
   await q.query(`update workflow_templates set definition = $2, definition_hash = $3, name = $4 where id = $1`, [id, JSON.stringify(def), definitionHash(def), name ? str(name, 'name', 3, 120) : t.name]);
   await audit(q, a, 'workflow.draft_updated', 'workflow_template', id, null, { hash: definitionHash(def) });
   return definitionHash(def);
 }
 
+/** A review is a separate exact-hash action, invalidated by every edit. */
+export async function review(q: Q, a: Actor, id: string, expectedHash: string) {
+  if (!a.roles.includes('owner')) throw new Forbidden('An independent firm owner reviews practice configurations.');
+  const [t] = await q.query(`select * from workflow_templates where id=$1 for update`, [id]);
+  if (!t) throw new Forbidden('Template not available.');
+  if (t.status !== 'draft') throw new Conflict('Only drafts are reviewed.');
+  if ((t.editors ?? [t.created_by]).includes(a.id)) throw new Forbidden('An author or editor cannot independently review their own work.');
+  if (expectedHash !== t.definition_hash || definitionHash(t.definition) !== t.definition_hash) throw new Stale('The draft changed since you reviewed it.');
+  validateDefinition(t.definition);
+  await q.query(`update workflow_templates set reviewed_hash=$2,reviewed_by=$3,reviewed_at=now() where id=$1`, [id,expectedHash,a.id]);
+  await audit(q,a,'workflow.reviewed','workflow_template',id,null,{hash:expectedHash});
+}
+
 /** A firm owner other than the author publishes the exact reviewed definition; the previous published version is retired. */
 export async function publish(q: Q, a: Actor, id: string, expectedHash: string) {
   if (!a.roles.includes('owner')) throw new Forbidden('A firm owner publishes workflow templates.');
+  const [identity] = await q.query(`select key from workflow_templates where id=$1`,[id]);
+  if (!identity) throw new Forbidden('Template not available.');
+  await q.query(`select pg_advisory_xact_lock(hashtextextended('fido:workflow:' || app_firm()::text || ':' || $1, 0))`, [identity.key]);
   const [t] = await q.query(`select * from workflow_templates where id = $1 for update`, [id]);
   if (!t) throw new Forbidden('Template not available.');
   if (t.status !== 'draft') throw new Conflict('Only drafts are published.');
-  if (t.created_by === a.id) throw new Forbidden('The author cannot publish their own template; another owner reviews it.');
+  if ((t.editors ?? [t.created_by]).includes(a.id)) throw new Forbidden('The author or any editor cannot publish their own template; another owner reviews it.');
   if (expectedHash !== t.definition_hash || definitionHash(t.definition) !== t.definition_hash) throw new Stale('The draft changed since you reviewed it.');
   validateDefinition(t.definition);
+  if (t.definition.practice && (t.reviewed_hash !== expectedHash || t.reviewed_by !== a.id)) throw new Stale('Independently review this exact configuration before publishing.');
+  if (t.definition.practice) await q.query(`select pg_advisory_xact_lock(hashtextextended('fido:practice:' || app_firm()::text || ':' || $1, 0))`, [t.practice_area]);
+  if (t.definition.practice) await q.query(`update workflow_templates set status='retired',retired_at=now() where practice_area=$1 and status='published' and definition ? 'practice'`,[t.practice_area]);
   const retired = await q.query(`update workflow_templates set status = 'retired', retired_at = now() where key = $1 and status = 'published' returning version`, [t.key]);
   await q.query(`update workflow_templates set status = 'published', published_by = $2, published_at = now() where id = $1`, [id, a.id]);
   await audit(q, a, 'workflow.published', 'workflow_template', id, null, { key: t.key, version: t.version, hash: t.definition_hash, retired: retired.map(r => r.version) });
@@ -187,8 +222,9 @@ export async function waiveTask(q: Q, a: Actor, taskId: string, exceptionKey: st
 }
 
 export async function overview(q: Q) {
-  return q.query(`select t.id, t.key, t.version, t.name, t.practice_area, t.jurisdiction, t.status, t.definition, t.definition_hash, t.created_by, t.published_by, t.published_at,
-      (select count(*)::int from matters m where m.workflow_template_id = t.id) matters
+  return q.query(`select t.id, t.key, t.version, t.name, t.practice_area, t.jurisdiction, t.status, t.definition, t.definition_hash, t.created_by, t.editors, t.reviewed_hash, t.reviewed_by, t.reviewed_at, t.published_by, t.published_at,
+      (select count(*)::int from matters m where m.workflow_template_id = t.id) matters,
+      (select coalesce(fa.enabled,false) from practice_catalog p left join firm_practice_areas fa on fa.firm_id=p.firm_id and fa.key=p.area_key where p.firm_id=t.firm_id and p.key=t.practice_area) enabled
     from workflow_templates t order by t.key, t.version desc`);
 }
 

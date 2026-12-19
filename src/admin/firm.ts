@@ -8,6 +8,7 @@ import { hashToken, token } from '../core/secrets.ts';
 import { deliver } from '../platform/email.ts';
 import type { Role } from '../domain/policy.ts';
 import { templates } from '../../fixtures/workspaces.ts';
+import * as Practice from '../practice/data.ts';
 
 export class Invalid extends Error { status = 400; }
 export class Conflict extends Error { status = 409; }
@@ -66,7 +67,11 @@ export async function addOffice(q: Q, a: Actor, v: { name: string; jurisdiction:
 export async function setPracticeArea(q: Q, a: Actor, key: string, enabled: boolean) {
   requireOwner(a);
   if (!(AREA_KEYS as readonly string[]).includes(key)) throw new Invalid('Unknown practice area.');
-  await q.query(`insert into firm_practice_areas(firm_id, key, enabled, set_by) values (app_firm(), $1, $2, $3)
+  const configured = ({ estate: ['estate_flat_fee', 'Estate Planning & Probate'], imm: ['immigration', 'Immigration'], lit: ['civil_litigation', 'Civil Litigation'] } as Record<string, string[]>)[key];
+  if (configured) {
+    await q.query(`insert into practice_catalog(firm_id,key,area_key,name,description) values(app_firm(),$1,$2,$3,$4) on conflict do nothing`, [configured[0], key, configured[1], `Configurable ${configured[1]} practice.`]);
+    await Practice.setEnabled(q, a, configured[0], enabled);
+  } else await q.query(`insert into firm_practice_areas(firm_id, key, enabled, set_by) values (app_firm(), $1, $2, $3)
     on conflict (firm_id, key) do update set enabled = excluded.enabled, set_by = excluded.set_by, set_at = now()`, [key, enabled, a.id]);
   // The estate practice area brings the versioned pilot workflow template (flat fee).
   if (enabled && key === 'estate') {

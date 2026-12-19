@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // Opening trust balances (MIG19, migration 025), on synthetic funds. A firm moving from another system carries
 // each client's trust balance over as one approved entry per client ledger, dated the cutover day. The same rules
 // hold in the service and, at posting, in the database: independent approval always, no agents, a cited source,
@@ -17,7 +19,7 @@ const code = (c: string) => (e: unknown) => { assert.equal((e as T.TrustError).c
 const forbidden = (e: unknown) => { assert.ok(e instanceof Forbidden, (e as Error).message); return true; };
 
 async function trustWorld() {
-  const w = await world();
+  const w = await world(); practiceChoice = await legacyPractice(w);
   const bank = await as(w, 'dana', async (q, a) => {
     await T.configureTrust(q, a, { jurisdiction: 'US-IL (sample policy, not legal advice)' });
     return T.openBankAccount(q, a, { name: 'Sample IOLTA (synthetic)', institutionRef: 'SAMPLE-****-0001', authority: 'native' });
@@ -114,7 +116,7 @@ test('reconciliation treats openings as already in the bank; a closed period end
 
 test('migration prefills one proposal per source balance; people still approve; reruns add nothing; access is limited', async () => {
   const w = await trustWorld();
-  const id = await as(w, 'priya', (q, a) => M.createProject(q, a, 'Cutover (sample)', 'universal_csv'));
+  const id = await as(w, 'priya', (q, a) => M.createProject(q, a, 'Cutover (sample)', 'universal_csv', practiceChoice));
   await as(w, 'priya', (q, a) => M.stage(q, a, id, 'client', 'source_id,name,email\nC-1,Iris Import (sample),iris@client.example\nC-2,Kofi Import (sample),kofi@client.example\n'));
   await as(w, 'priya', (q, a) => M.stage(q, a, id, 'matter', 'source_id,client_source_id,number,title,status\nM-1,C-1,OLD-17,Estate plan (sample),open\nM-2,C-2,OLD-18,Lease (sample),open\nM-3,C-2,OLD-19,Closed file (sample),open\n'));
   await as(w, 'priya', (q, a) => M.stage(q, a, id, 'trust_balance', 'source_id,matter_source_id,balance,as_of\nT-1,M-1,"1,250.00",2026-10-31\nT-2,M-2,0.00,2026-10-31\nT-3,M-3,-5.00,2026-10-31\n'));

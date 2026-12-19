@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // B08 commercial readiness: plans, seats, entitlements, trials, tenant lifecycle, platform
 // isolation from content, firm export (portability), and SaaS/client-funds separation.
 import { test, before, after } from 'node:test';
@@ -18,7 +20,7 @@ import { firm, matter, person, sess, world, type World } from './helpers.ts';
 
 let w: World, server: Server, base: string;
 before(async () => {
-  w = await world();
+  w = await world(); practiceChoice = await legacyPractice(w);
   await AR.evaluateAll(w.db);
   server = createApp(w.db, w.blobs);
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
@@ -44,8 +46,8 @@ test('seats are enforced on invitations; plans gate portal, agents and migration
   assert.equal(Number((await one(`select seats_used($1) n`, [firm('juniper')])).n), 10);
   await assert.rejects(F.inviteStaff(w.db, sess('dana'), dana, { email: 'new.lawyer@example.test', roles: ['lawyer'] }, base), (e: any) => e.status === 409 && /seat/i.test(e.message));
   // core_draft: portal yes, migration and agents no.
-  await assert.rejects(run('dana', (q, a) => M.createProject(q, a, 'Import (sample)', 'universal_csv')), status(409));
-  await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'commercial-0001', clientName: 'Plan Client (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
+  await assert.rejects(run('dana', (q, a) => M.createProject(q, a, 'Import (sample)', 'universal_csv', practiceChoice)), status(409));
+  await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'commercial-0001', clientName: 'Plan Client (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
   const before = Number((await one(`select count(*) n from jobs`)).n);
   await AR.runOnce(w.db, w.blobs, { noBackoff: true });
   assert.equal(Number((await one(`select count(*) n from jobs`)).n), before, 'no agent work without the agents entitlement');

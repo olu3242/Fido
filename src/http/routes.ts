@@ -1,5 +1,6 @@
 // B02/B04 routes: inquiry intake and matter lifecycle commands (POST → command → redirect).
 import * as WT from '../workflow/templates.ts';
+import * as Practice from '../practice/data.ts';
 import type { Q } from '../db/client.ts';
 import * as R from '../workspaces/read.ts';
 import * as VIEWS from './views.ts';
@@ -124,7 +125,7 @@ export const extraRoutes = {
     }
     if (path === '/app/migrate') {
       if (!auth.actor.roles.some((r: string) => r === 'owner' || r === 'manager')) { view('Not available', html`<header class="ph"><h1>Not available</h1><p>Migration is for firm owners and practice managers.</p></header>`, undefined, 403); return true; }
-      const st = await R.inSession(c.db, auth.session, q => M.overview(q, auth.actor));
+      const st = await R.inSession(c.db, auth.session, async q => ({ ...await M.overview(q, auth.actor), practiceChoices: await Practice.catalog(q, auth.actor) }));
       view('Migration', migrateView(st, auth.actor, auth.csrf, c.url.searchParams.get('ok'), c.url.searchParams.get('err')), 'migrate');
       return true;
     }
@@ -194,6 +195,13 @@ export const extraRoutes = {
         return true;
       };
       switch (path) {
+        case '/app/migrate/practice': return go('Practice selected. Run a new dry run and obtain independent approval.', 'migrate.practice', q => {
+          let values: unknown;
+          try { const raw = f.get('practice_values') ?? '{}'; if (raw.length > 64000) throw new Error(); values = JSON.parse(raw); }
+          catch { throw Object.assign(new Error('Practice values must be a JSON object, up to 64 KB.'), { status: 400 }); }
+          if (!values || typeof values !== 'object' || Array.isArray(values)) throw Object.assign(new Error('Practice values must be a JSON object.'), { status: 400 });
+          return M.selectPractice(q, actor, pj, f.get('workflow_template_id') ?? '', f.get('template_hash') ?? '', values as Record<string, unknown>);
+        });
         case '/app/migrate/create': return go('Project created.', 'migrate.create', q => M.createProject(q, actor, f.get('name') ?? '', f.get('source') ?? ''));
         case '/app/migrate/stage': return go('File staged. Run a dry run to see the plan.', 'migrate.stage', q => M.stage(q, actor, pj, f.get('entity') as any, f.get('csv') ?? ''));
         case '/app/migrate/quarantine-mode': return go('Quarantine mode changed. Run the dry run again.', 'migrate.quarantine_mode', q => M.setQuarantine(q, actor, pj, f.get('on') === '1'));

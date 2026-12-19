@@ -12,6 +12,7 @@ import { checkUpload, uploadDocument, type Upload } from '../workflow/ops.ts';
 import type { BlobStore } from '../storage/blob.ts';
 import { createHash } from 'node:crypto';
 import { validPortalChild } from '../auth/lab_guard.ts';
+import * as Practice from '../practice/data.ts';
 
 export const SCOPES = ['progress', 'messages', 'documents', 'tasks', 'invoices', 'signatures', 'scheduling', 'trust', 'uploads'] as const;
 export type Scope = typeof SCOPES[number];
@@ -330,6 +331,7 @@ export async function matterView(q: Q, matterId: string) {
     appointments: can('scheduling') ? await q.query(`select id, requested_for, note, status, created_at from portal_appointments where matter_id = $1 order by requested_for`, [matterId]) : [],
     trust: can('trust') ? trustStatement(await q.query(`select account, effective_on::text effective_on, kind, memo, payee, change_cents::bigint change_cents, clears_on::text clears_on, held from portal_trust_ledger($1)`, [matterId])) : null,
     uploads: can('uploads') ? await q.query(`select id, filename, size_bytes, status, reason, created_at, decided_at from portal_uploads where matter_id = $1 and account_id = app_portal() order by created_at desc`, [matterId]) : [],
+    practice: can('progress') ? await Practice.readPortal(q, matterId) : null,
     needs: needsOf(m, await pending(q, m)),
     activity: [] as { at: string; text: string }[],
   };
