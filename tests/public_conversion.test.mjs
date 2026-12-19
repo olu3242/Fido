@@ -57,8 +57,13 @@ test('home navigation, footer destinations and unavailable legal labels are trut
   assert.equal(await page.locator('footer [data-state="unavailable"]').count(), 2);
   assert.equal(await page.locator('footer [data-state="unavailable"] a').count(), 0);
   assert.match(await page.locator('footer').innerText(), /Privacy notice[\s\S]*not yet published[\s\S]*Terms of service/);
+  assert.match(await page.locator('footer .footer-intro').innerText(), /pilot stage/i, 'pilot availability is disclosed without opening a FAQ');
+  for (const summary of await page.locator('#faq summary').all()) await summary.click();
   const text = await page.locator('main').innerText();
-  assert.match(text, /Pilot stage/);
+  assert.match(text, /pilot stage/i);
+  assert.match(text, /not generally available/i);
+  assert.match(text, /does not activate an account or authorize production use/i);
+  assert.match(text, /payment and trust providers remain simulated/i);
   assert.doesNotMatch(text, /SOC\s?2[- ](?:certified|compliant)|trusted by|bank-grade|guaranteed/i);
   await page.close();
 });
@@ -130,7 +135,10 @@ test('home is responsive, loads original photography/screenshots, and retains Fi
     assert.deepEqual(await page.locator(':root').evaluate(e => ['--navy', '--indigo', '--amber', '--paper'].map(k => getComputedStyle(e).getPropertyValue(k).trim().toUpperCase())), ['#13233F', '#3447AA', '#E9AD49', '#F8F6F1']);
     assert.match(await page.locator('h1').evaluate(e => getComputedStyle(e).fontFamily), /DM Serif Text/);
     assert.match(await page.locator('body').evaluate(e => getComputedStyle(e).fontFamily), /Inter/);
-    assert.match(await page.locator('.product-shot figcaption').innerText(), /fictional demo data/);
+    assert.match(await page.locator('.product-shot figcaption').innerText(), /Fido workspace preview/i);
+    assert.match(await page.locator('.product-shot img').getAttribute('alt'), /screenshot of the sample owner workspace/i);
+    assert.match(await page.locator('footer .legal').innerText(), /tour examples use sample data/i);
+    assert.match(await page.locator('footer .legal').innerText(), /not depictions of Fido customers or staff/i);
     assert.match(await page.locator('.hero-photo img').getAttribute('alt'), /illustrative photo/i);
     assert.deepEqual(errors, []);
     layouts.push({ width, overflow: await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), errors });

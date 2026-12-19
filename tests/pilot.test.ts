@@ -17,7 +17,7 @@ import * as P from '../src/portal/portal.ts';
 import * as M from '../src/migrate/service.ts';
 import * as F from '../src/admin/firm.ts';
 import * as AR from '../src/agents/runtime.ts';
-import { AGENTS } from '../src/agents/registry.ts';
+import { AGENTS, OPENING_CHECKLIST } from '../src/agents/registry.ts';
 import { signWebhook } from '../src/billing/provider.ts';
 import { verifyIntegrity } from '../src/ops/health.ts';
 import { persons } from '../fixtures/workspaces.ts';
@@ -103,11 +103,22 @@ test('PILOT: inquiry to retention on a published workflow, 13 agents on real eve
   const tplTasks = await w.db.admin.query(`select template_task_key from tasks where matter_id = $1 and template_task_key is not null`, [id]);
   assert.ok(tplTasks.length >= 2, 'workflow version applied its active-stage tasks');
 
-  // 7 Matter agent proposes the opening checklist; accepted as tasks.
+  // 7 The independently published workflow has already initialized opening work.
+  // The Matter agent still runs, and correctly avoids adding its legacy estate fallback.
+  const openingTasks = await w.db.admin.query(`select id,title,template_task_key,required,assignee_id from tasks where matter_id=$1 order by id`,[id]);
+  const activeDefinition=def.stages.find(s=>s.stage==='active')!;
+  const configuredKeys=[...(activeDefinition.tasks??[]).map(t=>t.key),...(activeDefinition.documents??[]).map(d=>'doc_'+d.key)].sort();
+  assert.ok(configuredKeys.length>=2,'the pilot has real configured opening work');
+  for(const key of configuredKeys)assert.equal(openingTasks.filter(t=>t.template_task_key===key).length,1,`configured task ${key} initialized exactly once`);
   await tick();
-  const checklist = await pending('create_tasks', id);
-  assert.ok(checklist, 'matter agent proposed');
-  await decide(RESP, checklist);
+  const matterRun=await one(`select j.status,j.result,r.outcome from jobs j join agent_runs r on r.job_id=j.id and r.attempt=j.attempts
+    where j.agent_key='matter' and j.matter_id=$1 order by j.created_at desc limit 1`,[id]);
+  assert.ok(matterRun,'the Matter agent actually ran on matter.opened');
+  assert.equal(matterRun.status,'succeeded');assert.equal(matterRun.outcome,'ok');assert.equal(matterRun.result.proposals,0);
+  assert.equal(await pending('create_tasks',id),undefined,'configured work does not produce a duplicate fallback proposal');
+  const afterMatterAgent=await w.db.admin.query(`select id,title,template_task_key,required,assignee_id from tasks where matter_id=$1 order by id`,[id]);
+  assert.deepEqual(afterMatterAgent,openingTasks,'the Matter agent adds no duplicate configured work');
+  assert.ok(!afterMatterAgent.some(t=>OPENING_CHECKLIST.includes(t.title)),'legacy sample checklist is absent from the configured pilot');
 
   // 8 Documents: deadline + document agents; a newer revision invalidates the bound proposal (evidence invalidation).
   const txt = (s: string) => ({ filename: 'n.txt', contentType: 'text/plain', bytes: Buffer.from(s) });

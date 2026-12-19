@@ -54,9 +54,12 @@ test('strict typed form decoding refuses unknown, duplicate and malformed fields
   assert.throws(() => parsePracticeFields(new URLSearchParams({ 'record.value_cents': '1.00000000000000001' }), money, 'record.'), /safe whole number/);
   assert.throws(() => parsePracticeFields(new URLSearchParams({ 'record.value_cents': '9007199254740992' }), money, 'record.'), /safe whole number/);
   const text = practiceFields(fields, { plaintiff: { __html: '<img src=x onerror=alert(1)>' } }, { roles: ['intake'] }).__html;
-  assert.doesNotMatch(text, /<img/); assert.match(text, /&lt;img/); assert.doesNotMatch(text, /strategy_notes/);
-  const search = searchView('synthetic', { matters: [], documents: [], practiceFields: [{ matterId: 'synthetic', number: 'M-synthetic', title: '<script>title</script>', practice: 'Synthetic practice', version: 1, label: 'Synthetic label', value: { __html: '<img src=x>' } }] }).__html;
-  assert.match(search, /Practice information/); assert.doesNotMatch(search, /<script>|<img/);
+  assert.doesNotMatch(text, /<img\b/i); assert.match(text, /&lt;img/); assert.doesNotMatch(text, /strategy_notes/);
+  for (const [title, image] of [['<script>title</script>', '<img src=x>'], ['<SCRIPT>title</SCRIPT>', '<IMG SRC=x>']]) {
+    const search = searchView('synthetic', { matters: [], documents: [], practiceFields: [{ matterId: 'synthetic', number: 'M-synthetic', title, practice: 'Synthetic practice', version: 1, label: 'Synthetic label', value: { __html: image } }] }).__html;
+    assert.match(search, /Practice information/); assert.doesNotMatch(search, /<(?:script|img)\b/i);
+    assert.ok(search.includes(title.replaceAll('<', '&lt;').replaceAll('>', '&gt;')), 'the original tag text is escaped');
+  }
   const migration = migrateView({ profiles: [], projects: [{ id: 'synthetic', name: 'Synthetic migration', status: 'draft', staged: 0 }], practiceChoices: [{ id: 'synthetic', name: 'Synthetic practice', version: 1, hash: 'a'.repeat(64) }] }, { id: 'synthetic', roles: ['manager'] }, 'synthetic-csrf').__html;
   assert.match(migration, /name="workflow_template_id" required/); assert.match(migration, /name="template_hash"/); assert.match(migration, /name="practice_values"/); assert.doesNotMatch(migration, /<option[^>]*\sselected(?:\s|>|=)/);
   const advanced = templatesView([{ id: 'synthetic', key: 'synthetic', version: 1, name: 'Synthetic draft', status: 'draft', created_by: 'synthetic', definition_hash: 'b'.repeat(64), definition: STARTERS.estate_flat_fee }], { id: 'synthetic', owner: false }, [], {}, 'synthetic-csrf').__html;

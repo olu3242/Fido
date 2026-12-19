@@ -14,7 +14,7 @@ Assessment: 2026-12-19. Repository `olu3242/Fido`; branch `feat/b23-b24-practice
 | JSON workflow administration | Visual Draft/Edit/Preview/Validate/Review/Publish/Retire with order controls, comparison and advanced JSON | Exact-hash CAS; independent owner review and publication, tracked editors, immutable published versions and audit |
 | AI limited by registry and legacy workflow allowlist | All 13 registry agents are further narrowed by bound practice eligibility, event triggers, tools, evidence and human authorization | Dispatch, tool execution, proposal publication and human acceptance recheck current authority |
 | Fixed core search/reports/export | Authorized searchable practice fields and records, fixed reporting dimensions, practice/version columns, tenant export sections | Standard searchable values only for search/dimensions; role-aware per-field SQL RLS; no user SQL or arbitrary JSON paths |
-| Existing estate data and 34 migrations | Additive migration 035 and explicit draft starter installation | No existing matter rebinding, history rewrite, automatic practice publication or live data cutover |
+| Existing estate data and 34 migrations | Additive migrations 035–036 and explicit draft starter installation | No existing matter rebinding, history rewrite, automatic practice publication or live data cutover |
 
 `practice_catalog` owns the tenant key/name/description/status and maps to the existing `firm_practice_areas.enabled`. Workflow versions retain jurisdiction, legal-review status, definition hash and publication history. `matter_practice_data` stores the bound configuration and collective revision; `practice_records`, `practice_field_values` and `practice_relationships` use composite tenant/matter/version references. Field values occupy individual rows so database RLS can deny private fields rather than returning a raw values object and hiding it in CSS. Record and aggregate revisions guard concurrent edits and stale approvals.
 
@@ -65,11 +65,11 @@ The initial local PostgreSQL 18 execution passed all three full service/SSR scen
 
 ## Migration, recovery and security evidence
 
-Migration 035 adds catalog/storage/RLS, composite references, immutable binding, independent review/editor guards, policy selection locks, import configuration columns and the fixed practice report dataset. Existing 001–034 files are unchanged. The upgrade test snapshots historical rows/keys and encrypted document bytes, applies 035 and replays the migrator to verify deterministic preservation.
+Migration 035 adds catalog/storage/RLS, composite references, immutable binding, independent review/editor guards, policy selection locks, import configuration columns and the fixed practice report dataset. Existing 001–034 files are unchanged. After 035 was applied to the synthetic preview, schema-catalog CI identified missing reference indexes; new migration 036 adds nine covering indexes for all ten reported constraints. Already-applied 035 remains unchanged. The upgrade test snapshots historical rows/keys and encrypted document bytes, applies current additive migrations and replays the migrator to verify deterministic preservation.
 
 | Executed drill | Evidence / measured result | Limit |
 |---|---|---|
-| 034 → 035 preservation and replay | `upgrade-pg.json`; historical matters, templates, stage runs, tasks, revisions and audit preserved | Local PostgreSQL, synthetic data |
+| 034 → current schema preservation and replay | `upgrade-pg.json`; initial 035 drill preserved historical matters, templates, stage runs, tasks, revisions and audit; final CI reruns against all current migrations | Local PostgreSQL, synthetic data |
 | Pre-upgrade checkpoint recovery | `checkpoint-recovery-pg.json`; `pg_dump` + separate encrypted files into a new empty database, 11 revisions checked; initial measured restore/comparison 6.618s; forward upgrade succeeds | Restored schema 034 is a checkpoint, not a supported current-app downgrade |
 | Current practice recovery | `current-practice-recovery-pg.json`; all three bindings, 17 typed records, 3 links and 20 revisions preserved; initial measured restore/comparison 19.535s | No hosted RTO/RPO or backup-custody claim |
 
@@ -85,7 +85,11 @@ Focused security coverage includes foreign-tenant/hidden-matter denial, role-fil
 
 ## Delivery provenance and remaining gates
 
-Final commit, one new draft PR, exact-head CI/security job results, artifacts and protected Preview URLs: **pending final regression closure at this checkpoint**. No pending item is marked green by inference. All implementation is on the single dedicated branch; prior PR history and the official assets remain preserved.
+[Draft PR #32](https://github.com/olu3242/Fido/pull/32) contains implementation source `873c5c933fd6d0762a32d6649a4e057f0e4845db` and subsequent regression repairs. [Initial push CI](https://github.com/olu3242/Fido/actions/runs/50514275344) and [initial PR CI](https://github.com/olu3242/Fido/actions/runs/50514304976) passed 494/503 application tests with zero skips; nine failures identified stale PR #30 copy expectations, the intentional absence of duplicate configured Matter-agent tasks, missing reference indexes and two unlisted fixed SQL lock fragments. Those failures remain recorded rather than relabeled as passes. The repair checks retain explicit synthetic disclosures, all thirteen actual agent runs, human approvals and fixed-only SQL review. Focused schema/pilot PostgreSQL checks pass 6/6; configuration/agent policy checks pass 17/17; the strengthened lowercase/uppercase tag-escaping assertion passes. A CodeQL finding concerned that test assertion's case sensitivity; scan-job success alone was not accepted as zero findings.
+
+Initial source preview [staging](https://fido-staging-7q4wwdfca-eduradiusllc.vercel.app), deployment `dpl_7xuPiY688TPRThW2kumahLXJdYvk`, is READY with Preview target (`target=null`), exact source `873c5c9`, 35 applied migrations, restricted application role, encrypted PostgreSQL documents, mock providers and AI off. Readiness 200 is availability/configuration evidence only. An approved fresh isolated browser reached the actual Fido sign-in form with the scoped Secure/HttpOnly/Lax continuation cookie; it timed out without authenticated workspace evidence and removed its temporary profile. No credential, factor or session was copied or changed.
+
+Final repair-source commit/CI/security results, artifacts and latest protected Preview URLs: **pending final regression closure at this checkpoint**. Local full-run output is preliminary/interrupted and includes known failures; it is not a completed passing full suite. The exact final CI run must supply aggregate acceptance. No pending item is marked green by inference.
 
 Rubric: **Functionality 30 + Integration 25 + Testing/Security 20 + Hosted Verification 15 + Operations 10 = 100**. No final B23–B24 numerical score is assigned while final checks are pending. Hosted component is **0/15**. Previous feature scores remain historical; local specialty success does not raise hosted or operational scores.
 
