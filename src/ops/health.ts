@@ -27,36 +27,39 @@ export const integrations = () => ({
   runtime: process.env.VERCEL ? `vercel-${process.env.VERCEL_ENV ?? 'unknown'}` : 'node-server',
 });
 
-/** A resident worker beats continuously. Serverless readiness uses durable cron invocation
- * outcomes; it does not assert that recurring scheduling is enabled or its cadence observed. */
-export async function workerSignal(db: Db, env: NodeJS.ProcessEnv = process.env, maxBeatAgeS = 120) {
+export type ReadinessCheck = { ok: boolean; detail?: string; evidence_scope?: 'shared_database'; schedule_state?: 'not_checked' };
+
+/** A resident worker beats continuously. Serverless readiness measures cron availability for
+ * the shared database queue. It does not inspect the calling deployment's native schedule. */
+export async function workerSignal(db: Db, env: NodeJS.ProcessEnv = process.env, maxBeatAgeS = 120): Promise<ReadinessCheck & { detail: string }> {
   if (!env.VERCEL) {
     const [w] = await db.admin.query(`select extract(epoch from now() - max(beat_at))::int age from worker_heartbeats`);
     const age = w?.age == null ? null : Number(w.age);
     return { ok: age != null && age >= 0 && age <= maxBeatAgeS, detail: age == null ? 'no heartbeat yet' : `last beat ${age}s ago` };
   }
+  const shared = (ok: boolean, detail: string) => ({ ok, detail, evidence_scope: 'shared_database' as const, schedule_state: 'not_checked' as const });
   let contract;
   try { contract = runtimeSchedulerContract(env); }
-  catch (e) { return { ok: false, detail: `cron invocation freshness: ${(e as Error).message}` }; }
-  if (!env.CRON_SECRET) return { ok: false, detail: 'cron invocation freshness: CRON_SECRET is not configured' };
+  catch (e) { return shared(false, `cron invocation freshness: ${(e as Error).message}`); }
+  if (!env.CRON_SECRET) return shared(false, 'cron invocation freshness: CRON_SECRET is not configured');
   const [run] = await db.admin.query(`select r.ok, r.finished_at is not null finished,
       extract(epoch from now() - r.started_at) running_age,
       (select ok from worker_runs where trigger = 'cron' and finished_at is not null order by finished_at desc, id desc limit 1) completed_ok,
       (select extract(epoch from now() - max(finished_at)) from worker_runs where trigger = 'cron' and ok and finished_at is not null) success_age
     from worker_runs r where r.trigger = 'cron' order by r.started_at desc, r.id desc limit 1`);
   const age = run?.success_age == null ? null : Number(run.success_age);
-  if (run?.completed_ok === false) return { ok: false, detail: 'cron invocation freshness: latest completed cron invocation failed' };
-  if (!run || age == null) return { ok: false, detail: 'cron invocation freshness: no completed successful cron invocation' };
-  if (run.completed_ok !== true) return { ok: false, detail: 'cron invocation freshness: latest completed cron invocation was not successful' };
+  if (run?.completed_ok === false) return shared(false, 'cron invocation freshness: latest completed cron invocation failed');
+  if (!run || age == null) return shared(false, 'cron invocation freshness: no completed successful cron invocation');
+  if (run.completed_ok !== true) return shared(false, 'cron invocation freshness: latest completed cron invocation was not successful');
   const maxDuration = Number(env.FIDO_MAX_DURATION_S || 60);
-  if (!Number.isFinite(maxDuration) || maxDuration <= 0) return { ok: false, detail: 'cron invocation freshness: FIDO_MAX_DURATION_S must be positive' };
-  if (!run.finished && Number(run.running_age) > maxDuration + 60) return { ok: false, detail: 'cron invocation freshness: latest cron invocation did not finish within its duration and grace' };
-  return { ok: age >= 0 && age <= contract.maxAgeS, detail: `cron invocation freshness: last success ${Math.round(age)}s ago; window ${contract.maxAgeS}s; schedule ${contract.schedule}${run.finished ? '' : '; latest invocation in progress'}` };
+  if (!Number.isFinite(maxDuration) || maxDuration <= 0) return shared(false, 'cron invocation freshness: FIDO_MAX_DURATION_S must be positive');
+  if (!run.finished && Number(run.running_age) > maxDuration + 60) return shared(false, 'cron invocation freshness: latest cron invocation did not finish within its duration and grace');
+  return shared(age >= 0 && age <= contract.maxAgeS, `cron invocation freshness: last success ${Math.round(age)}s ago; window ${contract.maxAgeS}s; schedule ${contract.schedule}${run.finished ? '' : '; latest invocation in progress'}`);
 }
 
 /** Ready = database, migrations, request role, and (if expected) runtime-appropriate worker evidence. */
 export async function readiness(db: Db, opts: { workerExpected?: boolean; maxBeatAgeS?: number; env?: NodeJS.ProcessEnv } = {}) {
-  const checks: Record<string, { ok: boolean; detail?: string }> = {};
+  const checks: Record<string, ReadinessCheck> = {};
   try { await db.admin.query('select 1'); checks.database = { ok: true }; }
   catch (e) { checks.database = { ok: false, detail: (e as Error).message.slice(0, 120) }; }
   if (checks.database.ok) {

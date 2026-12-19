@@ -123,6 +123,30 @@ test('platform administration: only platform admins see leads; firm owners and R
   assert.equal(none.length, 0, 'not a firm member: the wall admits nothing');
 });
 
+test('concurrent first-time MFA tabs share one pending factor and preserve the enrolled factor', async () => {
+  const pid = person('mfa-tabs');
+  await w.db.admin.query(`insert into persons(id, display_name, email) values ($1, 'MFA Tabs Fixture', 'mfa-tabs@synthetic.example')`, [pid]);
+  await w.db.admin.query(`insert into memberships(firm_id, person_id, status) values ($1, $2, 'active')`, [firm('juniper'), pid]);
+  const value = await S.createSession(w.db, { personId: pid, firmId: firm('juniper'), method: 'mock_idp' });
+  const cookie = S.COOKIE + '=' + value;
+  const responses = await Promise.all(Array.from({ length: 4 }, () => get('/app/mfa', cookie)));
+  assert.deepEqual(responses.map(r => r.status), [200, 200, 200, 200], 'every concurrent setup page must render successfully');
+  const pages = await Promise.all(responses.map(r => r.text()));
+  const secret = await S.pendingSecret(w.db, pid); assert.ok(secret);
+  const displayed = secret.replace(/(.{4})/g, '$1 ').trim();
+  assert.ok(pages.every(text => text.includes(displayed)), 'every setup tab must show the same pending factor');
+  assert.equal(await count(`select count(*) n from mfa_factors where person_id = $1 and disabled_at is null`, [pid]), 1);
+  const repeated = await Promise.all(Array.from({ length: 4 }, () => S.beginEnrollment(w.db, pid)));
+  assert.ok(repeated.every(value => value === secret), 'repeated setup must retain the pending authenticator key');
+  const enrolled = await post('/app/mfa/enroll', { code: totp(secret, stepAt()) }, cookie);
+  assert.equal(enrolled.status, 200); assert.match(await enrolled.text(), /Save your recovery codes/);
+  const [factor] = await w.db.admin.query(`select id, secret_enc from mfa_factors where person_id = $1 and disabled_at is null`, [pid]);
+  await assert.rejects(S.beginEnrollment(w.db, pid), /already active/);
+  const [unchanged] = await w.db.admin.query(`select id, secret_enc from mfa_factors where person_id = $1 and disabled_at is null`, [pid]);
+  assert.ok(unchanged.id === factor.id && unchanged.secret_enc === factor.secret_enc, 'a confirmed factor must never be replaced');
+  assert.equal(await S.loadSession(w.db, value), null, 'enrollment still rotates and revokes the pending session');
+});
+
 test('GOLDEN-01: lead → pilot invitation → owner accepts, enrols MFA, onboards the firm', async () => {
   const morgan = await demo('morgan', null);
   const [r] = await w.db.admin.query(`select id from waitlist_registrations where email = 'avery@sample-firm.example'`);

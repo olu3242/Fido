@@ -6,6 +6,7 @@ import * as W from '../src/workflow/commands.ts';
 import * as O from '../src/workflow/ops.ts';
 import * as R from '../src/workspaces/read.ts';
 import { mockModel, type Model } from '../src/agents/model.ts';
+import { anthropicModel } from '../src/agents/anthropic.ts';
 import { matter, person, sess, world, type World } from './helpers.ts';
 import type { Db, Q } from '../src/db/client.ts';
 import { AGENTS } from '../src/agents/registry.ts';
@@ -34,6 +35,115 @@ async function documentJob(label: string) {
   assert.ok(job, 'document upload dispatches the declared agent');
   return one(`update jobs set status = 'running', attempts = 1, lease_owner = 'certification-worker', locked_until = now() + interval '1 minute' where id = $1 returning *`, [job.id]);
 }
+
+test('AI off returns an already-held lease to the queue without executing or falling back', async () => {
+  const job = await documentJob('Disabled model lease boundary');
+  const injected = await documentJob('Disabled injected model boundary');
+  let calls = 0;
+  const previous = process.env.FIDO_AI_MODE;
+  try {
+    process.env.FIDO_AI_MODE = 'off';
+    const outcome = await Promise.allSettled([AR.runJob(w.db, w.blobs, job)]);
+    const row = await one('select status, locked_until, last_error from jobs where id = $1', [job.id]);
+    assert.equal(row.status, 'queued', 'disabled model initialization must not orphan a running lease');
+    assert.equal(row.locked_until, null);
+    assert.match(row.last_error, /disabled/i);
+    assert.equal(outcome[0].status, 'fulfilled');
+    assert.equal(await count(job), 0);
+    assert.equal(Number((await one('select count(*) n from agent_runs where job_id = $1', [job.id])).n), 0);
+    await AR.runJob(w.db, w.blobs, injected, { model: { ...mockModel, async complete(task, data) { calls++; return mockModel.complete(task, data); } } });
+    assert.equal(calls, 0, 'an injected model cannot bypass the explicit hold');
+    assert.equal((await one('select status from jobs where id = $1', [injected.id])).status, 'queued');
+    await w.db.admin.query(`update jobs set status = 'running', attempts = 2, lease_owner = 'replacement-worker', locked_until = now() + interval '1 minute' where id = $1`, [job.id]);
+    await AR.runJob(w.db, w.blobs, job);
+    const newer = await one('select status, attempts, lease_owner from jobs where id = $1', [job.id]);
+    assert.deepEqual([newer.status, newer.attempts, newer.lease_owner], ['running', 2, 'replacement-worker'], 'disabled stale cleanup cannot replace a newer lease or rewind its generation');
+    assert.equal(process.env.FIDO_AI_MODE, 'off', 'runtime must preserve the operator-selected mode');
+  } finally {
+    if (previous === undefined) delete process.env.FIDO_AI_MODE; else process.env.FIDO_AI_MODE = previous;
+  }
+});
+
+test('AI off holds queued jobs and outbox events unchanged while recording worker liveness', async () => {
+  const job = await documentJob('Disabled queue boundary');
+  await w.db.admin.query(`update jobs set status = 'queued', attempts = 0, locked_until = null, lease_owner = null where id = $1`, [job.id]);
+  const uploaded = await run('lee', (q, a) => O.uploadDocument(q, w.blobs, a, matter('m1004'),
+    { filename: 'held.txt', contentType: 'text/plain', bytes: Buffer.from('Synthetic held event.') }, { title: 'Held event (sample)' }));
+  const before = await one(`select (select count(*) from jobs) jobs, (select count(*) from agent_runs) runs,
+    (select count(*) from agent_proposals) proposals, (select count(*) from agent_tool_calls) tools`);
+  const previous = process.env.FIDO_AI_MODE;
+  let calls = 0;
+  try {
+    process.env.FIDO_AI_MODE = 'off';
+    for (let i = 0; i < 2; i++) assert.deepEqual(await AR.runOnce(w.db, w.blobs, {
+      worker: 'disabled-certification-worker', model: { ...mockModel, async complete(task, data) { calls++; return mockModel.complete(task, data); } },
+    }), { events: 0, jobs: 0, ran: 0 });
+    const after = await one(`select (select count(*) from jobs) jobs, (select count(*) from agent_runs) runs,
+      (select count(*) from agent_proposals) proposals, (select count(*) from agent_tool_calls) tools`);
+    assert.deepEqual(after, before); assert.equal(calls, 0);
+    const held = await one('select status, attempts, locked_until from jobs where id = $1', [job.id]);
+    assert.deepEqual([held.status, held.attempts, held.locked_until], ['queued', 0, null]);
+    assert.equal((await one(`select dispatched_at from outbox where subject_id = $1 and topic = 'document.uploaded'`, [uploaded.documentId])).dispatched_at, null);
+    const heartbeat = await one(`select detail from worker_heartbeats where worker = 'disabled-certification-worker'`);
+    assert.deepEqual(heartbeat.detail, { dispatched: { events: 0, jobs: 0 }, ran: 0, ai: 'off' });
+  } finally {
+    if (previous === undefined) delete process.env.FIDO_AI_MODE; else process.env.FIDO_AI_MODE = previous;
+  }
+});
+
+test('AI off keeps deterministic fixture evaluations independent of provider configuration', async () => {
+  const previous = process.env.FIDO_AI_MODE, savedFetch = globalThis.fetch;
+  let calls = 0;
+  try {
+    process.env.FIDO_AI_MODE = 'off';
+    globalThis.fetch = async () => { calls++; throw new Error('No provider request is permitted in fixture evaluation.'); };
+    const results = await AR.evaluateAll(w.db);
+    assert.ok(results.length > 0 && results.every(r => r.passed));
+    assert.equal((await AR.releaseGate(w.db)).has('document'), true);
+    assert.equal(calls, 0); assert.equal(process.env.FIDO_AI_MODE, 'off');
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (previous === undefined) delete process.env.FIDO_AI_MODE; else process.env.FIDO_AI_MODE = previous;
+  }
+});
+
+test('AI off during a model call retains billable usage but refuses late proposal publication', async () => {
+  const job = await documentJob('Disabled during model boundary'), blocked = blockedModel();
+  const previous = process.env.FIDO_AI_MODE;
+  const running = AR.runJob(w.db, w.blobs, job, { model: blocked.model });
+  await waitForModel(blocked, running);
+  try {
+    process.env.FIDO_AI_MODE = 'off'; blocked.release(); await running;
+    assert.equal(await count(job), 0);
+    const row = await one('select status, locked_until from jobs where id = $1', [job.id]);
+    assert.deepEqual([row.status, row.locked_until], ['queued', null]);
+    assert.ok(Number((await one('select cost_micros from agent_runs where job_id = $1', [job.id])).cost_micros) > 0);
+  } finally {
+    blocked.release(); await running;
+    if (previous === undefined) delete process.env.FIDO_AI_MODE; else process.env.FIDO_AI_MODE = previous;
+  }
+});
+
+test('invalid model configuration is sanitized before leasing and fences cleanup of a pre-existing lease', async () => {
+  const leased = await documentJob('Invalid model configuration boundary');
+  const queued = await documentJob('Unclaimed configuration boundary');
+  await w.db.admin.query(`update jobs set status = 'queued', attempts = 0, locked_until = null, lease_owner = null where id = $1`, [queued.id]);
+  const previous = process.env.FIDO_AI_MODE;
+  try {
+    process.env.FIDO_AI_MODE = 'unrecognized-private-configuration';
+    await assert.rejects(AR.runOnce(w.db, w.blobs), (e: any) => e.status === 409 && e.message === 'AI model configuration is unavailable. Operator review is required.');
+    const held = await one('select status, attempts, locked_until from jobs where id = $1', [queued.id]);
+    assert.deepEqual([held.status, held.attempts, held.locked_until], ['queued', 0, null]);
+    await AR.runJob(w.db, w.blobs, leased);
+    const refused = await one('select status, dead_reason, locked_until, last_error from jobs where id = $1', [leased.id]);
+    assert.deepEqual([refused.status, refused.dead_reason, refused.locked_until], ['dead', 'model_configuration', null]);
+    assert.equal(refused.last_error, 'AI model configuration is unavailable. Operator review is required.');
+    assert.equal(await count(leased), 0);
+    assert.equal(Number((await one('select count(*) n from agent_runs where job_id = $1', [leased.id])).n), 0);
+  } finally {
+    if (previous === undefined) delete process.env.FIDO_AI_MODE; else process.env.FIDO_AI_MODE = previous;
+  }
+});
 
 test('revoking an agent during a model call cancels the job and prevents late proposals', async () => {
   const job = await documentJob('Revocation boundary'), blocked = blockedModel();
@@ -243,4 +353,93 @@ test('evaluation withdrawal cannot pass an acceptance that holds its current rel
     await AR.evaluateAll(w.db);
   }
   assert.equal((await one('select status from agent_proposals where id = $1', [p.id])).status, 'executed', 'effect is ordered before the later withdrawal');
+});
+
+
+test('a source revised during a model call prevents stale proposal publication and fresh work recovers', async () => {
+  const job = await documentJob('Revision publication boundary'), blocked = blockedModel();
+  const docId = job.payload.event.subjectId;
+  const running = AR.runJob(w.db, w.blobs, job, { model: blocked.model });
+  await waitForModel(blocked, running);
+  try {
+    await run('lee', (q, a) => O.uploadDocument(q, w.blobs, a, matter('m1004'), {
+      filename: 'memo.txt', contentType: 'text/plain', bytes: Buffer.from('Synthetic current memo revision two.'),
+    }, { documentId: docId }));
+  } finally { blocked.release(); }
+  await running;
+  assert.equal(await count(job), 0, 'old source text must not enter the review queue');
+  assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'cancelled');
+  await AR.dispatch(w.db);
+  const fresh = await one(`update jobs set status = 'running', attempts = 1, lease_owner = 'revision-worker',
+    locked_until = now() + interval '1 minute' where id = (select id from jobs where agent_key = 'document'
+    and payload->'event'->>'subjectId' = $1 and payload->'event'->'data'->>'revision' = '2'
+    order by created_at desc limit 1) returning *`, [docId]);
+  assert.ok(fresh, 'the new revision has its own queued event');
+  await AR.runJob(w.db, w.blobs, fresh);
+  const p = await one('select * from agent_proposals where job_id = $1', [fresh.id]);
+  assert.deepEqual(p.evidence, [{ document_id: docId, revision: 2 }]);
+  assert.match(p.payload.summary, /current memo revision two/);
+  assert.equal((await one('select status from jobs where id = $1', [fresh.id])).status, 'succeeded');
+});
+
+test('a source purged during a model call never publishes its removed text', async () => {
+  const job = await documentJob('Purge publication boundary'), blocked = blockedModel();
+  const docId = job.payload.event.subjectId;
+  const running = AR.runJob(w.db, w.blobs, job, { model: blocked.model });
+  await waitForModel(blocked, running);
+  try { await w.db.admin.query('update documents set purged_at = now() where id = $1', [docId]); }
+  finally { blocked.release(); }
+  await running;
+  try {
+    assert.equal(await count(job), 0, 'purged source text must not enter the review queue');
+    assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'cancelled');
+    assert.ok(Number((await one('select cost_micros from agent_runs where job_id = $1', [job.id])).cost_micros) > 0,
+      'completion usage is retained even when publication is refused');
+  } finally { await w.db.admin.query('update documents set purged_at = null where id = $1', [docId]); }
+});
+
+
+for (const stop of ['refusal', 'end_turn']) test(`billable ${stop === 'refusal' ? 'refusal' : 'empty output'} records usage and stops automatic retries`, async () => {
+  const job = await documentJob(`Reported usage boundary ${stop}`);
+  let calls = 0;
+  const client = { beta: { messages: { async create() {
+    calls++;
+    return { model: 'claude-opus-5-5', content: [], stop_reason: stop, stop_details: null,
+      usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 7, cache_creation_input_tokens: 3 } };
+  } } } };
+  // The provider client is a local stub: no API key or actual model is used.
+  const adapter = anthropicModel({ FIDO_LIVE_PROVIDERS: 'anthropic', ANTHROPIC_API_KEY: 'synthetic-local-client' }, client as any);
+  await AR.runJob(w.db, w.blobs, job, { model: adapter, noBackoff: true });
+  const usage = await one('select input_tokens, output_tokens, cost_micros from agent_runs where job_id = $1', [job.id]);
+  assert.deepEqual([usage.input_tokens, usage.output_tokens, Number(usage.cost_micros)], [110, 20, 840], 'billable failure usage reaches the original run');
+  assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'dead', 'manual-review outcome is not automatically billed again');
+  assert.equal(calls, 1);
+  assert.equal(await count(job), 0);
+});
+
+test('billable refusal after timeout records usage without reviving or publishing the run', async () => {
+  const job = await documentJob('Late refusal usage boundary');
+  let started!: () => void, release!: () => void;
+  const entered = new Promise<void>(r => { started = r; });
+  const wait = new Promise<void>(r => { release = r; });
+  const client = { beta: { messages: { async create() {
+    started(); await wait;
+    return { model: 'claude-opus-5-5', content: [], stop_reason: 'refusal', stop_details: null,
+      usage: { input_tokens: 100, output_tokens: 20 } };
+  } } } };
+  const adapter = anthropicModel({ FIDO_LIVE_PROVIDERS: 'anthropic', ANTHROPIC_API_KEY: 'synthetic-local-client' }, client as any);
+  const running = AR.runJob(w.db, w.blobs, job, { model: adapter, timeoutMs: 1000, noBackoff: true });
+  await Promise.race([entered, running.then(() => { throw new Error('Run ended before the provider boundary'); })]);
+  await running; release();
+  let usage;
+  for (let i = 0; i < 100; i++) {
+    usage = await one('select outcome, cost_micros from agent_runs where job_id = $1', [job.id]);
+    if (Number(usage.cost_micros) > 0) break;
+    await new Promise(r => setTimeout(r, 10));
+  }
+  assert.ok(usage, 'the original run retains its late completion usage record');
+  assert.equal(Number(usage.cost_micros), 800);
+  assert.equal(usage.outcome, 'timeout', 'late failure cannot overwrite the recorded run outcome');
+  assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'queued');
+  assert.equal(await count(job), 0);
 });

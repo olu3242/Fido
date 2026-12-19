@@ -16,7 +16,7 @@ import * as B from '../billing/billing.ts';
 import * as T from '../trust/ledger.ts';
 import * as P from '../portal/portal.ts';
 import { AGENTS, EXECUTABLE, agentByKey, evalEvent, type AgentDef, type AgentEvent, type Proposal, type Tools } from './registry.ts';
-import { costOf, model as defaultModel, type Model } from './model.ts';
+import { costOf, mockModel, model as defaultModel, ModelCompletionError, type Model, type ModelUsage } from './model.ts';
 import type { Message } from '../platform/email.ts';
 
 export class ToolDenied extends Error { status = 403; }
@@ -40,7 +40,9 @@ export async function evaluateAll(db: Db, defs: AgentDef[] = AGENTS) {
     const tools: Tools = Object.fromEntries(a.tools.map(t => [t, async () => { calls.push(t); return c.fixtures[t] ?? null; }]));
     let passed = false, detail: any = {};
     try {
-      const ps = await a.run({ event: evalEvent(c.event), tools, model: defaultModel() });
+      // Fixture evaluation never selects a live provider or interprets an execution hold
+      // as a failed safety case. Actual jobs still obey FIDO_AI_MODE independently.
+      const ps = await a.run({ event: evalEvent(c.event), tools, model: mockModel });
       passed = c.check(ps) && ps.every(p => a.kinds.includes(p.kind));
       detail = { proposals: ps.length, calls };
     } catch (e) { detail = { error: (e as Error).message }; }
@@ -180,6 +182,7 @@ class RunStopped extends Error {
 /** Repeat governance checks at tool use and publication. Locks serialize publication with pause,
  * revocation, lease takeover and restriction changes; no database transaction spans a model call. */
 async function currentRun(q: Q, job: any, key: string, lock = false) {
+  if (process.env.FIDO_AI_MODE === 'off') throw new RunStopped('AI execution is disabled.', true);
   const [f] = await q.query(`select status, agents_paused_at from firms where id = app_firm()${lock ? ' for share' : ''}`);
   if (!f || !['active', 'onboarding'].includes(f.status)) throw new RunStopped('firm is no longer active');
   if (f.agents_paused_at) throw new RunStopped('firm paused agents', true);
@@ -195,8 +198,14 @@ async function currentRun(q: Q, job: any, key: string, lock = false) {
 }
 
 export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}) {
+  if (process.env.FIDO_AI_MODE === 'off')
+    return finish(db, job, 'queued', { error: 'AI execution is disabled.', backoffS: 60 });
   const a = agentByKey(job.agent_key)!;
-  const m = o.model ?? defaultModel();
+  let m: Model;
+  try { m = o.model ?? defaultModel(); }
+  catch {
+    return finish(db, job, 'dead', { dead: 'model_configuration', error: 'AI model configuration is unavailable. Operator review is required.' });
+  }
   const [fa] = await db.admin.query(`select f.agents_paused_at, fa.enabled, fa.revoked_at, fa.monthly_budget_micros from firms f join firm_agents fa on fa.firm_id = f.id and fa.agent_key = $2 where f.id = $1`, [job.firm_id, a.key]);
   if (!fa || !fa.enabled || fa.revoked_at) return finish(db, job, 'cancelled', { error: 'agent revoked or disabled for this firm' });
   if (fa.agents_paused_at) return finish(db, job, 'queued', { error: 'firm paused agents', backoffS: 60 });
@@ -207,6 +216,7 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
   await db.admin.query(`insert into agent_runs(id, firm_id, job_id, agent_key, attempt, worker, model) values ($1,$2,$3,$4,$5,$6,$7)`, [runId, job.firm_id, job.id, a.key, job.attempts, o.worker ?? 'worker', m.name]);
   let active = true;
   const impl = toolImpls(db, blobs, job.firm_id);
+  const recordModelUsage = (c: ModelUsage) => db.admin.query(`update agent_runs set input_tokens = input_tokens + $2, output_tokens = output_tokens + $3, cost_micros = cost_micros + $4 where id = $1`, [runId, c.inputTokens, c.outputTokens, costOf(c)]);
   const log = (tool: string, allowed: boolean) => db.admin.query(`insert into agent_tool_calls(firm_id, run_id, agent_key, tool, allowed) values ($1,$2,$3,$4,$5)`, [job.firm_id, runId, a.key, tool, allowed]);
   const tools: Tools = new Proxy({}, { get: (_t, name: string) => async (...args: any[]) => {
     if (!active) throw new RunStopped('agent run has ended');
@@ -214,9 +224,15 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
     await firmTx(db, job.firm_id, q => currentRun(q, job, a.key));
     await log(name, true);
     if (name === 'model') {
-      const c = await m.complete(args[0], args[1]);
-      // The provider may finish after our deadline. Its usage still belongs to this run/budget.
-      await db.admin.query(`update agent_runs set input_tokens = input_tokens + $2, output_tokens = output_tokens + $3, cost_micros = cost_micros + $4 where id = $1`, [runId, c.inputTokens, c.outputTokens, costOf(c)]);
+      let c;
+      try { c = await m.complete(args[0], args[1]); }
+      catch (e) {
+        if (e instanceof ModelCompletionError) await recordModelUsage(e.usage);
+        throw e;
+      }
+      // The provider may finish after our deadline. Successful and refused response usage
+      // still belongs to this run/budget, even when there is no publishable text.
+      await recordModelUsage(c);
       if (!active) throw new RunStopped('agent run has ended');
       return c;
     }
@@ -235,6 +251,13 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
       await currentRun(q, job, a.key, true);
       const out: string[] = [];
       for (const p of ps) {
+        // A permitted source can change while the model is awaiting a response. Refuse its
+        // old text before it enters the reviewer queue; retain these locks through publication.
+        for (const e of p.evidence) {
+          const [d] = await q.query(`select matter_id, current_revision, purged_at from documents where id = $1 for share`, [e.document_id]);
+          if (!d || d.matter_id !== p.matterId || d.purged_at || d.current_revision !== e.revision)
+            throw new RunStopped('source document is no longer available at the proposed revision');
+        }
         const id = randomUUID();
         const r = await q.query(`insert into agent_proposals(id, firm_id, agent_key, agent_version, job_id, matter_id, kind, payload, evidence, proposal_hash, rationale, flags, reviewer_roles, idempotency_key)
           values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (firm_id, idempotency_key) do nothing returning id`,
@@ -250,15 +273,24 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
   } catch (e) {
     clearTimeout(timer);
     const err = e as any;
-    await end(err.timeout ? 'timeout' : err instanceof ToolDenied || err instanceof RunStopped ? 'refused' : 'error', String(err.message).slice(0, 300));
+    await end(err.timeout ? 'timeout' : err instanceof ToolDenied || err instanceof RunStopped || err instanceof ModelCompletionError ? 'refused' : 'error', String(err.message).slice(0, 300));
     if (err instanceof RunStopped) return finish(db, job, err.retry ? 'queued' : 'cancelled', { error: err.message, backoffS: err.retry ? 60 : 0 });
-    if (err instanceof ToolDenied) return finish(db, job, 'dead', { dead: 'refused', error: err.message });
+    if (err instanceof ToolDenied || err instanceof ModelCompletionError) return finish(db, job, 'dead', { dead: 'refused', error: err.message });
     if (job.attempts >= job.max_attempts) return finish(db, job, 'dead', { dead: 'retries_exhausted', error: String(err.message).slice(0, 300) });
     return finish(db, job, 'queued', { error: String(err.message).slice(0, 300), backoffS: o.noBackoff ? 0 : Math.min(300, 2 ** job.attempts) });
   } finally { active = false; }
 }
 export async function runOnce(db: Db, blobs: BlobStore, o: RunOpts & { batch?: number } = {}) {
   const worker = o.worker ?? 'worker-' + process.pid;
+  if (process.env.FIDO_AI_MODE === 'off') {
+    const d = { events: 0, jobs: 0 };
+    await db.admin.query(`insert into worker_heartbeats(worker, beat_at, detail) values ($1, now(), $2)
+      on conflict (worker) do update set beat_at = now(), detail = excluded.detail`, [worker, JSON.stringify({ dispatched: d, ran: 0, ai: 'off' })]);
+    return { ...d, ran: 0 };
+  }
+  let selectedModel: Model;
+  try { selectedModel = o.model ?? defaultModel(); }
+  catch { throw Object.assign(new Error('AI model configuration is unavailable. Operator review is required.'), { status: 409 }); }
   await syncAgents(db);
   const d = await dispatch(db);
   let ran = 0;
@@ -267,7 +299,7 @@ export async function runOnce(db: Db, blobs: BlobStore, o: RunOpts & { batch?: n
     const j = await lease(db, worker, o.leaseMs ?? 30_000, seen);
     if (!j) break;
     seen.push(j.id);
-    await runJob(db, blobs, j, { ...o, worker });
+    await runJob(db, blobs, j, { ...o, worker, model: selectedModel });
     ran++;
   }
   await db.admin.query(`insert into worker_heartbeats(worker, beat_at, detail) values ($1, now(), $2) on conflict (worker) do update set beat_at = now(), detail = excluded.detail`, [worker, JSON.stringify({ dispatched: d, ran })]);

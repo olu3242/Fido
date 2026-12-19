@@ -142,6 +142,22 @@ test('backup → restore into an empty database → verify (real PostgreSQL, shi
   const restore = (overrides: NodeJS.ProcessEnv = {}) => spawnSync(bash, ['scripts/restore.sh', out], { env: { ...restoreEnv, ...overrides }, encoding: 'utf8' });
   const blank = await openPg(url(target));
   try {
+    // An incomplete checksum list must not authorize an unchecked database restore.
+    const manifestPath = join(out, 'SHA256SUMS');
+    const manifest = readFileSync(manifestPath, 'utf8');
+    const archiveLine = manifest.split(/\r?\n/).find(line => /[ *]storage[.]tgz$/.test(line))!;
+    const dumpLine = manifest.split(/\r?\n/).find(line => /[ *]db[.]dump$/.test(line))!;
+    assert.ok(archiveLine && dumpLine, 'backup manifest covers both generated artifacts');
+    try {
+      for (const invalid of [archiveLine + '\n', dumpLine + '\n', manifest + manifest]) {
+        writeFileSync(manifestPath, invalid);
+        const incomplete = restore();
+        assert.notEqual(incomplete.status, 0);
+        assert.match(incomplete.stderr, /manifest must cover each restored artifact exactly once/);
+        assert.equal((await blank.admin.query(`select to_regclass('matters') m`))[0].m, null, 'no unchecked database restore');
+        assert.deepEqual(readdirSync(restoredStore), [], 'no unchecked archive extraction');
+      }
+    } finally { writeFileSync(manifestPath, manifest); }
     // A storage mistake must be rejected before any database schema is restored.
     const sentinel = join(restoredStore, 'keep.txt');
     writeFileSync(sentinel, 'existing synthetic document');

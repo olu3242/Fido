@@ -10,7 +10,7 @@ const f = (action: string, csrf: string, body: Html, button: string, cls = 'stac
 
 export type WorkflowCtx = {
   matterId: string; stage: string; roles: string[]; me: string; lawyers: { id: string; name: string }[]; members: { id: string; name: string }[];
-  parties: string[]; adverse: string[]; check: any | null; agreement: any | null; envelopes: any[]; action: any | null; eligible: boolean;
+  parties: string[]; adverse: string[]; check: any | null; agreement: any | null; envelopes: any[]; action: any | null; eligible: boolean; deadlineEligible: boolean;
   tasks: any[]; deadlines: any[]; blockers: string[]; environment: string; responsible: string | null;
   workflow?: { key: string; version: number; exceptions: { key: string; title: string; roles: string[] }[] } | null;
 };
@@ -65,6 +65,12 @@ export function workflowPanel(c: WorkflowCtx, csrf: string, msg?: string | null,
   if (cands.length && is('lawyer')) parts.push(html`<h3>Confirm deadlines</h3>${cands.map(d => f(base + '/deadline', csrf, html`<input type="hidden" name="deadline" value="${d.id}"><input type="hidden" name="revision" value="${d.source_revision ?? 0}">
     <p>${d.title} · <b>${d.due}</b><small>${d.doc_title ? `${d.doc_title} r${d.source_revision}, ${d.source_location}` : 'manual'}</small></p>
     <label>Decision <select name="decision"><option value="verified">Verify against the source</option><option value="rejected">Reject</option></select></label>`, 'Record'))}`);
+  const verified = c.deadlines.filter(d => d.status === 'verified');
+  if (verified.length && c.deadlineEligible && !['closed', 'retention', 'declined'].includes(c.stage))
+    parts.push(html`<h3>Complete verified deadlines</h3><p class="hint">Record completion only after the required work has been performed. Your note is kept in the audit history; future reminders are cancelled.</p>
+      ${verified.map(d => f(base + '/deadline/complete', csrf, html`<input type="hidden" name="deadline" value="${d.id}"><input type="hidden" name="revision" value="${d.source_revision ?? 0}">
+        <p>${d.title} · <b>${d.due}</b>${d.doc_title ? html`<small>${d.doc_title} r${d.source_revision}, ${d.source_location}</small>` : ''}</p>
+        <label>Completion note <textarea name="note" required minlength="10" maxlength="1000" rows="2"></textarea></label>`, 'Record deadline completion'))}`);
   if (!parts.length && !msg && !err) return html``;
   return html`<section class="card wf" id="workflow"><h2>Next steps you can take</h2>${msg ? html`<p class="okmsg" role="status">${msg}</p>` : ''}${err ? html`<p class="err" role="alert">${err}</p>` : ''}${parts}</section>`;
 }

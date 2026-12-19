@@ -1,5 +1,10 @@
 # Gap register
 
+## B21–B22 implementation and hosted acceptance — 2026-12-19
+
+The current consolidated matrix is [B21_B22_HOSTED_E2E_ACCEPTANCE.md](B21_B22_HOSTED_E2E_ACCEPTANCE.md). Reproduced MFA, document-publication, model-usage, deadline-completion/concurrency, restore-manifest and AI-off worker/evaluation gaps are corrected; shared-worker readiness states its database-wide scope. Exact implementation source/merge CI passes 470 application tests, 377 PostgreSQL tests and 10 smoke checks, zero failures/skips. Scores remain unchanged. The operator verified the B16 callback/template; the browser now reaches actual Fido sign-in, while authenticated hosted journeys await private operator execution. The B21 idle handler has two actual scheduled successes, plus a separately excluded manual sample; all-agent execution and hosted recovery remain open. Temporary cadence cleanup and source scopes are recorded in the report. Earlier sections are retained historical checkpoints.
+
+
 ## B16–B20 control closure — 2026-12-18
 
 [B16_B20_ACCEPTANCE.md](B16_B20_ACCEPTANCE.md) records the current executed evidence and remaining owners. P1 implementation corrections cover independent signup cookies, bounded provider failures, explicit staging branch configuration, agent release/permission/source revalidation, daily-event overlap and isolated restore targets. Hosted authentication, all eight personas and the full hosted lifecycle remain BLOCKED by unavailable browser/admin capability and approved fixture execution. The operator agreed to sign in; no operator refusal is inferred. Resend stays mock-only; hosted recurring cadence/PITR/RTO/RPO, branch enforcement, policy/vendor/privacy approval and independent review remain open. Feature scores are unchanged under the canonical rubric.

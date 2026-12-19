@@ -1,0 +1,472 @@
+{
+  "schema": 1,
+  "recordedAtUtc": "2026-12-19T08:21:22.149Z",
+  "scope": "B21-B22 synthetic implementation and precisely scoped hosted observations; no production certification",
+  "baseline": {
+    "pr": 29,
+    "sha": "0031ca88379845dba26a63e4b33b1b52a8d62b33",
+    "branch": "feat/b16-b20-certification-closure"
+  },
+  "implementation": {
+    "pr": 31,
+    "sha": "39b7d5d15da5fc3d5db4fc8ceab14fafe19c3e42",
+    "branch": "feat/b21-b22-certification",
+    "deploymentId": "dpl_5RUnF9DP311kETq3Xjtqi3Y6RFuD",
+    "immutableUrl": "https://fido-staging-6ke9dltp6-eduradiusllc.vercel.app",
+    "alias": "https://fido-staging-git-feat-b21-b22-certification-eduradiusllc.vercel.app",
+    "state": "READY",
+    "target": null,
+    "initialSourceSha": "c6d2cdfc2e51b0d09f3727ed2977ae53d466f9bf",
+    "deploymentScope": "Restored daily/inactive source39 Preview after bounded recurrence; final documentation delivery references are in PR31"
+  },
+  "provider": {
+    "recordedAtUtc": "2026-12-19T06:55:58.846Z",
+    "projectRef": "liuysrdrxiksfgneprhs",
+    "canonicalOrigin": "https://fido-staging-git-feat-b16-b20-certification-8ab495-eduradiusllc.vercel.app",
+    "authenticatedPathsCertified": 0,
+    "smtpInspected": false,
+    "confirmationTemplateInspected": false,
+    "externalMailSent": false,
+    "settingsChanged": false,
+    "publicAuthSettings": {
+      "status": 200,
+      "emailEnabled": true,
+      "signupEnabled": true,
+      "confirmationRequired": true
+    },
+    "negativeCallbackProbe": {
+      "status": 303,
+      "observedRedirect": {
+        "origin": "https://fido-staging-git-feat-b15-hosted-auth-eduradiusllc.vercel.app",
+        "path": "/",
+        "queryKeys": [],
+        "requestedStateRetained": false
+      },
+      "allowlistInspected": false,
+      "successfulConfirmationCertified": false
+    },
+    "applicationEmail": {
+      "mode": "mock (observed staging setting; no activation performed)",
+      "senderConfigured": false,
+      "customerOriginConfigured": false,
+      "replyToConfigured": false,
+      "configurationScope": "local_configuration",
+      "modeScope": "observed_staging_readiness"
+    },
+    "resend": {
+      "readStatus": 200,
+      "pageOnly": true,
+      "domainCount": 3,
+      "verifiedCount": 1,
+      "hasMore": false,
+      "approvedFidoSenderVerified": false,
+      "note": "Domain names omitted; no configured approved Fido sender means account domains cannot certify Fido readiness."
+    }
+  },
+  "operator": {
+    "callbackAndTemplateSavedVerified": true,
+    "source": "Explicit user confirmation on 2026-12-19",
+    "agentDashboardInspection": false,
+    "smtpVerified": false
+  },
+  "browser": {
+    "bridge": "unavailable",
+    "nativeSupabase": "minimized; capture unavailable",
+    "nativeBlankChrome": "accessibility capture failed",
+    "nativeLaunch": "expired node_repl continuation",
+    "playwrightExplicitlyRequested": true,
+    "temporaryProfile": true,
+    "manualSignInExplicitlyApproved": true,
+    "operatorReportedWorkspaceVisible": true,
+    "latestSanitizedObservation": {
+      "event": "status",
+      "pages": [
+        {
+          "origin": "https://fido-staging-git-feat-b16-b20-certification-8ab495-eduradiusllc.vercel.app",
+          "path": "/app/sign-in",
+          "queryKeys": [
+            "continue"
+          ],
+          "onApprovedStaging": true,
+          "httpStatus": 200,
+          "flags": {
+            "signInForm": true,
+            "signUpForm": false,
+            "mfaEnrollmentForm": false,
+            "mfaChallengeForm": false,
+            "firmChoiceForm": false,
+            "personaSwitchForm": false,
+            "recoveryCodeScreen": false,
+            "accessDeniedScreen": false
+          },
+          "knownWorkspaceRoute": false,
+          "authenticatedWorkspace": false
+        }
+      ],
+      "cookieAttributes": [
+        {
+          "family": "fido_continue_[flow]",
+          "sameHost": true,
+          "path": "/app",
+          "httpOnly": true,
+          "secure": true,
+          "sameSite": "Lax",
+          "expiresInSeconds": 2818
+        }
+      ],
+      "fidoSessionCookiePresent": false,
+      "fidoPortalCookiePresent": false,
+      "fidoControllerCookiePresent": false,
+      "metadataOnly": true,
+      "temporaryProfile": true,
+      "headerTransport": "cdp-fetch-current-request",
+      "approvedOriginRequestCount": 5,
+      "hostedAuthenticationCertified": false
+    },
+    "latestObservationFileTimeUtc": "2026-12-19T08:21:15.549Z",
+    "operatorReportCorroborated": false,
+    "authenticatedHostedPathsCertified": 0,
+    "pass": 0,
+    "fail": 0,
+    "blocked": 12,
+    "screenshotsCaptured": 0,
+    "attempts": [
+      {
+        "kind": "manual-vercel-sso",
+        "latestStatus": {
+          "event": "status",
+          "pages": [
+            {
+              "origin": "https://vercel.com",
+              "path": "[external-auth-path]",
+              "queryKeys": [],
+              "onApprovedStaging": false,
+              "flags": {}
+            }
+          ],
+          "cookieAttributes": [],
+          "fidoSessionCookiePresent": false,
+          "metadataOnly": true,
+          "temporaryProfile": true,
+          "hostedAuthenticationCertified": false
+        },
+        "stopped": {
+          "event": "stopped",
+          "temporaryProfileRemoved": true,
+          "hostedAuthenticationCertified": false
+        },
+        "lastWriteUtc": "2026-12-19T07:32:07.790Z"
+      },
+      {
+        "kind": "playwright-route-oidc",
+        "latestStatus": {
+          "event": "status",
+          "pages": [
+            {
+              "origin": "https://vercel.com",
+              "path": "[external-auth-path]",
+              "queryKeys": [],
+              "onApprovedStaging": false,
+              "httpStatus": null,
+              "flags": {},
+              "knownWorkspaceRoute": false,
+              "authenticatedWorkspace": false
+            }
+          ],
+          "cookieAttributes": [],
+          "fidoSessionCookiePresent": false,
+          "fidoPortalCookiePresent": false,
+          "fidoControllerCookiePresent": false,
+          "metadataOnly": true,
+          "temporaryProfile": true,
+          "hostedAuthenticationCertified": false
+        },
+        "stopped": {
+          "event": "stopped",
+          "temporaryProfileRemoved": true,
+          "hostedAuthenticationCertified": false
+        },
+        "lastWriteUtc": "2026-12-19T07:37:24.669Z"
+      },
+      {
+        "kind": "chromium-request-scoped-oidc",
+        "latestStatus": {
+          "event": "status",
+          "pages": [
+            {
+              "origin": "https://fido-staging-git-feat-b16-b20-certification-8ab495-eduradiusllc.vercel.app",
+              "path": "/app/sign-in",
+              "queryKeys": [
+                "continue"
+              ],
+              "onApprovedStaging": true,
+              "httpStatus": 200,
+              "flags": {
+                "signInForm": true,
+                "signUpForm": false,
+                "mfaEnrollmentForm": false,
+                "mfaChallengeForm": false,
+                "firmChoiceForm": false,
+                "personaSwitchForm": false,
+                "recoveryCodeScreen": false,
+                "accessDeniedScreen": false
+              },
+              "knownWorkspaceRoute": false,
+              "authenticatedWorkspace": false
+            }
+          ],
+          "cookieAttributes": [],
+          "fidoSessionCookiePresent": false,
+          "fidoPortalCookiePresent": false,
+          "fidoControllerCookiePresent": false,
+          "metadataOnly": true,
+          "temporaryProfile": true,
+          "headerTransport": "cdp-fetch-current-request",
+          "approvedOriginRequestCount": 5,
+          "hostedAuthenticationCertified": false
+        },
+        "stopped": {
+          "event": "stopped",
+          "temporaryProfileRemoved": true,
+          "hostedAuthenticationCertified": false
+        },
+        "lastWriteUtc": "2026-12-19T08:07:45.555Z"
+      },
+      {
+        "kind": "scoped-cookie-witness-handoff",
+        "latestStatus": {
+          "event": "status",
+          "pages": [
+            {
+              "origin": "https://fido-staging-git-feat-b16-b20-certification-8ab495-eduradiusllc.vercel.app",
+              "path": "/app/sign-in",
+              "queryKeys": [
+                "continue"
+              ],
+              "onApprovedStaging": true,
+              "httpStatus": 200,
+              "flags": {
+                "signInForm": true,
+                "signUpForm": false,
+                "mfaEnrollmentForm": false,
+                "mfaChallengeForm": false,
+                "firmChoiceForm": false,
+                "personaSwitchForm": false,
+                "recoveryCodeScreen": false,
+                "accessDeniedScreen": false
+              },
+              "knownWorkspaceRoute": false,
+              "authenticatedWorkspace": false
+            }
+          ],
+          "cookieAttributes": [
+            {
+              "family": "fido_continue_[flow]",
+              "sameHost": true,
+              "path": "/app",
+              "httpOnly": true,
+              "secure": true,
+              "sameSite": "Lax",
+              "expiresInSeconds": 2818
+            }
+          ],
+          "fidoSessionCookiePresent": false,
+          "fidoPortalCookiePresent": false,
+          "fidoControllerCookiePresent": false,
+          "metadataOnly": true,
+          "temporaryProfile": true,
+          "headerTransport": "cdp-fetch-current-request",
+          "approvedOriginRequestCount": 5,
+          "hostedAuthenticationCertified": false
+        },
+        "stopped": null,
+        "lastWriteUtc": "2026-12-19T08:21:15.549Z"
+      }
+    ],
+    "capability": "Recovered to actual approved-origin Fido sign-in form, HTTP 200, from /app/tasks continuation",
+    "hostingAuthentication": {
+      "method": "Existing exact-project development OIDC, per-request exact-origin Chromium header; no protection setting change",
+      "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+      "teamId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+      "valuesExported": false,
+      "globalHeader": false
+    },
+    "privateFidoMfaHandoffPending": true,
+    "windowDescription": "Fido sign-in in a fresh headed Chromium test window",
+    "initialWindowDiagnostic": {
+      "title": "Login – Vercel - Google Chrome for Testing",
+      "sameWindowsSessionAsExplorer": true,
+      "scope": "First SSO-only attempt; not an authentication result"
+    },
+    "legacyCookieQueryLimitation": "First three attempts queried cookies at root and may omit Path=/app cookies; their negative flags/dependent workspace indicators are inconclusive. Legacy logs have event order but no per-event UTC stamps; lastWriteUtc is file time only.",
+    "currentCookieQueryScope": [
+      "/app/tasks",
+      "/portal",
+      "/app/auth/supabase/callback"
+    ],
+    "activeScopedCookieWitness": {
+      "launched": true,
+      "offlineChecksPassed": 83,
+      "privateSnapshotCommandsRun": 0,
+      "rotationResults": 0,
+      "replayResults": 0,
+      "hostedAuthenticationCertified": false,
+      "scope": "Fresh manual handoff only; corrected app/portal cookie metadata and no completed authentication flow"
+    }
+  },
+  "ci": {
+    "sourceSha": "39b7d5d15da5fc3d5db4fc8ceab14fafe19c3e42",
+    "mergeSha": "9412bc26ff77fe99b5735d64bafade03df0696f0",
+    "pushRun": 50459877732,
+    "prRun": 50459882691,
+    "application": {
+      "tests": 470,
+      "pass": 470,
+      "fail": 0,
+      "skip": 0
+    },
+    "postgres16": {
+      "tests": 377,
+      "pass": 377,
+      "fail": 0,
+      "skip": 0
+    },
+    "smoke": {
+      "checks": 10,
+      "pass": 10
+    },
+    "fixtureEvals": {
+      "tests": 18,
+      "pass": 18
+    },
+    "allFiveJobs": "success",
+    "sourceCodeql": {
+      "analysisId": 2441928438,
+      "results": 0,
+      "error": "",
+      "rules": 103
+    },
+    "mergeCodeql": {
+      "analysisId": 2441928633,
+      "results": 0,
+      "error": "",
+      "rules": 103
+    },
+    "openAlerts": {
+      "source": 0,
+      "merge": 0
+    },
+    "advancedSecurityCheck": 155697139189,
+    "sourceArtifact": {
+      "id": 17298393747,
+      "digest": "sha256:11684ba7b24a4b1c841fbce9a0ef13e1b576717145331a4f62ba289b6ffa187a"
+    },
+    "browserArtifact": {
+      "id": 17298755867,
+      "digest": "sha256:26da407068f3c8826c5eb71069258f3ae131d4dc1887bd2004493ea014cda711"
+    }
+  },
+  "local": {
+    "allFilesBeforeFinalTwoConcurrencyRegressions": {
+      "tests": 463,
+      "pass": 463,
+      "fail": 0,
+      "skip": 0
+    },
+    "finalFocused": {
+      "auth": 63,
+      "agentsProvidersPilot": 37,
+      "workflowOpsTemplatesWorkspacesHttp": 58,
+      "lifecycle": 1
+    },
+    "testCluster": {
+      "host": "127.0.0.1",
+      "port": 55442,
+      "postgres": "18.3",
+      "normalDurability": true,
+      "ioMethod": "sync",
+      "stopped": true,
+      "cleanCheckpoint": true
+    },
+    "aiOffFollowup": {
+      "newFocusedPass": 5,
+      "broaderEmbeddedPass": 55,
+      "broaderEmbeddedPostgresOnlySkips": 4,
+      "fail": 0,
+      "localPgRestarted": false
+    }
+  },
+  "governance": {
+    "rulesets": [],
+    "mainClassicProtection": "404 Branch not protected",
+    "settingsChanged": false
+  },
+  "release": {
+    "engineering": "GO for synthetic review",
+    "pilot": "NO-GO/BLOCKED",
+    "production": "NO-GO",
+    "applicationEmail": "mock",
+    "ai": "off",
+    "liveSigningPaymentsTrust": "disabled",
+    "noMergeOrProductionPromotion": true
+  },
+  "previousSourceCi": {
+    "sourceSha": "c6d2cdfc2e51b0d09f3727ed2977ae53d466f9bf",
+    "mergeSha": "4d2dc738f8022da3392d22b62c9fef4e981a337a",
+    "pushRun": 50457376902,
+    "prRun": 50457547158,
+    "application": {
+      "tests": 465,
+      "pass": 465,
+      "fail": 0,
+      "skip": 0
+    },
+    "postgres16": {
+      "tests": 372,
+      "pass": 372,
+      "fail": 0,
+      "skip": 0
+    },
+    "smoke": {
+      "checks": 10,
+      "pass": 10
+    },
+    "allFiveJobs": "success",
+    "sourceCodeql": {
+      "analysisId": 2441847268,
+      "results": 0,
+      "error": ""
+    },
+    "mergeCodeql": {
+      "analysisId": 2441852366,
+      "results": 0,
+      "error": ""
+    },
+    "openAlerts": {
+      "source": 0,
+      "merge": 0
+    },
+    "advancedSecurityCheck": 155689379228,
+    "sourceArtifact": {
+      "id": 17297710926,
+      "digest": "sha256:ae5ef4dd1ca61f096df76f0ddc5d7cc8df4c9c04e981de183d8bc65da74b971c"
+    },
+    "browserArtifact": {
+      "id": 17297179184,
+      "digest": "sha256:8d1cb0916e1710817d94ffdd4d7af79122286fd947dd4846b0bc28fa307fc344"
+    }
+  },
+  "workerEvidence": {
+    "path": "docs/evidence/b21-b22/operations.json",
+    "sourceSha": "39b7d5d15da5fc3d5db4fc8ceab14fafe19c3e42",
+    "scheduledSuccesses": 2,
+    "scheduledFailures": 0,
+    "manualExcluded": true,
+    "scope": "Bounded idle-handler recurrence; time-correlated shared database rows lack branch/SHA columns; no all-agent/queue-emptiness certification",
+    "finalB21State": "inactive",
+    "finalCadence": "17 7 * * *",
+    "finalFreshnessSeconds": 90000,
+    "temporaryBranchOverrides": 0,
+    "normalWorkerUnchanged": true
+  }
+}

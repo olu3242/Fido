@@ -47,6 +47,14 @@ test('serverless worker readiness uses successful cron invocation freshness, nev
     const fresh = await check();
     assert.equal(fresh.ok, true);
     assert.match(fresh.checks.worker.detail!, /cron invocation freshness: last success.*window 90000s/);
+    // One shared queue success remains available to other Preview instances, including one
+    // whose native schedule has not been activated. Readiness must expose that limitation.
+    for (const branch of ['integration/b07-b10-readiness', 'feat/b16-b20-certification-closure']) {
+      const shared = await OPS.readiness(db, { workerExpected: true, env: { ...env, VERCEL_GIT_COMMIT_REF: branch } });
+      assert.equal(shared.ok, true, 'a branch change does not discard shared worker availability');
+      assert.equal(shared.checks.worker.evidence_scope, 'shared_database');
+      assert.equal(shared.checks.worker.schedule_state, 'not_checked', 'shared success never certifies branch schedule activation or cadence');
+    }
     // Daily scheduling stays ready past the resident-worker 120-second window.
     await db.admin.query(`update worker_runs set started_at = now() - interval '20 hours', finished_at = now() - interval '20 hours' where trigger = 'cron'`);
     assert.equal((await check()).ok, true);
