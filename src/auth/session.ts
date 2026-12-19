@@ -77,12 +77,17 @@ export async function mfaState(db: Db, personId: string): Promise<'none' | 'pend
   return !f ? 'none' : f.confirmed_at ? 'active' : 'pending';
 }
 export async function beginEnrollment(db: Db, personId: string): Promise<string> {
-  if ((await mfaState(db, personId)) === 'active') throw new Error('An MFA factor is already active.');
-  const secret = newTotpSecret();
-  await db.admin.query(`delete from mfa_factors where person_id = $1 and confirmed_at is null`, [personId]);
-  await db.admin.query(`insert into mfa_factors(id, person_id, kind, secret_enc) values (gen_random_uuid(), $1, 'totp', $2)`,
-    [personId, seal(secret, 'mfa:' + personId)]);
-  return secret;
+  // Concurrent first-time tabs must share the pending factor. Deleting then inserting
+  // can replace a key already shown in another tab or fail the unique active-factor index.
+  // A confirmed factor is never updated, including when confirmation wins this race.
+  const [factor] = await db.admin.query<{ secret_enc: string }>(`
+    insert into mfa_factors as existing(id, person_id, kind, secret_enc)
+      values (gen_random_uuid(), $1, 'totp', $2)
+    on conflict (person_id) where disabled_at is null do update
+      set secret_enc = existing.secret_enc where existing.confirmed_at is null
+    returning secret_enc`, [personId, seal(newTotpSecret(), 'mfa:' + personId)]);
+  if (!factor) throw new Error('An MFA factor is already active.');
+  return unseal(factor.secret_enc, 'mfa:' + personId);
 }
 export async function pendingSecret(db: Db, personId: string): Promise<string | null> {
   const [f] = await db.admin.query(`select secret_enc from mfa_factors where person_id = $1 and disabled_at is null and confirmed_at is null`, [personId]);

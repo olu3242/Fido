@@ -13,7 +13,7 @@ import { migrateView } from './views_migrate.ts';
 import { demoOpen, send } from './server.ts';
 import * as O from '../workflow/ops.ts';
 import type { OpsCtx } from './views_ops.ts';
-import { eligibleReviewers } from '../domain/policy.ts';
+import { deadlineConfirmers, eligibleReviewers } from '../domain/policy.ts';
 import type { Html } from './html.ts';
 import * as B from '../billing/billing.ts';
 import { billingView, mockCheckout } from './views_billing.ts';
@@ -54,11 +54,12 @@ export async function workflowContext(q: Q, actor: R.Actor, matterId: string, ws
   const roles = new Map<string, any[]>();
   for (const r of await q.query(`select person_id, role from role_grants where revoked_at is null`)) roles.set(r.person_id, [...(roles.get(r.person_id) ?? []), r.role]);
   const eligible = action ? eligibleReviewers(action, asg as any, roles).includes(actor.id) : false;
+  const deadlineEligible = deadlineConfirmers(asg as any, roles).includes(actor.id);
   const responsible = asg.find((a: any) => a.kind === 'responsible' && !a.ended_at)?.person_id ?? null;
   const blockers = m.stage === 'closing' ? await W.closeoutBlockers(q, matterId) : [];
   const wf = await WT.templateOfMatter(q, matterId);
   return { workflow: wf ? { key: wf.key, version: wf.version, exceptions: wf.definition.exceptions ?? [] } : null, matterId, stage: m.stage, roles: actor.roles, me: actor.id, lawyers: lawyers as any, members: members as any, parties: m.parties, adverse: m.adverse_parties,
-    check: check ?? null, agreement: agreement ?? null, envelopes, action, eligible, tasks: ws.tasks, deadlines: ws.deadlines, blockers, environment: ws.summary.environment ?? m.environment, responsible };
+    check: check ?? null, agreement: agreement ?? null, envelopes, action, eligible, deadlineEligible, tasks: ws.tasks, deadlines: ws.deadlines, blockers, environment: ws.summary.environment ?? m.environment, responsible };
 }
 
 export async function opsContext(q: Q, matterId: string): Promise<OpsCtx> {
@@ -422,6 +423,12 @@ export const extraRoutes = {
       case 'task/complete': return run(to, 'Task done.', 'task.complete', q => W.completeTask(q, actor, f.get('task') ?? ''));
       case 'task/waive': return run(to, 'Exception recorded; the required task is waived.', 'task.waive', q => WT.waiveTask(q, actor, f.get('task') ?? '', f.get('exception') ?? '', f.get('reason') ?? ''));
       case 'deadline': return run(to, 'Deadline decision recorded.', 'deadline', q => W.confirmDeadline(q, actor, f.get('deadline') ?? '', f.get('decision') as any, Number(f.get('revision'))));
+      case 'deadline/complete': return run(to, 'Deadline completed. Scheduled reminders cancelled.', `deadline.complete:${id}`, async q => {
+        const deadline = f.get('deadline') ?? '';
+        if (!UUID.test(deadline) || !(await q.query(`select id from deadlines where id = $1 and matter_id = $2`, [deadline, id])).length)
+          throw new R.Forbidden('Deadline not available on this matter.');
+        return W.completeDeadline(q, actor, deadline, Number(f.get('revision')), f.get('note') ?? '');
+      });
       case 'closing': return run(to, 'Moved to closing.', 'closing', q => W.beginClosing(q, actor, id));
       case 'close': return run(to, 'Matter closed.', 'close', q => W.closeMatter(q, actor, id, f.get('note') ?? ''));
       case 'reopen': return run(to, 'Matter reopened.', 'reopen', q => W.reopenMatter(q, actor, id, f.get('reason') ?? ''));

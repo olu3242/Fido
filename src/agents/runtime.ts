@@ -16,7 +16,7 @@ import * as B from '../billing/billing.ts';
 import * as T from '../trust/ledger.ts';
 import * as P from '../portal/portal.ts';
 import { AGENTS, EXECUTABLE, agentByKey, evalEvent, type AgentDef, type AgentEvent, type Proposal, type Tools } from './registry.ts';
-import { costOf, model as defaultModel, type Model } from './model.ts';
+import { costOf, model as defaultModel, ModelCompletionError, type Model, type ModelUsage } from './model.ts';
 import type { Message } from '../platform/email.ts';
 
 export class ToolDenied extends Error { status = 403; }
@@ -207,6 +207,7 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
   await db.admin.query(`insert into agent_runs(id, firm_id, job_id, agent_key, attempt, worker, model) values ($1,$2,$3,$4,$5,$6,$7)`, [runId, job.firm_id, job.id, a.key, job.attempts, o.worker ?? 'worker', m.name]);
   let active = true;
   const impl = toolImpls(db, blobs, job.firm_id);
+  const recordModelUsage = (c: ModelUsage) => db.admin.query(`update agent_runs set input_tokens = input_tokens + $2, output_tokens = output_tokens + $3, cost_micros = cost_micros + $4 where id = $1`, [runId, c.inputTokens, c.outputTokens, costOf(c)]);
   const log = (tool: string, allowed: boolean) => db.admin.query(`insert into agent_tool_calls(firm_id, run_id, agent_key, tool, allowed) values ($1,$2,$3,$4,$5)`, [job.firm_id, runId, a.key, tool, allowed]);
   const tools: Tools = new Proxy({}, { get: (_t, name: string) => async (...args: any[]) => {
     if (!active) throw new RunStopped('agent run has ended');
@@ -214,9 +215,15 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
     await firmTx(db, job.firm_id, q => currentRun(q, job, a.key));
     await log(name, true);
     if (name === 'model') {
-      const c = await m.complete(args[0], args[1]);
-      // The provider may finish after our deadline. Its usage still belongs to this run/budget.
-      await db.admin.query(`update agent_runs set input_tokens = input_tokens + $2, output_tokens = output_tokens + $3, cost_micros = cost_micros + $4 where id = $1`, [runId, c.inputTokens, c.outputTokens, costOf(c)]);
+      let c;
+      try { c = await m.complete(args[0], args[1]); }
+      catch (e) {
+        if (e instanceof ModelCompletionError) await recordModelUsage(e.usage);
+        throw e;
+      }
+      // The provider may finish after our deadline. Successful and refused response usage
+      // still belongs to this run/budget, even when there is no publishable text.
+      await recordModelUsage(c);
       if (!active) throw new RunStopped('agent run has ended');
       return c;
     }
@@ -235,6 +242,13 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
       await currentRun(q, job, a.key, true);
       const out: string[] = [];
       for (const p of ps) {
+        // A permitted source can change while the model is awaiting a response. Refuse its
+        // old text before it enters the reviewer queue; retain these locks through publication.
+        for (const e of p.evidence) {
+          const [d] = await q.query(`select matter_id, current_revision, purged_at from documents where id = $1 for share`, [e.document_id]);
+          if (!d || d.matter_id !== p.matterId || d.purged_at || d.current_revision !== e.revision)
+            throw new RunStopped('source document is no longer available at the proposed revision');
+        }
         const id = randomUUID();
         const r = await q.query(`insert into agent_proposals(id, firm_id, agent_key, agent_version, job_id, matter_id, kind, payload, evidence, proposal_hash, rationale, flags, reviewer_roles, idempotency_key)
           values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (firm_id, idempotency_key) do nothing returning id`,
@@ -250,9 +264,9 @@ export async function runJob(db: Db, blobs: BlobStore, job: any, o: RunOpts = {}
   } catch (e) {
     clearTimeout(timer);
     const err = e as any;
-    await end(err.timeout ? 'timeout' : err instanceof ToolDenied || err instanceof RunStopped ? 'refused' : 'error', String(err.message).slice(0, 300));
+    await end(err.timeout ? 'timeout' : err instanceof ToolDenied || err instanceof RunStopped || err instanceof ModelCompletionError ? 'refused' : 'error', String(err.message).slice(0, 300));
     if (err instanceof RunStopped) return finish(db, job, err.retry ? 'queued' : 'cancelled', { error: err.message, backoffS: err.retry ? 60 : 0 });
-    if (err instanceof ToolDenied) return finish(db, job, 'dead', { dead: 'refused', error: err.message });
+    if (err instanceof ToolDenied || err instanceof ModelCompletionError) return finish(db, job, 'dead', { dead: 'refused', error: err.message });
     if (job.attempts >= job.max_attempts) return finish(db, job, 'dead', { dead: 'retries_exhausted', error: String(err.message).slice(0, 300) });
     return finish(db, job, 'queued', { error: String(err.message).slice(0, 300), backoffS: o.noBackoff ? 0 : Math.min(300, 2 ** job.attempts) });
   } finally { active = false; }

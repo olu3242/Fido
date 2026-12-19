@@ -6,6 +6,7 @@ import * as W from '../src/workflow/commands.ts';
 import * as O from '../src/workflow/ops.ts';
 import * as R from '../src/workspaces/read.ts';
 import { mockModel, type Model } from '../src/agents/model.ts';
+import { anthropicModel } from '../src/agents/anthropic.ts';
 import { matter, person, sess, world, type World } from './helpers.ts';
 import type { Db, Q } from '../src/db/client.ts';
 import { AGENTS } from '../src/agents/registry.ts';
@@ -243,4 +244,93 @@ test('evaluation withdrawal cannot pass an acceptance that holds its current rel
     await AR.evaluateAll(w.db);
   }
   assert.equal((await one('select status from agent_proposals where id = $1', [p.id])).status, 'executed', 'effect is ordered before the later withdrawal');
+});
+
+
+test('a source revised during a model call prevents stale proposal publication and fresh work recovers', async () => {
+  const job = await documentJob('Revision publication boundary'), blocked = blockedModel();
+  const docId = job.payload.event.subjectId;
+  const running = AR.runJob(w.db, w.blobs, job, { model: blocked.model });
+  await waitForModel(blocked, running);
+  try {
+    await run('lee', (q, a) => O.uploadDocument(q, w.blobs, a, matter('m1004'), {
+      filename: 'memo.txt', contentType: 'text/plain', bytes: Buffer.from('Synthetic current memo revision two.'),
+    }, { documentId: docId }));
+  } finally { blocked.release(); }
+  await running;
+  assert.equal(await count(job), 0, 'old source text must not enter the review queue');
+  assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'cancelled');
+  await AR.dispatch(w.db);
+  const fresh = await one(`update jobs set status = 'running', attempts = 1, lease_owner = 'revision-worker',
+    locked_until = now() + interval '1 minute' where id = (select id from jobs where agent_key = 'document'
+    and payload->'event'->>'subjectId' = $1 and payload->'event'->'data'->>'revision' = '2'
+    order by created_at desc limit 1) returning *`, [docId]);
+  assert.ok(fresh, 'the new revision has its own queued event');
+  await AR.runJob(w.db, w.blobs, fresh);
+  const p = await one('select * from agent_proposals where job_id = $1', [fresh.id]);
+  assert.deepEqual(p.evidence, [{ document_id: docId, revision: 2 }]);
+  assert.match(p.payload.summary, /current memo revision two/);
+  assert.equal((await one('select status from jobs where id = $1', [fresh.id])).status, 'succeeded');
+});
+
+test('a source purged during a model call never publishes its removed text', async () => {
+  const job = await documentJob('Purge publication boundary'), blocked = blockedModel();
+  const docId = job.payload.event.subjectId;
+  const running = AR.runJob(w.db, w.blobs, job, { model: blocked.model });
+  await waitForModel(blocked, running);
+  try { await w.db.admin.query('update documents set purged_at = now() where id = $1', [docId]); }
+  finally { blocked.release(); }
+  await running;
+  try {
+    assert.equal(await count(job), 0, 'purged source text must not enter the review queue');
+    assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'cancelled');
+    assert.ok(Number((await one('select cost_micros from agent_runs where job_id = $1', [job.id])).cost_micros) > 0,
+      'completion usage is retained even when publication is refused');
+  } finally { await w.db.admin.query('update documents set purged_at = null where id = $1', [docId]); }
+});
+
+
+for (const stop of ['refusal', 'end_turn']) test(`billable ${stop === 'refusal' ? 'refusal' : 'empty output'} records usage and stops automatic retries`, async () => {
+  const job = await documentJob(`Reported usage boundary ${stop}`);
+  let calls = 0;
+  const client = { beta: { messages: { async create() {
+    calls++;
+    return { model: 'claude-opus-5-5', content: [], stop_reason: stop, stop_details: null,
+      usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 7, cache_creation_input_tokens: 3 } };
+  } } } };
+  // The provider client is a local stub: no API key or actual model is used.
+  const adapter = anthropicModel({ FIDO_LIVE_PROVIDERS: 'anthropic', ANTHROPIC_API_KEY: 'synthetic-local-client' }, client as any);
+  await AR.runJob(w.db, w.blobs, job, { model: adapter, noBackoff: true });
+  const usage = await one('select input_tokens, output_tokens, cost_micros from agent_runs where job_id = $1', [job.id]);
+  assert.deepEqual([usage.input_tokens, usage.output_tokens, Number(usage.cost_micros)], [110, 20, 840], 'billable failure usage reaches the original run');
+  assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'dead', 'manual-review outcome is not automatically billed again');
+  assert.equal(calls, 1);
+  assert.equal(await count(job), 0);
+});
+
+test('billable refusal after timeout records usage without reviving or publishing the run', async () => {
+  const job = await documentJob('Late refusal usage boundary');
+  let started!: () => void, release!: () => void;
+  const entered = new Promise<void>(r => { started = r; });
+  const wait = new Promise<void>(r => { release = r; });
+  const client = { beta: { messages: { async create() {
+    started(); await wait;
+    return { model: 'claude-opus-5-5', content: [], stop_reason: 'refusal', stop_details: null,
+      usage: { input_tokens: 100, output_tokens: 20 } };
+  } } } };
+  const adapter = anthropicModel({ FIDO_LIVE_PROVIDERS: 'anthropic', ANTHROPIC_API_KEY: 'synthetic-local-client' }, client as any);
+  const running = AR.runJob(w.db, w.blobs, job, { model: adapter, timeoutMs: 1000, noBackoff: true });
+  await Promise.race([entered, running.then(() => { throw new Error('Run ended before the provider boundary'); })]);
+  await running; release();
+  let usage;
+  for (let i = 0; i < 100; i++) {
+    usage = await one('select outcome, cost_micros from agent_runs where job_id = $1', [job.id]);
+    if (Number(usage.cost_micros) > 0) break;
+    await new Promise(r => setTimeout(r, 10));
+  }
+  assert.ok(usage, 'the original run retains its late completion usage record');
+  assert.equal(Number(usage.cost_micros), 800);
+  assert.equal(usage.outcome, 'timeout', 'late failure cannot overwrite the recorded run outcome');
+  assert.equal((await one('select status from jobs where id = $1', [job.id])).status, 'queued');
+  assert.equal(await count(job), 0);
 });

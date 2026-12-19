@@ -411,7 +411,12 @@ export async function completeTask(q: Q, a: Actor, taskId: string) {
 }
 /** Critical deadline confirmation by a lawyer on the matter, against the cited source revision. */
 export async function confirmDeadline(q: Q, a: Actor, deadlineId: string, decision: 'verified' | 'rejected', expectedRevision: number) {
-  const [d] = await q.query(`select * from deadlines where id = $1 for update`, [deadlineId]);
+  if (!['verified', 'rejected'].includes(decision)) throw new Invalid('Choose whether to verify or reject the candidate deadline.');
+  const [visible] = await q.query(`select matter_id from deadlines where id = $1`, [deadlineId]);
+  if (!visible) throw new Forbidden('Deadline not available.');
+  // Confirmation and completion both lock the matter before its deadline/reminders.
+  const m = await matterRow(q, visible.matter_id);
+  const [d] = await q.query(`select * from deadlines where id = $1 and matter_id = $2 for update`, [deadlineId, m.id]);
   if (!d) throw new Forbidden('Deadline not available.');
   if (d.status !== 'candidate') throw new Conflict('Deadline is not a candidate.');
   if (!deadlineConfirmers(await assignments(q, d.matter_id), await roleMap(q)).includes(a.id)) throw new Forbidden('Only a lawyer on the matter confirms deadlines.');
@@ -426,6 +431,46 @@ export async function confirmDeadline(q: Q, a: Actor, deadlineId: string, decisi
   await q.query(`update deadlines set status = $2, verified_by = $3, verified_at = now() where id = $1`, [deadlineId, decision, a.id]);
   if (decision === 'verified') await scheduleReminders(q, deadlineId);
   await audit(q, a, `deadline.${decision}`, 'deadline', deadlineId, d.matter_id, { title: d.title, due_on: d.due_on });
+}
+
+/** A lawyer records an already-performed verified deadline; this never verifies a candidate. */
+export async function completeDeadline(q: Q, a: Actor, deadlineId: string, expectedRevision: number, note: string): Promise<void> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(deadlineId)) throw new Forbidden('Deadline not available.');
+  const [visible] = await q.query(`select matter_id from deadlines where id = $1`, [deadlineId]);
+  if (!visible) throw new Forbidden('Deadline not available.');
+  // Serialize with closure and document writers, while permitting a reminder already
+  // being delivered to finish its notification's matter foreign-key check (KEY SHARE).
+  const [m] = await q.query(`select m.*, f.environment from matters m join firms f on f.id = m.firm_id
+    where m.id = $1 and can_see_matter(m.id) for no key update of m`, [visible.matter_id]);
+  if (!m) throw new Forbidden('Matter not available.');
+  const [d] = await q.query(`select *, due_on::text due_on from deadlines where id = $1 and matter_id = $2 for update`, [deadlineId, m.id]);
+  if (!d) throw new Forbidden('Deadline not available.');
+  if (!deadlineConfirmers(await assignments(q, m.id), await roleMap(q)).includes(a.id))
+    throw new Forbidden('Only an assigned lawyer on the matter completes deadlines.');
+  if (['closed', 'retention', 'declined'].includes(m.stage)) throw new Conflict('Reopen the matter before completing a deadline.');
+  if (d.status !== 'verified') throw new Conflict('Only a verified deadline can be completed.');
+  const reason = note.trim();
+  if (reason.length < 10 || reason.length > 1000) throw new Invalid('Record a completion note of 10–1000 characters.');
+  if (!Number.isInteger(expectedRevision) || expectedRevision < 0) throw new Invalid('Review the deadline source revision.');
+  if (expectedRevision !== (d.source_revision ?? 0)) throw new Stale('The deadline source revision changed. Refresh and review it before recording completion.');
+  if (d.source_document_id) {
+    const [source] = await q.query(`select current_revision, purged_at from documents where id = $1 and matter_id = $2 for share`, [d.source_document_id, m.id]);
+    if (!source || source.purged_at || source.current_revision !== d.source_revision) {
+      await q.query(`update deadlines set status = 'invalidated' where id = $1`, [deadlineId]);
+      await q.query(`update deadline_reminders set status = 'cancelled' where deadline_id = $1 and status = 'scheduled'`, [deadlineId]);
+      await audit(q, a, 'deadline.invalidated', 'deadline', deadlineId, m.id, {
+        reason: !source || source.purged_at ? 'source document unavailable' : 'source document revised',
+        source_revision: d.source_revision, attempted_completion_note: reason,
+      });
+      // inCommand retains this invalidation and its audit before surfacing the refusal.
+      throw new Stale('The cited source is unavailable or changed. The deadline was invalidated, not completed. Propose a fresh candidate from current evidence for lawyer verification.');
+    }
+  }
+  await q.query(`update deadlines set status = 'done' where id = $1`, [deadlineId]);
+  await q.query(`update deadline_reminders set status = 'cancelled' where deadline_id = $1 and status = 'scheduled'`, [deadlineId]);
+  await audit(q, a, 'deadline.completed', 'deadline', deadlineId, m.id, {
+    title: d.title, due_on: d.due_on, source_revision: d.source_revision, verified_by: d.verified_by, note: reason,
+  });
 }
 
 // ---------- closing, reopening, retention ----------

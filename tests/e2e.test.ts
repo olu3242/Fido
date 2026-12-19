@@ -5,6 +5,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../src/workflow/commands.ts';
+import * as O from '../src/workflow/ops.ts';
+import * as P from '../src/portal/portal.ts';
 import * as B from '../src/billing/billing.ts';
 import * as T from '../src/trust/ledger.ts';
 import * as R from '../src/workspaces/read.ts';
@@ -63,6 +65,43 @@ test('E2E: inquiry to retention on one matter, every hand-off by the right perso
   await run('rosa', (q, a) => B.setRate(q, a, { rateCents: 30000, effectiveFrom: '2026-01-01' }));
   const task = await run('ortega', (q, a) => W.createTask(q, a, id, 'Send demand letter (sample)', person('ortega'), null, false));
   await run('ortega', (q, a) => W.completeTask(q, a, task));
+
+  // B21: complete the positive document → verified deadline → client collaboration handoff
+  // before billing, rather than certifying these stages only in separate scenarios.
+  const noticeText = 'SAMPLE notice (fictional): response due 2027-01-20.';
+  const notice = await run('ortega', (q, a) => O.uploadDocument(q, w.blobs, a, id,
+    { filename: 'notice-sample.txt', contentType: 'text/plain', bytes: Buffer.from(noticeText) },
+    { title: 'Response notice (sample)', kind: 'correspondence' }));
+  const deadline = await run('ortega', (q, a) => O.proposeDeadline(q, a, id, {
+    title: 'File response (sample)', dueOn: '2027-01-20', documentId: notice.documentId,
+    revision: notice.revision, location: 'p. 1', excerpt: 'response due 2027-01-20',
+  }));
+  await assert.rejects(run('rosa', (q, a) => W.confirmDeadline(q, a, deadline, 'verified', notice.revision)), (e: any) => e.status === 403);
+  await run('ortega', (q, a) => W.confirmDeadline(q, a, deadline, 'verified', notice.revision));
+  assert.equal((await one('select status from deadlines where id = $1', [deadline])).status, 'verified');
+
+  const invite = await run('ortega', (q, a) => P.inviteClient(q, a, id,
+    { email: 'elena.marsh@example.test', scopes: ['progress', 'documents', 'messages', 'tasks'] },
+    'https://fido-certification.example.test'));
+  const inviteToken = invite.message.text.match(/token=([\w-]+)/)?.[1];
+  assert.ok(inviteToken, 'the synthetic mock invitation supplies a local test token');
+  const accepted = await P.acceptToken(w.db, inviteToken, true);
+  if (typeof accepted !== 'object') throw new Error('Synthetic portal invitation was not accepted');
+  const portal = await P.loadSession(w.db, accepted.sid);
+  assert.ok(portal);
+  assert.deepEqual((await P.inPortal(w.db, portal, q => P.home(q))).matters.map(m => m.id), [id]);
+  const share = await run('ortega', (q, a) => P.shareDocument(q, a, id, invite.accountId, notice.documentId));
+  const shared = await P.inPortal(w.db, portal, q => P.documentBlob(q, share));
+  assert.ok(shared);
+  assert.equal((await w.blobs.get(portal.firmId, shared.storage_key)).toString('utf8'), noticeText);
+  const clientTask = await run('ortega', (q, a) => P.addClientTask(q, a, id, invite.accountId, 'Confirm receipt (sample)', null));
+  await P.inPortal(w.db, portal, q => P.clientCompleteTask(q, clientTask));
+  await P.inPortal(w.db, portal, q => P.clientMessage(q, id, 'SAMPLE: I received the notice.'));
+  assert.ok((await run('ortega', q => W.closeoutBlockers(q, id))).some(b => /unread client message/.test(b)));
+  await run('ortega', (q, a) => P.markClientRead(q, a, id));
+  const notification = await run('ortega', (q, a) => P.messageClient(q, a, id, invite.accountId, 'SAMPLE: Receipt reviewed by the firm.'));
+  assert.ok(notification, 'current electronic-communications consent allows a mock notification');
+  assert.doesNotMatch(notification.text, /Receipt reviewed by the firm/);
   await run('ortega', (q, a) => B.recordTime(q, a, id, { workDate: '2026-11-05', minutes: 240, description: 'Lease review and demand letter (sample)' }));
   await run('ortega', (q, a) => B.addExpense(q, a, id, { incurredOn: '2026-11-06', amountCents: 5000, description: 'Certified mail (sample)' }));
 
@@ -113,14 +152,21 @@ test('E2E: inquiry to retention on one matter, every hand-off by the right perso
 
   // 12 Closure: blockers checked, then closed by the responsible lawyer → 13 Retention.
   await run('ortega', (q, a) => W.beginClosing(q, a, id));
+  assert.ok((await run('ortega', q => W.closeoutBlockers(q, id))).some(b => /deadline/.test(b)), 'a verified but unfinished deadline blocks closure');
+  await run('ortega', (q, a) => W.completeDeadline(q, a, deadline, notice.revision, 'SAMPLE response filed; completion reviewed against the notice.'));
   assert.deepEqual(await run('ortega', q => W.closeoutBlockers(q, id)), []);
   await run('ortega', (q, a) => W.closeMatter(q, a, id, 'Dispute settled; file delivered (sample).'));
   await run('ortega', (q, a) => W.toRetention(q, a, id));
   assert.equal(await stage(id), 'retention');
+  await run('ortega', (q, a) => P.revokeGrant(q, a, invite.grantId));
+  assert.equal(await P.inPortal(w.db, portal, q => P.documentBlob(q, share)), null, 'revocation still applies after closure/retention');
+  await assert.rejects(P.inPortal(w.db, portal, q => P.clientMessage(q, id, 'SAMPLE: revoked request')), (e: any) => e.status === 403);
 
   // Evidence: one audit trail across the whole life of the matter; invariants hold.
   const trail = new Set((await w.db.admin.query(`select action from audit_events where matter_id = $1`, [id])).map(r => r.action));
-  for (const a of ['inquiry.created', 'matter.routed', 'conflict.cleared', 'envelope.completed', 'approval.approve', 'matter.opened', 'matter.closed', 'matter.retention'])
+  for (const a of ['inquiry.created', 'matter.routed', 'conflict.cleared', 'envelope.completed', 'approval.approve', 'matter.opened',
+    'document.uploaded', 'deadline.proposed', 'deadline.verified', 'deadline.completed', 'portal.granted', 'portal.document_shared',
+    'portal.message_received', 'portal.message_sent', 'portal.revoked', 'matter.closed', 'matter.retention'])
     assert.ok(trail.has(a), `audit has ${a}`);
   const integrity = await verifyIntegrity(w.db, w.blobs);
   assert.deepEqual(integrity.failures, []);

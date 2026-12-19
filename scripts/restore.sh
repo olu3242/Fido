@@ -6,6 +6,22 @@ src="${1:?backup directory}"
 : "${DATABASE_URL:?empty recovery database URL}"
 mode="${FIDO_STORAGE:-${VERCEL:+pg}}"; mode="${mode:-local}"
 case "$mode" in local|pg) ;; *) echo 'FIDO_STORAGE must be local or pg' >&2; exit 1 ;; esac
+# Every artifact restored below must occur exactly once in the checksum manifest.
+# sha256sum -c alone accepts an incomplete list and would leave db.dump unchecked.
+manifest_pattern='^[[:xdigit:]]{64} [ *](db[.]dump|storage[.]tgz)$'
+dump_entries=0; storage_entries=0
+while IFS= read -r line || [ -n "$line" ]; do
+  [[ "$line" =~ $manifest_pattern ]] || { echo 'Backup checksum manifest has an invalid artifact entry' >&2; exit 1; }
+  case "${BASH_REMATCH[1]}" in
+    db.dump) dump_entries=$((dump_entries + 1)) ;;
+    storage.tgz) storage_entries=$((storage_entries + 1)) ;;
+  esac
+done < "$src/SHA256SUMS"
+expected_storage=0
+if [ -f "$src/storage.tgz" ]; then expected_storage=1; fi
+if [ "$dump_entries" -ne 1 ] || [ "$storage_entries" -ne "$expected_storage" ]; then
+  echo 'Backup checksum manifest must cover each restored artifact exactly once' >&2; exit 1
+fi
 ( cd "$src" && sha256sum -c SHA256SUMS )
 # Refuse a mode mismatch before making any changes. Otherwise a local archive could be
 # restored with verification pointed at document_blobs (or vice versa).

@@ -10,7 +10,8 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { createApp, csrfFor } from '../src/http/server.ts';
 import * as W from '../src/workflow/commands.ts';
-import type { Q } from '../src/db/client.ts';
+import * as O from '../src/workflow/ops.ts';
+import type { Q, Row } from '../src/db/client.ts';
 import * as R from '../src/workspaces/read.ts';
 import { firm, matter, person, sess, world, type World } from './helpers.ts';
 
@@ -222,6 +223,69 @@ test('candidate deadline: only a lawyer on the matter confirms, against the cite
   assert.equal(v.verified_by, person('lee'));
 });
 
+test('deadline completion requires verification, current lawyer assignment, scope, source revision and a note', async () => {
+  const mid = matter('m1004');
+  const source = await one(`select id, current_revision from documents where matter_id = $1 order by created_at limit 1`, [mid]);
+  const id = await run('lee', (q, a) => O.proposeDeadline(q, a, mid, { title: 'Complete beneficiary return (sample)', dueOn: '2099-07-01',
+    documentId: source.id, revision: source.current_revision, location: 'page 1', excerpt: 'Return the designation form (sample).' }));
+  const finish = (p: string, revision = source.current_revision, note = 'The signed designation was returned to the synthetic administrator.') =>
+    run(p, (q, a) => W.completeDeadline(q, a, id, revision, note));
+  await assert.rejects(finish('lee'), status(409));
+  await assert.rejects(run('lee', (q, a) => W.confirmDeadline(q, a, id, 'done' as any, source.current_revision)), status(400));
+  assert.equal((await one(`select status from deadlines where id = $1`, [id])).status, 'candidate');
+  await run('lee', (q, a) => W.confirmDeadline(q, a, id, 'verified', source.current_revision));
+  for (const p of ['ava', 'rosa', 'priya', 'jordan', 'ortega']) await assert.rejects(finish(p), status(403));
+  await assert.rejects(W.inCommand(w.db, sess('ines', 'cedar'), async q => W.completeDeadline(q, (await R.loadActor(q, person('ines')))!, id, source.current_revision, 'Completed (sample) by foreign firm.')), status(403));
+  await assert.rejects(finish('lee', source.current_revision, ''), status(400));
+  await assert.rejects(finish('lee', source.current_revision + 1), status(409));
+  await w.db.admin.query(`update matter_assignments set ended_at = now() where matter_id = $1 and person_id = $2 and kind = 'assigned'`, [mid, person('lee')]);
+  try { await assert.rejects(finish('lee'), status(403)); }
+  finally { await w.db.admin.query(`update matter_assignments set ended_at = null where matter_id = $1 and person_id = $2 and kind = 'assigned'`, [mid, person('lee')]); }
+  assert.equal((await one(`select status from deadlines where id = $1`, [id])).status, 'verified', 'denied requests never complete the deadline');
+  assert.equal(await count(`select count(*) n from audit_events where action = 'deadline.completed' and subject_id = $1`, [id]), 0);
+  await finish('lee');
+  await assert.rejects(finish('lee'), status(409));
+  assert.equal(await count(`select count(*) n from audit_events where action = 'deadline.completed' and subject_id = $1`, [id]), 1);
+  const restricted = randomUUID();
+  await w.db.admin.query(`insert into deadlines(id, firm_id, matter_id, title, due_on, timezone, status, source)
+    values ($1, $2, $3, 'Restricted completion fixture', '2099-07-01', 'America/Chicago', 'verified', 'manual')`, [restricted, firm('juniper'), matter('m1007')]);
+  await assert.rejects(run('dana', (q, a) => W.completeDeadline(q, a, restricted, 0, 'Not permitted despite the owner role.')), status(403));
+});
+
+test('stale verified deadlines persist invalidation, cancel reminders and permit explicit re-review instead of false completion', async () => {
+  const { matterId, actionId } = await toApproved('web-form:deadline-stale-review', 'Renee Re-review (sample)');
+  await run('ortega', (q, a) => W.executeOpening(q, a, actionId));
+  const upload = (text: string, documentId?: string) => run('ortega', (q, a) => O.uploadDocument(q, w.blobs, a, matterId,
+    { filename: 'delivery-notice.txt', contentType: 'text/plain', bytes: Buffer.from(text) }, { documentId, title: 'Delivery notice (sample)' }));
+  const source = await upload('SAMPLE notice: deliver the draft estate plan.');
+  const propose = (revision: number) => run('ortega', (q, a) => O.proposeDeadline(q, a, matterId, { title: 'Delivery re-review (sample)', dueOn: '2099-07-02',
+    documentId: source.documentId, revision, location: 'page 1', excerpt: 'Delivery notice (sample).' }));
+  const old = await propose(1);
+  await run('ortega', (q, a) => W.confirmDeadline(q, a, old, 'verified', 1));
+  await run('ortega', (q, a) => W.beginClosing(q, a, matterId));
+  await upload('SAMPLE revised notice: deliver the completed estate plan.', source.documentId);
+  await assert.rejects(run('ortega', (q, a) => W.completeDeadline(q, a, old, 1, 'Attempted delivery against the earlier notice.')), /invalidated, not completed.*fresh candidate/);
+  assert.equal((await one(`select status from deadlines where id = $1`, [old])).status, 'invalidated');
+  assert.equal(await count(`select count(*) n from audit_events where action = 'deadline.invalidated' and subject_id = $1`, [old]), 1);
+  assert.equal(await count(`select count(*) n from audit_events where action = 'deadline.completed' and subject_id = $1`, [old]), 0);
+  assert.equal(await count(`select count(*) n from deadline_reminders where deadline_id = $1 and status = 'scheduled'`, [old]), 0);
+  const current = await propose(2);
+  await assert.rejects(run('ortega', (q, a) => W.completeDeadline(q, a, current, 2, 'Candidate still needs human verification.')), status(409));
+  await run('ortega', (q, a) => W.confirmDeadline(q, a, current, 'verified', 2));
+  await run('ortega', (q, a) => W.completeDeadline(q, a, current, 2, 'Completed delivery according to the reviewed current notice.'));
+  const removed = await propose(2);
+  await run('ortega', (q, a) => W.confirmDeadline(q, a, removed, 'verified', 2));
+  await w.db.admin.query(`update documents set purged_at = now() where id = $1`, [source.documentId]);
+  await assert.rejects(run('ortega', (q, a) => W.completeDeadline(q, a, removed, 2, 'The source is unavailable during the completion review.')), /invalidated, not completed/);
+  assert.equal((await one(`select status from deadlines where id = $1`, [removed])).status, 'invalidated');
+  assert.equal(await count(`select count(*) n from audit_events where action = 'deadline.invalidated' and subject_id = $1`, [removed]), 1);
+  assert.equal(await count(`select count(*) n from deadline_reminders where deadline_id = $1 and status = 'scheduled'`, [removed]), 0);
+  assert.deepEqual(await run('ortega', q => W.closeoutBlockers(q, matterId)), []);
+  await run('ortega', (q, a) => W.closeMatter(q, a, matterId, 'Current delivery completed; superseded deadlines retain their invalidation history.'));
+  await run('ortega', (q, a) => W.toRetention(q, a, matterId));
+  assert.equal(await stage(matterId), 'retention');
+});
+
 test('GOLDEN-15: closeout blockers, close, reopen, close again, retention', async () => {
   const { matterId, actionId } = await toApproved('web-form:close-001', 'Cleo Close (sample)');
   await run('ortega', (q, a) => W.executeOpening(q, a, actionId));
@@ -267,6 +331,123 @@ async function signIn(p: string) {
   assert.equal(r.status, 303);
   return r.headers.get('set-cookie')!.split(';')[0];
 }
+
+test('HTTP: a lawyer completes a verified deadline before closing and retention, with one audit effect', async () => {
+  const { matterId, actionId } = await toApproved('web-form:deadline-complete-http', 'Della Deadline (sample)');
+  await run('ortega', (q, a) => W.executeOpening(q, a, actionId));
+  const doc = await one(`select id, current_revision from documents where matter_id = $1 and kind = 'engagement_agreement'`, [matterId]);
+  const deadline = await run('ortega', (q, a) => O.proposeDeadline(q, a, matterId, { title: 'Deliver signed estate plan (sample)',
+    dueOn: '2099-06-30', documentId: doc.id, revision: doc.current_revision, location: 'page 1', excerpt: 'Delivery required (sample).' }));
+  await run('ortega', (q, a) => W.confirmDeadline(q, a, deadline, 'verified', doc.current_revision));
+  await run('ortega', (q, a) => W.beginClosing(q, a, matterId));
+  await assert.rejects(run('ortega', (q, a) => W.closeMatter(q, a, matterId, 'Ready (sample).')), /deadline.*not done or rejected/);
+  const ortega = await signIn('ortega'), endpoint = `/app/matters/${matterId}/deadline/complete`;
+  const fields = { deadline, revision: String(doc.current_revision), note: 'Delivered the signed estate plan to the synthetic client.', _idem: randomUUID() };
+  const page = await (await get(`/app/matters/${matterId}`, ortega)).text();
+  assert.match(page, new RegExp(`action="${endpoint}"`));
+  assert.match(page, /Completion note/);
+  const unassigned = await (await get(`/app/matters/${matterId}`, await signIn('lee'))).text();
+  assert.equal(unassigned.includes(`action="${endpoint}"`), false, 'unassigned lawyers are not offered completion');
+  assert.equal((await post(endpoint, fields, ortega, false)).status, 403, 'the command requires session CSRF');
+  const wrongMatter = await post(`/app/matters/${matter('m1004')}/deadline/complete`, { ...fields, _idem: randomUUID() }, ortega);
+  assert.match(msgOf(wrongMatter), /not available on this matter/);
+  const finance = await post(endpoint, { ...fields, _idem: randomUUID() }, await signIn('rosa'));
+  assert.match(msgOf(finance), /assigned lawyer|not available/);
+  const candidateBypass = await post(`/app/matters/${matterId}/deadline`, { deadline, decision: 'done', revision: String(doc.current_revision) }, ortega);
+  assert.match(msgOf(candidateBypass), /verify or reject/);
+  const completed = await post(endpoint, fields, ortega);
+  assert.equal(completed.status, 303, 'verified deadlines need an authorized human completion route');
+  assert.match(msgOf(completed), /Deadline completed/);
+  assert.equal((await one(`select status from deadlines where id = $1`, [deadline])).status, 'done');
+  assert.equal(await count(`select count(*) n from deadline_reminders where deadline_id = $1 and status = 'scheduled'`, [deadline]), 0);
+  const reminders = await count(`select count(*) n from notifications where matter_id = $1 and body like 'Reminder:%'`, [matterId]);
+  await run('ortega', q => O.sendDueReminders(q, '2099-06-30'));
+  assert.equal(await count(`select count(*) n from notifications where matter_id = $1 and body like 'Reminder:%'`, [matterId]), reminders, 'completed deadlines emit no more reminders');
+  const replay = await post(endpoint, fields, ortega);
+  assert.equal(replay.status, 303); assert.match(msgOf(replay), /Deadline completed/);
+  assert.equal(await count(`select count(*) n from audit_events where action = 'deadline.completed' and subject_id = $1`, [deadline]), 1);
+  const audit = await one(`select actor_person, data from audit_events where action = 'deadline.completed' and subject_id = $1`, [deadline]);
+  assert.equal(audit.actor_person, person('ortega')); assert.equal(audit.data.note, fields.note);
+  const duplicate = await post(endpoint, { ...fields, _idem: randomUUID() }, ortega);
+  assert.match(msgOf(duplicate), /Only a verified deadline/);
+  await run('ortega', (q, a) => W.closeMatter(q, a, matterId, 'Deadline completed and delivery recorded (sample).'));
+  await run('ortega', (q, a) => W.toRetention(q, a, matterId));
+  assert.equal(await stage(matterId), 'retention');
+});
+
+async function concurrentDeadline(title: string) {
+  const mid = matter('m1004');
+  const source = await one(`select id, current_revision from documents where matter_id = $1 order by created_at limit 1`, [mid]);
+  const id = await run('lee', (q, a) => O.proposeDeadline(q, a, mid, { title, dueOn: '2099-08-01',
+    documentId: source.id, revision: source.current_revision, location: 'page 1', excerpt: 'Synthetic concurrency notice.' }));
+  return { id, revision: source.current_revision };
+}
+async function blockedQuery(pid: () => number | undefined) {
+  for (let i = 0; i < 100; i++) {
+    if (pid()) {
+      const [waiting] = await w.db.admin.query(`select query from pg_stat_activity where pid = $1 and wait_event_type = 'Lock'`, [pid()]);
+      if (waiting) return String(waiting.query);
+    }
+    await new Promise(r => setTimeout(r, 10));
+  }
+  return '';
+}
+
+test('PostgreSQL: concurrent deadline verification and completion serialize without a lock inversion', async t => {
+  if (w.db.kind !== 'pg') { t.skip('requires independent PostgreSQL transactions'); return; }
+  const d = await concurrentDeadline('Concurrent verification and completion (sample)');
+  let entered!: () => void, release!: () => void, completionPid: number | undefined;
+  const paused = new Promise<void>(resolve => { entered = resolve; });
+  const resume = new Promise<void>(resolve => { release = resolve; });
+  const confirming = W.inCommand(w.db, sess('lee'), async q => W.confirmDeadline({ query: async <T extends Row = Row>(sql: string, params?: unknown[]) => {
+    const rows = await q.query<T>(sql, params);
+    if (sql.includes('update deadlines set status = $2, verified_by')) { entered(); await resume; }
+    return rows;
+  } }, (await R.loadActor(q, person('lee')))!, d.id, 'verified', d.revision));
+  await Promise.race([paused, confirming.then(() => { throw new Error('Verification missed its concurrency boundary.'); })]);
+  const completing = W.inCommand(w.db, sess('lee'), async q => {
+    completionPid = Number((await q.query(`select pg_backend_pid() pid`))[0].pid);
+    return W.completeDeadline(q, (await R.loadActor(q, person('lee')))!, d.id, d.revision, 'The synthetic required work has been performed.');
+  });
+  const settled = Promise.allSettled([confirming, completing]);
+  let waiting = '';
+  try { waiting = await blockedQuery(() => completionPid); }
+  finally { release(); }
+  const results = await settled;
+  assert.match(waiting, /from matters m/, 'completion waits at the matter boundary, before locking its deadline');
+  assert.deepEqual(results.map(r => r.status), ['fulfilled', 'fulfilled'], 'verification and completion both commit without deadlock');
+  assert.equal((await one(`select status from deadlines where id = $1`, [d.id])).status, 'done');
+  assert.equal(await count(`select count(*) n from audit_events where action = 'deadline.completed' and subject_id = $1`, [d.id]), 1);
+});
+
+test('PostgreSQL: in-flight reminder delivery and deadline completion both commit without deadlock', async t => {
+  if (w.db.kind !== 'pg') { t.skip('requires independent PostgreSQL transactions'); return; }
+  const d = await concurrentDeadline('Concurrent reminder and completion (sample)');
+  await run('lee', (q, a) => W.confirmDeadline(q, a, d.id, 'verified', d.revision));
+  let entered!: () => void, release!: () => void, completionPid: number | undefined;
+  const paused = new Promise<void>(resolve => { entered = resolve; });
+  const resume = new Promise<void>(resolve => { release = resolve; });
+  const sending = w.db.tx({ firmId: firm('juniper'), system: true }, q => O.sendDueReminders({ query: async <T extends Row = Row>(sql: string, params?: unknown[]) => {
+    const rows = await q.query<T>(sql, params);
+    if (sql.includes("update deadline_reminders r set status = 'sent'")) { entered(); await resume; }
+    return rows;
+  } }, '2099-09-01'));
+  await Promise.race([paused, sending.then(() => { throw new Error('Reminder delivery missed its concurrency boundary.'); })]);
+  const completing = W.inCommand(w.db, sess('lee'), async q => {
+    completionPid = Number((await q.query(`select pg_backend_pid() pid`))[0].pid);
+    return W.completeDeadline(q, (await R.loadActor(q, person('lee')))!, d.id, d.revision, 'The synthetic required work has been performed.');
+  });
+  const settled = Promise.allSettled([sending, completing]);
+  let waiting = '';
+  try { waiting = await blockedQuery(() => completionPid); }
+  finally { release(); }
+  const results = await settled;
+  assert.match(waiting, /update deadline_reminders/, 'the test overlaps completion with reminder rows already held by delivery');
+  assert.deepEqual(results.map(r => r.status), ['fulfilled', 'fulfilled'], 'notification foreign-key checks must not invert the completion lock order');
+  assert.equal((await one(`select status from deadlines where id = $1`, [d.id])).status, 'done');
+  assert.equal(await count(`select count(*) n from deadline_reminders where deadline_id = $1 and status = 'scheduled'`, [d.id]), 0);
+  assert.equal(await run('lee', q => O.sendDueReminders(q, '2099-09-01')), 0, 'completed work creates no further reminders');
+});
 
 test('HTTP: inquiry form, CSRF, duplicate submission lands on the same matter', async () => {
   const jordan = await signIn('jordan');

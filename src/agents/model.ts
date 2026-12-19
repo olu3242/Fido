@@ -3,6 +3,15 @@
 // human to review; it is never parsed into tool calls or commands.
 import { anthropicModel } from './anthropic.ts';
 export type Completion = { text: string; inputTokens: number; outputTokens: number; model: string };
+export type ModelUsage = Pick<Completion, 'inputTokens' | 'outputTokens' | 'model'>;
+/** A completed, billable provider response that must go to a person instead of being retried. */
+export class ModelCompletionError extends Error {
+  status: number;
+  usage: ModelUsage;
+  constructor(message: string, status: number, usage: ModelUsage) {
+    super(message); this.status = status; this.usage = usage;
+  }
+}
 export interface Model { name: string; mode: 'mock' | 'live'; complete(task: 'summarize' | 'draft_reply' | 'draft_engagement', data: Record<string, string>): Promise<Completion> }
 /** Micro-dollars per token (= USD per million tokens). The mock row is illustrative, not any provider's price;
  *  live rows follow the provider's published list prices as of 2026-11 and must be re-checked before billing use. */
@@ -14,7 +23,7 @@ export const PRICES: Record<string, { inputMicros: number; outputMicros: number 
 };
 export const PRICE = PRICES['mock-rules-v1'];
 /** Unknown models are charged at the highest listed rate so budgets fail safe. */
-export const costOf = (c: Completion) => { const p = PRICES[c.model] ?? PRICES['claude-opus-5-5']; return Math.ceil(c.inputTokens * p.inputMicros + c.outputTokens * p.outputMicros); };
+export const costOf = (c: ModelUsage) => { const p = PRICES[c.model] ?? PRICES['claude-opus-5-5']; return Math.ceil(c.inputTokens * p.inputMicros + c.outputTokens * p.outputMicros); };
 const tokens = (s: string) => Math.ceil(s.length / 4);
 
 export const mockModel: Model = {
