@@ -1,0 +1,199 @@
+{
+  "schema": 1,
+  "recorded_at_utc": "2026-12-19T01:43:06.137Z",
+  "scope": "Read-only B21-B22 operational observations; synthetic local recovery is not hosted certification",
+  "baseline": {
+    "commit": "0031ca88379845dba26a63e4b33b1b52a8d62b33",
+    "branch": "feat/b16-b20-certification-closure",
+    "project_id": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+    "team_id": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+    "deployment_id": "dpl_4C8EP4qZqMhSAy262XD4re1Vre2x",
+    "deployment_url": "https://fido-staging-g0fzxyyqs-eduradiusllc.vercel.app"
+  },
+  "scheduler": {
+    "read_method": "Existing authorized Vercel CLI54 GET /v1/schedules/fido-worker and /executions with explicit teamId,projectId,branch and namespace=default",
+    "schedule": {
+      "scheduleId": "sch_01MA5PN50G1SHQS4V2JRK4XFD4",
+      "name": "fido-worker",
+      "namespace": "default",
+      "timezone": "UTC",
+      "expression": {
+        "type": "cron",
+        "cron": "17 7 * * *"
+      },
+      "target": {
+        "type": "path",
+        "path": "/cron/tick",
+        "requestMethod": "GET"
+      },
+      "state": "inactive",
+      "source": "static",
+      "createdAt": 1797635347472,
+      "updatedAt": 1797635347472
+    },
+    "history": {
+      "data": [],
+      "metrics": {
+        "from": 1797558126761,
+        "to": 1797644526761,
+        "recordedInvocations": 0,
+        "failedInvocations": 0,
+        "errorRate": null,
+        "averageDurationMs": null
+      },
+      "cursor": null
+    },
+    "result": "BLOCKED: current Preview schedule is inactive and returned no recorded invocations; no enable,invoke or schedule change was made",
+    "historical_evidence": "docs/evidence/b12-scheduled-executions-2026-12-16.json contains two successful scheduled deliveries for the earlier feat/b11-b12-conversion-pilot branch only",
+    "normal_shared_worker": {
+      "branch": "integration/b07-b10-readiness",
+      "schedule": {
+        "scheduleId": "sch_01MA0FA50X9F3BEWZM6J7NB0AW",
+        "name": "fido-worker",
+        "namespace": "default",
+        "timezone": "UTC",
+        "expression": {
+          "type": "cron",
+          "cron": "17 7 * * *"
+        },
+        "target": {
+          "type": "path",
+          "path": "/cron/tick",
+          "requestMethod": "GET"
+        },
+        "state": "active",
+        "source": "static",
+        "createdAt": 1797459874845,
+        "updatedAt": 1797460080684
+      },
+      "history": {
+        "data": [
+          {
+            "executionId": "schx_53QR3T01C64VJEMRJV00DFVVS0",
+            "invokeSource": "scheduled",
+            "status": "succeeded",
+            "firedAt": 1797578740117
+          },
+          {
+            "executionId": "schx_0A4D73M3QRXFAHBY4Z1DWSZ590",
+            "invokeSource": "scheduled",
+            "status": "succeeded",
+            "firedAt": 1797492340125
+          },
+          {
+            "executionId": "schx_6HFRA14KSBWA7N26CN9Z0VSWVN",
+            "invokeSource": "manual",
+            "status": "succeeded",
+            "firedAt": 1797460014916
+          }
+        ],
+        "metrics": {
+          "from": 1797385518843,
+          "to": 1797644718843,
+          "recordedInvocations": 3,
+          "failedInvocations": 0,
+          "errorRate": 0,
+          "averageDurationMs": 879.3333333333334
+        },
+        "cursor": null
+      },
+      "result": "Two actual daily scheduled successes establish this existing normal shared worker sample only; manual run is excluded from recurring count and current B16 branch remains inactive",
+      "deployment": {
+        "id": "dpl_BPw63M6kMaH5PLvk82G3JCkRj1qK",
+        "url": "https://fido-staging-mm1m7l7ew-eduradiusllc.vercel.app",
+        "commit": "47a69f45575a09eed4a82a59e4da0d3a28469570"
+      }
+    },
+    "readiness_scope": {
+      "design": "ADR-020 shared PostgreSQL queue; worker_runs migration020 records trigger/trace/result but no branch/deployment/source identity",
+      "implemented_diagnostics": {
+        "evidence_scope": "shared_database",
+        "schedule_state": "not_checked"
+      },
+      "limitation": "A shared-database success may keep another Preview ready although its own schedule is inactive; the caller cadence sets an age window, not observed cadence or source/deployment certification",
+      "regression": {
+        "result": "PASS",
+        "tests": 1,
+        "failures": 0,
+        "skips": 0,
+        "duration_ms": 9361.0002,
+        "description": "Same successful database invocation makes both normal-worker and B16 Preview identities ready while evidence scope remains shared_database and schedule state remains not_checked"
+      }
+    },
+    "current_b21_worker": {
+      "history": {
+        "data": [],
+        "metrics": {
+          "from": 1797578023164,
+          "to": 1797664423164,
+          "recordedInvocations": 0,
+          "failedInvocations": 0,
+          "errorRate": null,
+          "averageDurationMs": null
+        },
+        "cursor": null
+      },
+      "sourceSha": "c6d2cdfc2e51b0d09f3727ed2977ae53d466f9bf",
+      "deploymentId": "dpl_DHGK49sgnbfensvgcYm9HcTP3bxf",
+      "observedAtUtc": "2026-12-19T07:13:43.1040813+00:00",
+      "schedule": {
+        "scheduleId": "sch_01MA6HMQJW5A90HV2FJR76QESM",
+        "ownerId": "team_zNHlJbJHa4YZFwN4p9lcHzEH",
+        "projectId": "prj_XS4jNpIEFEVS5OwAR7MB23onAyxi",
+        "name": "fido-worker",
+        "namespace": "default",
+        "timezone": "UTC",
+        "expression": {
+          "type": "cron",
+          "cron": "17 7 * * *"
+        },
+        "target": {
+          "type": "path",
+          "path": "/cron/tick",
+          "requestMethod": "GET"
+        },
+        "state": "inactive",
+        "source": "static",
+        "createdAt": 1797663645276,
+        "updatedAt": 1797663645276
+      },
+      "branch": "feat/b21-b22-certification",
+      "result": "BLOCKED: current c6d2cdf Preview schedule is inactive and returned zero invocations; no activation, invocation or shared-worker handoff was performed"
+    }
+  },
+  "logs": {
+    "one_hour_query": "ERROR: requested runtime-log retention exceeded Hobby window",
+    "corrected_30_minute_query": "No matching cron logs or grouped request paths returned; this is not evidence that older executions did not occur"
+  },
+  "recovery": {
+    "target": "New loopback-only synthetic PostgreSQL18 cluster for B21-B22; no hosted database mutation",
+    "manifest_defect_before": "A checksum list containing only storage.tgz passed sha256sum -c and reached stubbed pg_restore with an unchecked db.dump; no real restore occurred in the reproducer",
+    "manifest_fix": "Require one db.dump and storage.tgz iff present; reject missing,duplicate or unexpected entries before checksum verification or database access",
+    "local_files_final": {
+      "result": "PASS",
+      "tests": 1,
+      "failures": 0,
+      "skips": 0,
+      "total_duration_ms": 36770.3663,
+      "restore_and_verification_seconds": 5.885,
+      "documents_checked": 11,
+      "cases": [
+        "omitted database checksum rejected",
+        "omitted archive checksum rejected",
+        "duplicate checksum entries rejected",
+        "empty targets preserved on manifest failure",
+        "occupied database/store rejected",
+        "storage mode mismatch rejected",
+        "archive failure propagated",
+        "valid restore and RLS/integrity verified",
+        "tampered archive rejected"
+      ]
+    },
+    "postgres_blobs": {
+      "result": "PASS",
+      "restore_and_verification_seconds": 13.87,
+      "documents_checked": 11
+    },
+    "hosted_restore": "BLOCKED: no explicitly approved isolated hosted recovery target/key-custody exercise available; no hosted RTO/RPO/PITR claim"
+  }
+}

@@ -1,5 +1,10 @@
 # Fido feature completion register
 
+## B21–B22 implementation and hosted acceptance — 2026-12-19
+
+The current consolidated matrix is [B21_B22_HOSTED_E2E_ACCEPTANCE.md](B21_B22_HOSTED_E2E_ACCEPTANCE.md). Reproduced MFA, document-publication, model-usage, deadline-completion/concurrency and restore-manifest gaps are corrected; shared-worker readiness now states its database-wide scope. Exact implementation source/merge CI passes 465 application tests, 372 PostgreSQL tests and 10 smoke checks, zero failures/skips. Scores remain unchanged. The operator verified the B16 callback/template; authenticated hosted journeys remain blocked pending corroborated browser execution. Existing shared-worker recurrence is proven only on older source; current-code worker handoff and hosted recovery remain open. Earlier sections are retained historical checkpoints.
+
+
 ## B16–B20 verified continuation — 2026-12-18
 
 The current consolidated acceptance matrix, twelve-path authentication report, eight personas, full lifecycle, thirteen-agent coverage, recovery evidence, delivery provenance and release decisions are in [B16_B20_ACCEPTANCE.md](B16_B20_ACCEPTANCE.md). Earlier sections below are retained historical checkpoints. Current work fixes parallel signup PKCE isolation, bounded provider errors, effect-time agent governance, overlapping daily events and fail-closed recovery. Hosted authenticated paths remain 0/12; protected pilot and production remain NO-GO.
