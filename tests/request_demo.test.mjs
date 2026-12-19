@@ -142,7 +142,8 @@ test('activity is visibly synthetic and every example names an implemented agent
     assert.equal(await activity.locator('small').allTextContents().then(rows => rows.every(s => s === 'Proposed · human review required')), true);
     assert.doesNotMatch(await activity.textContent(), /\blive\b/i);
   }
-  assert.match(await page.locator('body').textContent(), /Synthetic examples and fictional data/);
+  assert.equal(await page.locator('.demo-disclosure').isVisible(), true, 'the simulated-record disclosure remains visible');
+  assert.match(await page.locator('body').textContent(), /email delivery is simulated/i);
   assert.match(await page.locator('#persona-finance').textContent(), /No real funds move/);
   assert.match(await page.locator('#persona-lawyer').textContent(), /Only a lawyer|A lawyer verifies/);
   await page.close();
