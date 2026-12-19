@@ -2,7 +2,7 @@
 
 Assessment: 2026-12-19. Repository `olu3242/Fido`; branch `feat/b23-b24-practice-configuration`. Baseline [draft PR #31](https://github.com/olu3242/Fido/pull/31) remains `4115792a5f8fdadf1a599df32124711143c347b2`, verified against GitHub during this batch. [Draft PR #30](https://github.com/olu3242/Fido/pull/30) remains open and unmerged at `ea5f0fc`; its four reviewed copy changes were carried forward by cherry-pick (`2a76c35`, `703efc0`, `bf77035`, `c21efb7`). Neither prior PR was merged or rewritten.
 
-**Protected pilot: NO-GO. Production: NO-GO.** Local synthetic execution, operator statements, CI and authenticated hosted evidence are separate. This batch receives zero hosted credit until an actual authenticated hosted journey is observed. Final delivery provenance and the engineering decision are recorded below after the complete checks finish.
+**Engineering: GO for synthetic review. Protected pilot: NO-GO. Production: NO-GO.** Local synthetic execution, operator statements, CI and authenticated hosted evidence are separate. Hosted verification receives zero credit because no authenticated hosted journey was observed. Delivery provenance and the remaining gates are recorded below.
 
 ## Gap matrix and architecture
 
@@ -69,9 +69,9 @@ Migration 035 adds catalog/storage/RLS, composite references, immutable binding,
 
 | Executed drill | Evidence / measured result | Limit |
 |---|---|---|
-| 034 → current schema preservation and replay | `upgrade-pg.json`; initial 035 drill preserved historical matters, templates, stage runs, tasks, revisions and audit; final CI reruns against all current migrations | Local PostgreSQL, synthetic data |
-| Pre-upgrade checkpoint recovery | `checkpoint-recovery-pg.json`; `pg_dump` + separate encrypted files into a new empty database, 11 revisions checked; initial measured restore/comparison 6.618s; forward upgrade succeeds | Restored schema 034 is a checkpoint, not a supported current-app downgrade |
-| Current practice recovery | `current-practice-recovery-pg.json`; all three bindings, 17 typed records, 3 links and 20 revisions preserved; initial measured restore/comparison 19.535s | No hosted RTO/RPO or backup-custody claim |
+| 034 → current schema preservation and replay | `upgrade-pg.json`; final CI applies both 035/036, preserves historical matters/templates/stage runs/tasks/revisions/69 audit rows, verifies 11 historical document revisions and applies zero migrations on replay | Synthetic PostgreSQL on the CI runner; cross-tenant/restricted-owner denial and legacy workspace also checked |
+| Pre-upgrade checkpoint recovery | `checkpoint-recovery-pg.json`; `pg_dump` + separate encrypted files into a new empty database, 11 revisions checked; final CI restore/comparison 1.135s (initial local PG18 drill 6.618s); forward upgrade succeeds | Restored schema 034 is a checkpoint, not a supported current-app downgrade or hosted RTO |
+| Current practice recovery | `current-practice-recovery-pg.json`; all three bindings, 17 typed records, 3 links and 20 revisions preserved; final CI restore/comparison 1.413s (initial local PG18 drill 19.535s) | No hosted RTO/RPO or backup-custody claim |
 
 **Rollback boundary:** the installer creates immigration/civil compatibility rows. Pre-B23 code still using `ORDER BY key LIMIT 1` could choose a different practice against that expanded database. A code-only rollback is therefore unsafe for new matter creation. Preserve the explicit-selection release, or restore a matching pre-upgrade database/storage checkpoint and matching application revision into an approved isolated target. No destructive down migration or shared staging restore was performed.
 
@@ -89,15 +89,29 @@ Focused security coverage includes foreign-tenant/hidden-matter denial, role-fil
 
 Initial source preview [staging](https://fido-staging-7q4wwdfca-eduradiusllc.vercel.app), deployment `dpl_7xuPiY688TPRThW2kumahLXJdYvk`, is READY with Preview target (`target=null`), exact source `873c5c9`, 35 applied migrations, restricted application role, encrypted PostgreSQL documents, mock providers and AI off. Readiness 200 is availability/configuration evidence only. An approved fresh isolated browser reached the actual Fido sign-in form with the scoped Secure/HttpOnly/Lax continuation cookie; it timed out without authenticated workspace evidence and removed its temporary profile. No credential, factor or session was copied or changed.
 
-Final repair-source commit/CI/security results, artifacts and latest protected Preview URLs: **pending final regression closure at this checkpoint**. Local full-run output is preliminary/interrupted and includes known failures; it is not a completed passing full suite. The exact final CI run must supply aggregate acceptance. No pending item is marked green by inference.
+The verified implementation source is **`bb0a05e97d244713e91f44e458062e91d6c34e81`**; its tested PR merge ref is `46c4a6a6f736675f304dc66cbf60af84a330e7de`. A later report-only delivery commit does not change runtime or tests. Exact latest report-head checks are retained in PR #32. Local full-run output is preliminary/interrupted and includes known failures; it is not presented as a completed passing full suite.
 
-Rubric: **Functionality 30 + Integration 25 + Testing/Security 20 + Hosted Verification 15 + Operations 10 = 100**. No final B23–B24 numerical score is assigned while final checks are pending. Hosted component is **0/15**. Previous feature scores remain historical; local specialty success does not raise hosted or operational scores.
+| Final implementation verification | Actual result |
+|---|---|
+| [Push CI 50554528422](https://github.com/olu3242/Fido/actions/runs/50554528422) | All five jobs PASS: application/build, dependencies, full-history secrets, container/runtime/Trivy, CodeQL. **503/503 application, 410/410 PostgreSQL 16 list, 10/10 smoke, 20/20 fixture evaluations; zero failures/skips.** |
+| [PR CI 50554533272](https://github.com/olu3242/Fido/actions/runs/50554533272) | Same complete 503/503, 410/410, 10/10 and 20/20 results; all five jobs PASS; zero failures/skips |
+| Source and merge CodeQL | Analyses `2444772510` / `2444772743`, each 103 rules, zero results, empty errors; separately paginated open-alert counts zero on both refs |
+| Separate [CodeQL check](https://github.com/olu3242/Fido/runs/155991323411) | SUCCESS; checked independently of analysis upload and CI job completion |
+| [Source provenance artifact](https://github.com/olu3242/Fido/actions/runs/50554528422/artifacts/17336677278) | `sha256:336fd14f69b90ef3087ad36d6bdedb602df98992ce5e3faeb71ddff36c6e8e86`; downloaded manifest checksum verified, 438 tracked files, clean checkout bound to `bb0a05e` |
+| [Synthetic browser and recovery artifact](https://github.com/olu3242/Fido/actions/runs/50554528422/artifacts/17337130238) | `sha256:42e87d6ef2c951860860ac17e8a2b292badcbf84b1b49f457d0e9743b48b8d90`; named screenshots/layouts and synthetic test JSON only; no private database configuration or authentication state |
+| Protected [staging Preview](https://fido-staging-gwngw52tj-eduradiusllc.vercel.app) | `dpl_AshuTKAbiYDKtjPaLG2eVS7c12Lj`, READY Preview at `bb0a05e`; readiness 200, **36 migrations**, restricted runtime role, encrypted PostgreSQL storage, mock providers, AI off |
+| [Storefront Preview](https://fido-lbhu0ccn6-eduradiusllc.vercel.app) | READY Preview at the same exact source; official assets preserved |
+| Local focused follow-ups | Configuration/agent policy 17/17; schema-catalog/full thirteen-agent pilot 6/6; practice browser 8/8; uppercase/lowercase escaping assertion passes; local build and 10/10 smoke pass |
+| Documentation and cleanup | 62 articles / 19 screenshots, zero errors/warnings. The isolated PG18 cluster on loopback port 55443 was identity-checked and stopped cleanly; the expired manual browser removed its owned temporary profile |
+
+The stable B23 branch alias is `https://fido-staging-git-feat-b23-b24-practice-conf-2cf452-eduradiusllc.vercel.app`. The operator's previously verified B16 callback does not verify this different origin. Before a B23 signup-confirmation journey, an authorized Supabase administrator must verify its exact `/app/auth/supabase/callback?state=*` entry and the existing `{{ .ConfirmationURL }}` signup action while preserving other entries and the Site URL. Password sign-in/MFA, confirmation, portal identity, independent reviewers and derived personas remain separately unverified hosted journeys. Shared-worker readiness reports database-wide freshness and `schedule_state=not_checked`; it does not certify B23 agent execution or recurrence.
+
+Rubric: **Functionality 30 + Integration 25 + Testing/Security 20 + Hosted Verification 15 + Operations 10 = 100**. The new practice system's synthetic engineering score is **83/100 = 30 + 25 + 20 + 0 + 8**. Hosted receives **0/15**; two operations points remain withheld for hosted recovery/monitoring and current-source agent attribution. This is neither a production readiness percentage nor an increase to prior platform feature scores. The P0 gates override the numerical score.
 
 | Priority | Outstanding blocker / exit evidence | Accountable owner |
 |---|---|---|
 | P0 | Actual authenticated hosted sign-in/MFA, all eight persona scopes and three persistent specialty lifecycles; approved client/operator fixtures | IAM / QA / operator |
 | P0 | Independent legal, financial, privacy/vendor and release authorization before any production or live provider effects | Management / Legal / Finance |
-| P1 | Final source/merge CI, CodeQL results/open alerts, secrets, dependency/container checks and exact-source preview readiness | Engineering / Security |
 | P1 | Specialty jurisdiction/rule/fee/legal review and adopted firm configuration | Assigned counsel / firm owners |
 | P1 | Current-source hosted worker attribution, governed synthetic agent handling, isolated recovery/monitoring evidence | Operations / AI Engineering |
 | P1 | Approved SMTP/sender and controlled delivery; vendor/privacy decisions; strict model spend reservation and operating governance | IAM / Privacy / Operations / AI Governance |

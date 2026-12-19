@@ -2,7 +2,7 @@
 
 ## B23–B24 practice configuration — 2026-12-19
 
-The latest gap matrix, three-specialty lifecycle evidence, eight-persona permissions, migration/recovery boundaries and delivery gates are in [B23_B24_PRACTICE_E2E_ACCEPTANCE.md](B23_B24_PRACTICE_E2E_ACCEPTANCE.md). The implicit first-practice selection is replaced by explicit immutable configuration binding; secure typed extensions reuse the existing lifecycle, approval and job engines. Local synthetic execution never substitutes for authenticated hosted acceptance. Final regressions and external P0/P1 exits remain explicitly tracked; protected pilot and production remain NO-GO. Earlier sections are historical checkpoints.
+The latest gap matrix, three-specialty lifecycle evidence, eight-persona permissions, migration/recovery boundaries and delivery gates are in [B23_B24_PRACTICE_E2E_ACCEPTANCE.md](B23_B24_PRACTICE_E2E_ACCEPTANCE.md). The implicit first-practice selection is replaced by explicit immutable configuration binding; secure typed extensions reuse the existing lifecycle, approval and job engines. Implementation `bb0a05e` and its merge ref pass complete 503/410/10 application/PostgreSQL/smoke checks and all five CI/security jobs, with zero source/merge CodeQL findings. Synthetic execution never substitutes for authenticated hosted acceptance. External P0/P1 exits remain tracked; protected pilot and production remain NO-GO. Earlier sections are historical checkpoints.
 
 ## B21–B22 implementation and hosted acceptance — 2026-12-19
 

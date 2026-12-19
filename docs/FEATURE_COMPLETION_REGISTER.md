@@ -2,7 +2,7 @@
 
 ## B23–B24 practice configuration — 2026-12-19
 
-The latest implementation and acceptance matrix is [B23_B24_PRACTICE_E2E_ACCEPTANCE.md](B23_B24_PRACTICE_E2E_ACCEPTANCE.md). One tenant-scoped metadata engine extends existing immutable workflow versions with three specialty starters, explicit intake/import selection, typed role-filtered fields and related records, configurable layouts, independent publication, practice-aware search/reports/export and narrower agent policy. Three complete local PostgreSQL specialty lifecycles and desktop/phone browser submissions pass; final aggregate CI/provenance belongs in that report. Hosted credit remains zero; protected pilot and production remain NO-GO. Earlier sections are historical checkpoints.
+The latest implementation and acceptance matrix is [B23_B24_PRACTICE_E2E_ACCEPTANCE.md](B23_B24_PRACTICE_E2E_ACCEPTANCE.md), delivered in draft PR #32. One tenant-scoped metadata engine extends existing immutable workflow versions with three specialty starters, explicit intake/import selection, typed role-filtered fields and related records, configurable layouts, independent publication, practice-aware search/reports/export and narrower agent policy. Exact implementation source `bb0a05e` and its PR merge pass 503 application tests, 410 PostgreSQL tests and 10 smoke checks, zero failures/skips; all five CI/security jobs and source/merge CodeQL findings checks pass. Three complete specialty lifecycles and desktop/phone submissions are synthetic evidence. Hosted credit remains zero; protected pilot and production remain NO-GO. Earlier sections are historical checkpoints.
 
 ## B21–B22 implementation and hosted acceptance — 2026-12-19
 
