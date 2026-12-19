@@ -63,7 +63,7 @@ export function requestDemo(o: DemoView): Html {
     <main id="main" class="shell"><div class="intro"><p class="eyebrow">A workspace built around your role</p><h1>See your next step.<br> <em>Meet Fido.</em></h1><p>Explore a sample workflow, then tell us what gets in your firm's way. We'll shape the conversation around your team.</p><a class="form-jump" href="#demo-request">Request a Demo <span aria-hidden="true">↓</span></a></div>
     <div class="demo-layout"><section class="experience" aria-labelledby="explore-title"><div class="section-label"><span class="dot" aria-hidden="true"></span><h2 id="explore-title">Choose your perspective</h2><span class="sample-tag">Interactive demo</span></div>
       <div class="persona-tabs" aria-label="Explore a persona">${PERSONAS.map(p => html`<a class="persona-tab r-${p.key}" href="#persona-${p.key}" data-persona="${p.key}"><i aria-hidden="true"></i>${p.label}</a>`)}</div>
-      <p class="demo-disclosure">Synthetic examples and fictional data. This preview does not change a matter or grant workspace access.</p>
+      <p class="demo-disclosure">Explore the workflow without changing a matter or gaining workspace access. Demonstration records are simulated.</p>
       ${PERSONAS.map(p => html`<article id="persona-${p.key}" class="persona-panel r-${p.key} ${p.key === selected ? 'is-active' : ''}" data-role="${p.key}" data-form-title="${p.formTitle}" data-form-summary="${p.formSummary}" aria-labelledby="title-${p.key}">
         <div class="persona-heading"><span class="workspace-tag">${p.workspace} workspace</span><h3 id="title-${p.key}">${p.promise}</h3></div>
         <div class="stage-status"><span data-stage-count>Step 1 of 4</span><span>AI prepares. People decide.</span></div>
@@ -73,7 +73,7 @@ export function requestDemo(o: DemoView): Html {
           </div></details>`)}</div>
         <div class="stage-controls" hidden><button type="button" data-stage-prev aria-label="Previous stage for ${p.label}">← Previous</button><a href="#demo-request">Discuss this workflow <span aria-hidden="true">↗</span></a><button type="button" data-stage-next aria-label="Next stage for ${p.label}">Next →</button></div>
         <div class="workspace-entry"><a class="workspace-link" href="/app/sign-in?persona=${p.key}">Sign in to ${p.workspace} <span aria-hidden="true">↗</span></a><p>Continue with your account. Workspace access follows your authorized role.</p></div>
-        <section class="activity" aria-labelledby="activity-${p.key}"><div class="activity-title"><span class="activity-icon" aria-hidden="true">✦</span><h4 id="activity-${p.key}">Sample Agent Activity · Demo</h4><span>Fictional events</span></div>
+        <section class="activity" aria-labelledby="activity-${p.key}"><div class="activity-title"><span class="activity-icon" aria-hidden="true">✦</span><h4 id="activity-${p.key}">Agent Activity Preview</h4><span>Sample events</span></div>
           <ol>${p.stages.slice(0, 3).map((s, i) => html`<li data-agent="${s.agent}"><span class="activity-order" aria-hidden="true">0${i + 1}</span><div><strong>${agentName(s.agent)}</strong><p>${s.sample}</p><small>Proposed · human review required</small></div></li>`)}</ol>
         </section>
       </article>`)}</section>
