@@ -2,6 +2,8 @@ import * as OPS from '../ops/health.ts';
 import * as WT from '../workflow/templates.ts';
 import { templatesView } from './views_templates.ts';
 import { gapRoutes } from './routes_gaps.ts';
+import * as PracticeRoutes from './practice_routes.ts';
+import { practicePanel } from './views_practice.ts';
 import * as VG from './views_gaps.ts';
 import * as PI from '../workflow/public_intake.ts';
 import { randomUUID } from 'node:crypto';
@@ -692,7 +694,7 @@ function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, sta
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'manager', 'lawyer'].includes(r)) ? [{ href: '/app/tasks', label: 'Task overview', key: 'tasks' }] : []),
        { href: '/app/agents', label: 'Agents', key: 'agents' },
-       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }, { href: '/app/admin/workflows', label: 'Workflow templates', key: 'workflows' }, { href: '/app/admin/policies', label: 'Policies', key: 'policies' }] : []),
+       ...(a.actor.roles.some(r => r === 'owner' || r === 'manager') ? [{ href: '/app/admin/plan', label: 'Plan and data', key: 'plan' }, { href: '/app/admin/practices', label: 'Practice configuration', key: 'practices' }, { href: '/app/admin/workflows', label: 'Workflow templates', key: 'workflows' }, { href: '/app/admin/policies', label: 'Policies', key: 'policies' }] : []),
        ...(a.actor.roles.some(r => r === 'owner' || r === 'finance') ? [{ href: '/app/trust', label: 'Trust accounting', key: 'trust' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'manager', 'lawyer', 'paralegal'].includes(r)) ? [{ href: '/app/portal', label: 'Client portal', key: 'portal' }] : []),
        { href: '/app/documents', label: 'Documents', key: 'documents' },
@@ -788,7 +790,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
     const ws = UUID.test(m[1]) ? await R.inSession(c.db, session, q => R.matterWorkspace(q, m[1])) : null;
     if (!ws) return view('Not found', V.notFoundView(), undefined, 404);
     const panel = ws.summary.access === 'full' ? await R.inSession(c.db, session, async q => html`${VW.workflowPanel(await workflowContext(q, actor, m[1], ws), auth.csrf, msg, err)}${VO.opsPanel(await opsContext(q, m[1]), auth.csrf)}${actor.roles.some(r => ['lawyer', 'paralegal', 'owner', 'manager'].includes(r)) ? VP.portalPanel(await P.staffPortal(q, m[1]), m[1], auth.csrf, demoOpen(auth)) : ''}`) : undefined;
-    return view(ws.summary.number, V.matterView(ws, panel), 'matters');
+    return view(ws.summary.number, V.matterView(ws, html`${ws.practice ? practicePanel(ws.practice, auth.csrf, { roles: actor.roles }) : ''}${panel ?? ''}`), 'matters');
   }
   if (path === '/app/search') {
     const qs = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
@@ -803,6 +805,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
     const name = `${rev.title.replace(/[^\w.-]+/g, '_')}_r${rev.revision}.txt`;
     return send(res, 200, bytes, rev.content_type, { 'content-disposition': `attachment; filename="${name}"`, 'x-content-sha256': rev.sha256 });
   }
+  if (await PracticeRoutes.get(c, auth, view)) return;
   if (await gapRoutes.get(c, auth, view)) return;
   if (await extraRoutes.get(c, auth, view)) return;
   return view('Not found', V.notFoundView(), undefined, 404);
@@ -867,7 +870,7 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
     }
     case '/app/admin/workflows/update': {
       let def: unknown; try { def = JSON.parse(f.get('definition') ?? ''); } catch { return back('/app/admin/workflows', Object.assign(new Error('Definition is not valid JSON.'), { status: 400 })); }
-      return run('/app/admin/workflows', 'Draft saved.', q => WT.updateDraft(q, actor, f.get('id') ?? '', def));
+      return run('/app/admin/workflows', 'Draft saved.', q => WT.updateDraft(q, actor, f.get('id') ?? '', def, undefined, f.get('expected_hash') ?? undefined));
     }
     case '/app/admin/workflows/publish': return run('/app/admin/workflows', 'Published. New matters start on this version; existing matters keep theirs.', q => WT.publish(q, actor, f.get('id') ?? '', f.get('hash') ?? ''));
     case '/app/admin/workflows/retire': return run('/app/admin/workflows', 'Retired. Matters already on it keep it.', q => WT.retire(q, actor, f.get('id') ?? ''));
@@ -881,6 +884,7 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
       try { await F.inviteStaff(c.db, session, actor, { email: f.get('email') ?? '', roles: f.getAll('roles') }, baseUrl(c.req)); return back(A, undefined, 'Invitation sent (mock email).'); }
       catch (e) { return back(A, e); }
   }
+  if (await PracticeRoutes.post(c, auth, f, back, (title, body, active, status) => render(c, auth, title, body, active, status))) return;
   if (await gapRoutes.post(c, auth, f, back)) return;
   if (await extraRoutes.post(c, auth, f, back)) return;
   return send(res, 404, 'Not found', 'text/plain');

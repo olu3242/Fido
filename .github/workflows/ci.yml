@@ -73,6 +73,9 @@ jobs:
             dist/email-template-fixtures/*
             dist/session-continuation/*.png
             dist/session-continuation/*.json
+            dist/b23-b24/test-evidence/*.json
+            dist/b23-b24/practice-ui/*.png
+            dist/b23-b24/practice-ui/layout.json
           if-no-files-found: error
           retention-days: 30
 

@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // B12 gap closure: office-scoped access (G26), escalation policies (G19), public intake (G04),
 // report builder (G20), clause assembly (G21), versioned policy editor (G29), alerts + request IDs (G39).
 import { test, before, after } from 'node:test';
@@ -21,7 +23,7 @@ import { firm, matter, person, sess, visibleNumbers, world, type World } from '.
 
 let w: World, server: Server, base: string;
 before(async () => {
-  w = await world();
+  w = await world(); practiceChoice = await legacyPractice(w);
   server = createApp(w.db, w.blobs);
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -99,8 +101,8 @@ test('G04 public intake: off by default, private link, generic answers, dedup, s
   await assert.rejects(run('lee', (q, a) => PI.queue(q, a)), status(403));
   assert.equal((await run('lee', q => q.query(`select * from public_intake_submissions`))).length, 0, 'RLS');
   assert.equal((await run('hank', q => q.query(`select * from public_intake_submissions`), 'cedar')).length, 0, 'other firm');
-  const mid = await run('jordan', (q, a) => PI.accept(q, w.blobs, a, rows[0].id));
-  await assert.rejects(run('jordan', (q, a) => PI.accept(q, w.blobs, a, rows[0].id)), status(409));
+  const mid = await run('jordan', (q, a) => PI.accept(q, w.blobs, a, rows[0].id, practiceChoice));
+  await assert.rejects(run('jordan', (q, a) => PI.accept(q, w.blobs, a, rows[0].id, practiceChoice)), status(409));
   const m = await one(`select stage, title from matters where id = $1`, [mid]);
   assert.equal(m.stage, 'inquiry');
   // Rotating the link: the old one stops working.
@@ -124,7 +126,7 @@ test('G20 reports: fixed datasets, columns and filters; RLS decides rows; CSV is
   await assert.rejects(run('jordan', (q, a) => REP.run(q, a, { dataset: 'invoices', columns: ['number'], filters: {} })), status(403));
   const active = await run('dana', (q, a) => REP.run(q, a, { ...def, filters: { stage: 'active' } }));
   assert.ok(active.rows.length > 0 && active.rows.every(r => r[2] === 'active'));
-  await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'report-formula-0001', clientName: '=HYPERLINK("http://x") (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
+  await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'report-formula-0001', clientName: '=HYPERLINK("http://x") (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
   const csv = await run('dana', (q, a) => REP.csv(q, a, def));
   assert.match(csv, /"'=HYPERLINK\(""http:\/\/x""\) \(sample\)"/);
   assert.ok(await one(`select 1 from audit_events where action = 'report.exported'`));

@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // B18 pilot certification scenario (synthetic data, proposed Texas pilot, mock providers):
 // one matter from inquiry to retention on a published workflow version, with the durable worker
 // running between steps so all 13 agents react to the real events. Agents propose; people decide;
@@ -24,7 +26,7 @@ import { firm, person, sess, world, type World } from './helpers.ts';
 
 let w: World;
 before(async () => {
-  w = await world();
+  w = await world(); practiceChoice = await legacyPractice(w);
   const evals = await AR.evaluateAll(w.db);
   assert.ok(evals.every(e => e.passed));
 });
@@ -50,7 +52,8 @@ test('PILOT: inquiry to retention on a published workflow, 13 agents on real eve
   await run('dana', (q, a) => WT.publish(q, a, tpl.id, tpl.hash));
 
   // 1 Inquiry (intake coordinator). The duplicate lands on the same matter.
-  const input = { requestKey: 'pilot:web-form:0001', clientName: 'Rowan Hale (sample)', parties: ['Rowan Hale (sample)'], adverse: [], notes: 'SAMPLE: estate plan for a Texas resident.' };
+  const input = { workflowTemplateId: tpl.id, expectedTemplateHash: tpl.hash,
+    requestKey: 'pilot:web-form:0001', clientName: 'Rowan Hale (sample)', parties: ['Rowan Hale (sample)'], adverse: [], notes: 'SAMPLE: estate plan for a Texas resident.' };
   const { matterId: id } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, input));
   assert.equal((await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, input))).matterId, id);
   assert.equal((await one(`select workflow_template_id from matters where id = $1`, [id])).workflow_template_id, tpl.id, 'matter starts on the published version');
@@ -200,7 +203,7 @@ test('PILOT: inquiry to retention on a published workflow, 13 agents on real eve
 
   // 13 Firm-level agents on real events: onboarding (firm profile), migration (a staged file with errors), firm intelligence (daily).
   await run('dana', (q, a) => F.updateFirm(q, a, { name: 'Juniper Row Law · Sample', timezone: 'America/Chicago', jurisdiction: 'US-TX' }));
-  const proj = await run('priya', (q, a) => M.createProject(q, a, 'Pilot import check (sample)', 'universal_csv'));
+  const proj = await run('priya', (q, a) => M.createProject(q, a, 'Pilot import check (sample)', 'universal_csv', practiceChoice));
   await run('priya', (q, a) => M.stage(q, a, proj, 'client', 'source_id,name,email\nC-1,Ada Import (sample),ada@client.example\nC-2,,not-an-email\n'));
   await AR.emitDaily(w.db, '2026-12-11');
 

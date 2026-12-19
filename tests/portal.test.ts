@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // B05 client portal: invitations (hashed, single-use, expiring), consent, scoped grants,
 // exact-revision sharing, messaging, tasks, appointments, signing and payment through the portal,
 // isolation from privileged and internal data, and immediate revocation (GOLDEN-11).
@@ -17,7 +19,7 @@ import { doc, firm, matter, person, sess, world, type World } from './helpers.ts
 
 let w: World, server: Server, base: string;
 before(async () => {
-  w = await world();
+  w = await world(); practiceChoice = await legacyPractice(w);
   server = createApp(w.db, w.blobs);
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -147,7 +149,7 @@ test('sign-in links: generic response, single use; disabling an account ends its
 
 test('portal tasks, appointments, consent withdrawal, signing of the exact revision, simulated payment', async () => {
   // Engagement matter with a mock envelope.
-  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'portal-sign', clientName: 'Iris Vale (sample)', clientEmail: 'iris.vale@example.test', parties: [], adverse: [], notes: 'SAMPLE inquiry (fictional).' }));
+  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'portal-sign', clientName: 'Iris Vale (sample)', clientEmail: 'iris.vale@example.test', parties: [], adverse: [], notes: 'SAMPLE inquiry (fictional).' }));
   await run('priya', (q, a) => W.routeInquiry(q, a, matterId, person('ortega'), person('sam')));
   const cc = await one(`select id, party_hash from conflict_checks where matter_id = $1 and status = 'pending_decision'`, [matterId]);
   await run('ortega', (q, a) => W.decideConflict(q, a, cc.id, 'cleared', 'No hits (sample).', cc.party_hash));

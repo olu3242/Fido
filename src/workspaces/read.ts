@@ -1,6 +1,7 @@
 // Read models for seeded workspaces. Every function runs inside db.tx() with the caller's
 // firm + person, so RLS decides visibility; role checks gate firm-level reports.
 import type { Db, Q, Row } from '../db/client.ts';
+import * as Practice from '../practice/data.ts';
 import {
   deadlineConfirmers, eligibleReviewers, OPEN_STAGES, PRE_ROUTING, workspacesFor,
   type Assignment, type PersonRoles, type Role, type Workspace,
@@ -59,6 +60,7 @@ export type MatterSummary = {
   blockers: Blocker[]; evidence: string[];
   /** client portal items waiting on the firm (full access only) */
   portal: ClientWaiting | null;
+  practice?: { key: string; name: string; version: number };
 };
 export type ClientWaiting = { unread: number; uploads: number; appointments: number };
 export const waitingTotal = (c: ClientWaiting | null) => c ? c.unread + c.uploads + c.appointments : 0;
@@ -88,8 +90,11 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
   if (!opts.includeClosed) where.push(`m.stage not in ('closed','declined','retention')`);
   const rows = await q.query(`
     select m.id, m.number, m.title, m.stage, m.billing_state, m.restricted, m.hold, c.name client, f.environment,
-           can_see_matter(m.id) full_access
+           can_see_matter(m.id) full_access, m.template_key practice_key,
+           coalesce(wt.name, pt.name) practice_name, coalesce(wt.version, m.template_version) practice_version
       from matters m join clients c on c.id = m.client_id join firms f on f.id = m.firm_id
+      join practice_templates pt on pt.firm_id = m.firm_id and pt.key = m.template_key and pt.version = m.template_version
+      left join workflow_templates wt on wt.id = m.workflow_template_id and wt.firm_id = m.firm_id
      ${where.length ? 'where ' + where.join(' and ') : ''} order by m.number`, params);
   if (!rows.length) return [];
   const ids = rows.map(r => r.id);
@@ -114,13 +119,14 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
   const latestDocs = by(await q.query(`select distinct on (matter_id) matter_id, title, current_revision from documents where matter_id = any($1::uuid[]) order by matter_id, created_at desc`, [ids]));
 
   return rows.map(r => {
+    const practice = { key: r.practice_key as string, name: r.practice_name as string, version: Number(r.practice_version) };
     if (!r.full_access) {
       const b: Blocker[] = [];
       for (const p of payments.get(r.id) ?? []) {
         if (p.status === 'reported') b.push({ code: 'payment_unverified', severity: 'block', text: `Payment for ${p.number} reported, not verified by finance`, clearedBy: 'Finance' });
         if (p.status === 'simulated') b.push({ code: 'payment_simulated', severity: r.environment === 'demo' ? 'warn' : 'block', text: `Payment for ${p.number} verified only in mock mode; not provider confirmation`, clearedBy: 'Finance (live provider)' });
       }
-      return { id: r.id, number: r.number, title: r.title, client: r.client, stage: r.stage, billing_state: r.billing_state, restricted: r.restricted, access: 'billing' as const, owner: null, next: null, blockers: b, evidence: [], portal: null };
+      return { id: r.id, number: r.number, title: r.title, client: r.client, stage: r.stage, billing_state: r.billing_state, restricted: r.restricted, access: 'billing' as const, owner: null, next: null, blockers: b, evidence: [], portal: null, practice };
     }
     const a = assigns.get(r.id) ?? [];
     const cur = a.filter(x => !x.ended_at);
@@ -172,7 +178,7 @@ export async function matterSummaries(q: Q, opts: { ids?: string[]; includeClose
       : { code: 'client_waiting', severity: 'warn', text: `Client portal: ${waitingText(cw!)}`, clearedBy: respName });
     if (r.hold) b.push({ code: 'hold', severity: 'block', text: `Hold: ${r.hold}`, clearedBy: respName });
     if (next?.overdue) b.push({ code: 'overdue', severity: 'warn', text: `Next action overdue since ${next.due_on}`, clearedBy: next.assignee ?? respName });
-    return { id: r.id, number: r.number, title: r.title, client: r.client, stage: r.stage, billing_state: r.billing_state, restricted: r.restricted, access: 'full' as const, owner, next, blockers: b, evidence, portal: cw };
+    return { id: r.id, number: r.number, title: r.title, client: r.client, stage: r.stage, billing_state: r.billing_state, restricted: r.restricted, access: 'full' as const, owner, next, blockers: b, evidence, portal: cw, practice };
   });
 }
 
@@ -286,14 +292,14 @@ export async function matterWorkspace(q: Q, matterId: string) {
       from trust_ledger_accounts a join trust_bank_accounts b on b.id = a.bank_account_id
       left join trust_journal_lines l on l.account_id = a.id
      where a.kind = 'client' and a.matter_id = $1 group by b.id, b.name order by b.name`, [matterId]);
-    return { summary, matter: null, team: [], tasks: [], documents: [], deadlines: [], actions: [], conflicts: [], invoices, trust, trustLedger, timeline: [] };
+    return { summary, matter: null, team: [], tasks: [], documents: [], deadlines: [], actions: [], conflicts: [], invoices, trust, trustLedger, timeline: [], practice: null };
   }
   const [m] = await q.query(`select m.*, t.name template_name, c.email client_email from matters m
       join practice_templates t on t.firm_id = m.firm_id and t.key = m.template_key and t.version = m.template_version
       join clients c on c.id = m.client_id where m.id = $1`, [matterId]);
   const team = (await q.query(`select person_id, kind, assigned_at, ended_at, ended_reason from matter_assignments where matter_id = $1 order by ended_at nulls first, assigned_at`, [matterId]))
     .map(a => ({ ...a, name: nm.get(a.person_id) ?? 'Former member' }) as Row);
-  const tasks = (await q.query(`select id, title, assignee_id, due_on::text, status, is_next, required from tasks where matter_id = $1 order by status, is_next desc, due_on nulls last`, [matterId]))
+  const tasks = (await q.query(`select id, title, assignee_id, due_on::text, status, is_next, required, template_task_key from tasks where matter_id = $1 order by status, is_next desc, due_on nulls last`, [matterId]))
     .map(t => ({ ...t, assignee: t.assignee_id ? nm.get(t.assignee_id) : null }) as Row);
   const documents = await q.query(`select d.id, d.title, d.kind, d.current_revision,
         (select json_agg(json_build_object('revision', r.revision, 'note', r.note, 'size', r.size_bytes, 'sha256', r.sha256, 'at', r.created_at, 'by', r.created_by) order by r.revision desc)
@@ -328,7 +334,11 @@ export async function matterWorkspace(q: Q, matterId: string) {
                       and g.granted_at <= e.at and (g.revoked_at is null or g.revoked_at > e.at))) t
      order by at desc, id desc`, [matterId]))
     .map(e => ({ ...e, actor: e.actor_person ? nm.get(e.actor_person) ?? 'Former member' : e.action === 'portal.signed_in' ? 'the client (portal)' : e.actor_agent, detail: describe(e.data, docTitles) }) as Row);
-  return { summary, matter: m, team, tasks, documents, deadlines, actions, conflicts, invoices, trust, trustLedger, timeline };
+  const [{ person_id }] = await q.query(`select app_person() person_id`);
+  const actor = person_id ? await loadActor(q, person_id) : null;
+  const practice = actor ? await Practice.read(q, actor, matterId) : null;
+  return { summary, matter: m, team, tasks, documents, deadlines, actions, conflicts, invoices, trust, trustLedger, timeline,
+    practice: practice ? { ...practice, matterId, stage:m.stage, tasks } : null };
 }
 
 /** Human-readable audit detail: document IDs become titles + revisions; no raw identifiers. */
@@ -364,7 +374,10 @@ export async function search(q: Q, text: string) {
      where m.number ilike $1 or m.title ilike $1 or c.name ilike $1 or array_to_string(m.parties, ' ') ilike $1 order by m.number limit 25`, [like]);
   const documents = await q.query(`select d.id, d.title, d.current_revision, m.id matter_id, m.number from documents d join matters m on m.id = d.matter_id
      where d.title ilike $1 order by m.number limit 25`, [like]);
-  return { matters, documents };
+  const [{ person_id }] = await q.query(`select app_person() person_id`);
+  const actor = person_id ? await loadActor(q, person_id) : null;
+  const practiceFields = actor ? await Practice.search(q, actor, text) : [];
+  return { matters, documents, practiceFields };
 }
 
 /** Returns the revision row only if the caller can see the document (RLS); audit the access. */

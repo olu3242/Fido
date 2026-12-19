@@ -1,5 +1,9 @@
 # Gap register
 
+## B23–B24 practice configuration — 2026-12-19
+
+The latest gap matrix, three-specialty lifecycle evidence, eight-persona permissions, migration/recovery boundaries and delivery gates are in [B23_B24_PRACTICE_E2E_ACCEPTANCE.md](B23_B24_PRACTICE_E2E_ACCEPTANCE.md). The implicit first-practice selection is replaced by explicit immutable configuration binding; secure typed extensions reuse the existing lifecycle, approval and job engines. Local synthetic execution never substitutes for authenticated hosted acceptance. Final regressions and external P0/P1 exits remain explicitly tracked; protected pilot and production remain NO-GO. Earlier sections are historical checkpoints.
+
 ## B21–B22 implementation and hosted acceptance — 2026-12-19
 
 The current consolidated matrix is [B21_B22_HOSTED_E2E_ACCEPTANCE.md](B21_B22_HOSTED_E2E_ACCEPTANCE.md). Reproduced MFA, document-publication, model-usage, deadline-completion/concurrency, restore-manifest and AI-off worker/evaluation gaps are corrected; shared-worker readiness states its database-wide scope. Exact implementation source/merge CI passes 470 application tests, 377 PostgreSQL tests and 10 smoke checks, zero failures/skips. Scores remain unchanged. The operator verified the B16 callback/template; the browser now reaches actual Fido sign-in, while authenticated hosted journeys await private operator execution. The B21 idle handler has two actual scheduled successes, plus a separately excluded manual sample; all-agent execution and hosted recovery remain open. Temporary cadence cleanup and source scopes are recorded in the report. Earlier sections are retained historical checkpoints.

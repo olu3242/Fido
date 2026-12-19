@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // MIG foundation: staging as data, dry run without mutation, owner approval of the exact plan,
 // idempotent import, reconciliation, rollback, cutover, trust never posted, access limits.
 import { test, before, after } from 'node:test';
@@ -14,7 +16,7 @@ import { firm, person, sess, world, type World } from './helpers.ts';
 
 let w: World, server: Server, base: string;
 before(async () => {
-  w = await world();
+  w = await world(); practiceChoice = await legacyPractice(w);
   server = createApp(w.db, w.blobs);
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -34,7 +36,7 @@ const MATTERS = 'source_id,client_source_id,number,title,status,parties,adverse_
 const TRUST = 'source_id,matter_source_id,balance,as_of\nT-1,M-1,"1,250.00",2026-11-30\n';
 
 async function staged(name: string, by = 'priya') {
-  const id = await run(by, (q, a) => M.createProject(q, a, name, 'universal_csv'));
+  const id = await run(by, (q, a) => M.createProject(q, a, name, 'universal_csv', practiceChoice));
   await run(by, (q, a) => M.stage(q, a, id, 'client', CLIENTS));
   await run(by, (q, a) => M.stage(q, a, id, 'matter', MATTERS));
   await run(by, (q, a) => M.stage(q, a, id, 'trust_balance', TRUST));
@@ -94,11 +96,11 @@ test('MIG: stage → dry run (no live change) → independent owner approval →
   assert.deepEqual((await run('priya', (q, a) => M.runImport(q, a, id2))).created, { clients: 0, matters: 0 });
   assert.equal((await live()).matters, after1.matters);
   const trail = (await w.db.admin.query(`select action from audit_events where subject_id = $1 order by at, id`, [id])).map(r => r.action);
-  assert.deepEqual(trail, ['migration.created', 'migration.staged', 'migration.staged', 'migration.staged', 'migration.dry_run', 'migration.approved', 'migration.import', 'migration.reconcile', 'migration.cutover']);
+  assert.deepEqual(trail, ['migration.created', 'migration.practice_selected', 'migration.staged', 'migration.staged', 'migration.staged', 'migration.dry_run', 'migration.approved', 'migration.import', 'migration.reconcile', 'migration.cutover']);
 });
 
 test('MIG validation: missing columns refused; bad rows block approval; re-staging resets approval', async () => {
-  const id = await run('priya', (q, a) => M.createProject(q, a, 'Validation (sample)', 'universal_csv'));
+  const id = await run('priya', (q, a) => M.createProject(q, a, 'Validation (sample)', 'universal_csv', practiceChoice));
   await assert.rejects(run('priya', (q, a) => M.stage(q, a, id, 'client', 'id,full\n1,x')), /Missing required column\(s\) for client: source_id, name/);
   await run('priya', (q, a) => M.stage(q, a, id, 'client', 'source_id,name,email\nV-1,Val One (sample),not-an-email\nV-1,Dup (sample),\nV-2,,'));
   await run('priya', (q, a) => M.stage(q, a, id, 'matter', 'source_id,client_source_id,title,status,closed_on\nVM-1,NOPE,Orphan (sample),open,\nVM-2,V-2,Bad (sample),archived,'));
@@ -126,7 +128,7 @@ test('MIG validation: missing columns refused; bad rows block approval; re-stagi
   await assert.rejects(run('priya', (q, a) => M.runImport(q, a, id)), /differs from the approved plan/);
   assert.equal(await n(`select count(*) n from matters where title = 'Tampered (sample)'`), 0);
   // Creator-owner cannot approve their own plan, even directly in the database.
-  const own = await run('dana', (q, a) => M.createProject(q, a, 'Owner-created (sample)', 'universal_csv'));
+  const own = await run('dana', (q, a) => M.createProject(q, a, 'Owner-created (sample)', 'universal_csv', practiceChoice));
   await run('dana', (q, a) => M.stage(q, a, own, 'client', 'source_id,name\nO-1,Own (sample)'));
   const od = await run('dana', (q, a) => M.dryRun(q, a, own));
   await assert.rejects(run('dana', (q, a) => M.approve(q, a, own, od.plan_hash)), status(403));
@@ -134,7 +136,7 @@ test('MIG validation: missing columns refused; bad rows block approval; re-stagi
 });
 
 test('MIG rollback: removes exactly what the import created; refused once imported records have activity', async () => {
-  const id = await run('priya', (q, a) => M.createProject(q, a, 'Rollback (sample)', 'universal_csv'));
+  const id = await run('priya', (q, a) => M.createProject(q, a, 'Rollback (sample)', 'universal_csv', practiceChoice));
   await run('priya', (q, a) => M.stage(q, a, id, 'client', 'source_id,name\nRB-1,Rolly Back (sample)'));
   await run('priya', (q, a) => M.stage(q, a, id, 'matter', 'source_id,client_source_id,title,status\nRBM-1,RB-1,Rollback matter (sample),open'));
   const before0 = await live();
@@ -148,7 +150,7 @@ test('MIG rollback: removes exactly what the import created; refused once import
   assert.equal(await n(`select count(*) n from migration_links where project_id = $1`, [id]), 0);
   await assert.rejects(run('priya', (q, a) => M.rollback(q, a, id)), status(409));
   // Activity after import blocks rollback.
-  const id2 = await run('priya', (q, a) => M.createProject(q, a, 'Rollback blocked (sample)', 'universal_csv'));
+  const id2 = await run('priya', (q, a) => M.createProject(q, a, 'Rollback blocked (sample)', 'universal_csv', practiceChoice));
   await run('priya', (q, a) => M.stage(q, a, id2, 'client', 'source_id,name\nRB-2,Busy Body (sample)'));
   await run('priya', (q, a) => M.stage(q, a, id2, 'matter', 'source_id,client_source_id,title,status\nRBM-2,RB-2,Busy matter (sample),open'));
   const d2 = await run('priya', (q, a) => M.dryRun(q, a, id2));
@@ -161,9 +163,9 @@ test('MIG rollback: removes exactly what the import created; refused once import
 });
 
 test('MIG access: owners and managers only; other firms see nothing; Clio profile is labeled unverified', async () => {
-  await assert.rejects(run('ortega', (q, a) => M.createProject(q, a, 'x (sample)', 'universal_csv')), status(403));
+  await assert.rejects(run('ortega', (q, a) => M.createProject(q, a, 'x (sample)', 'universal_csv', practiceChoice)), status(403));
   await assert.rejects(run('rosa', (q, a) => M.overview(q, a)), status(403));
-  await assert.rejects(run('priya', (q, a) => M.createProject(q, a, 'x (sample)', 'mycase_csv')), /Unsupported source/);
+  await assert.rejects(run('priya', (q, a) => M.createProject(q, a, 'x (sample)', 'mycase_csv', practiceChoice)), /Unsupported source/);
   const cedar = await run('hank', (q, a) => M.overview(q, a), 'cedar');
   assert.equal(cedar.projects.length, 0, 'no Juniper projects across the firm boundary');
   assert.equal(await n(`select count(*) n from migration_rows`) > 0, true);
@@ -171,7 +173,7 @@ test('MIG access: owners and managers only; other firms see nothing; Clio profil
   assert.equal(seen[0].n, 0, 'RLS hides staged client data from lawyers');
   const clio = await run('priya', (q, a) => M.overview(q, a));
   assert.match(clio.profiles.find((p: any) => p.key === 'clio_csv')!.label, /assumed columns; pending format verification/);
-  const id = await run('priya', (q, a) => M.createProject(q, a, 'Clio export (sample)', 'clio_csv'));
+  const id = await run('priya', (q, a) => M.createProject(q, a, 'Clio export (sample)', 'clio_csv', practiceChoice));
   const s = await run('priya', (q, a) => M.stage(q, a, id, 'client', 'Id,Name,Primary Email Address\n901,Cleo Clio (sample),cleo@client.example'));
   assert.deepEqual(s, { rows: 1, errors: 0 });
 });
@@ -186,7 +188,8 @@ test('HTTP: /app/migrate for owners and managers, CSRF on commands', async () =>
   const page = await fetch(base + '/app/migrate', { headers: { cookie: priya } });
   assert.equal(page.status, 200);
   assert.match(await page.text(), /never posts trust entries or changes trust authority/);
-  const body = (csrf: boolean) => { const b = new URLSearchParams({ name: 'HTTP project (sample)', source: 'universal_csv', _idem: 'mc-1' }); if (csrf) b.set('_csrf', csrfFor(priya.split('=')[1].split('.')[0])); return b; };
+  const body = (csrf: boolean) => { const b = new URLSearchParams({ name: 'HTTP project (sample)', source: 'universal_csv', _idem: 'mc-1',
+    workflow_template_id: practiceChoice.workflowTemplateId, expected_template_hash: practiceChoice.expectedTemplateHash }); if (csrf) b.set('_csrf', csrfFor(priya.split('=')[1].split('.')[0])); return b; };
   const h = { 'content-type': 'application/x-www-form-urlencoded', origin: base, cookie: priya };
   assert.equal((await fetch(base + '/app/migrate/create', { method: 'POST', redirect: 'manual', body: body(false), headers: h })).status, 403);
   const before0 = await n(`select count(*) n from migration_projects`);

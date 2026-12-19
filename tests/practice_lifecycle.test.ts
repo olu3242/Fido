@@ -1,0 +1,279 @@
+// Three synthetic specialty lifecycles through the application services and SSR
+// record routes. Local provider simulations are never hosted/provider evidence.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createApp, csrfFor } from '../src/http/server.ts';
+import * as W from '../src/workflow/commands.ts';
+import * as O from '../src/workflow/ops.ts';
+import * as WT from '../src/workflow/templates.ts';
+import * as PD from '../src/practice/data.ts';
+import { installStarterDrafts } from '../src/practice/starters.ts';
+import * as A from '../src/admin/firm.ts';
+import * as P from '../src/portal/portal.ts';
+import * as B from '../src/billing/billing.ts';
+import * as R from '../src/workspaces/read.ts';
+import { signWebhook } from '../src/billing/provider.ts';
+import { verifyIntegrity } from '../src/ops/health.ts';
+import { openPg } from '../src/db/client.ts';
+import { localEncryptedStore } from '../src/storage/blob.ts';
+import { firm, freshUrl, person, world, type World } from './helpers.ts';
+import { assertLegacyPreserved, completeAvailableTasks, one, removeTemporaryDirectory, runAs, snapshotLegacy, writePracticeEvidence } from './practice_test_helpers.ts';
+
+type Scenario = {
+  key: string; values: Record<string, unknown>; conditional: string; secret: string;
+  records: { objectKey: string; values: Record<string, unknown> }[];
+  relationship: string; endpoints: [string, string];
+};
+const SCENARIOS: Scenario[] = [
+  { key: 'estate_flat_fee', values: { testator: 'Avery Estate (sample)', planning_goal: 'probate', probate_court: 'Fictional Probate Court' }, conditional: 'probate_court', secret: 'family_notes',
+    records: [
+      { objectKey: 'beneficiaries', values: { name: 'Sample Beneficiary', relationship: 'Sample family member' } },
+      { objectKey: 'assets', values: { name: 'Synthetic asset', value_cents: 400000, asset_type: 'financial' } },
+      { objectKey: 'fiduciaries', values: { name: 'Sample Executor', capacity: 'executor' } },
+      { objectKey: 'wills_trusts', values: { name: 'Sample will record', document_type: 'will' } },
+      { objectKey: 'probate_records', values: { name: 'Sample estate record', filed_on: '2026-12-19' } },
+    ], relationship: 'beneficiary_assets', endpoints: ['beneficiaries', 'assets'] },
+  { key: 'immigration', values: { petitioner: 'Sample Petitioner', beneficiary: 'Sample Beneficiary', petition_type: 'employment', employer: 'Fictional Employer' }, conditional: 'employer', secret: 'immigration_notes',
+    records: [
+      { objectKey: 'immigration_history', values: { name: 'Sample history event', event_date: '2026-01-10' } },
+      { objectKey: 'petitions', values: { name: 'Sample petition', form_type: 'SYNTHETIC-FORM' } },
+      { objectKey: 'filings', values: { name: 'Sample filing', filed_on: '2026-12-19' } },
+      { objectKey: 'receipts', values: { name: 'Sample receipt', receipt_number: 'SAMPLE-RECEIPT' } },
+      { objectKey: 'notices', values: { name: 'Sample agency notice', received_on: '2026-12-19' } },
+      { objectKey: 'evidence', values: { name: 'Sample supporting evidence', description: 'Fictional evidence; no eligibility finding.' } },
+    ], relationship: 'petition_filings', endpoints: ['petitions', 'filings'] },
+  { key: 'civil_litigation', values: { plaintiff: 'Sample Plaintiff', defendant: 'Sample Defendant', case_filed: true, court: 'Fictional Civil Court' }, conditional: 'court', secret: 'strategy_notes',
+    records: [
+      { objectKey: 'parties', values: { name: 'Sample Plaintiff', side: 'plaintiff' } },
+      { objectKey: 'claims', values: { name: 'Sample claim', description: 'Fictional disputed claim; no legal conclusion.' } },
+      { objectKey: 'pleadings', values: { name: 'Sample pleading', filed_on: '2026-12-19' } },
+      { objectKey: 'discovery', values: { name: 'Sample discovery', discovery_type: 'request' } },
+      { objectKey: 'hearings', values: { name: 'Sample hearing', hearing_on: '2027-01-20' } },
+      { objectKey: 'orders', values: { name: 'Sample order', entered_on: '2026-12-19' } },
+    ], relationship: 'party_claims', endpoints: ['parties', 'claims'] },
+];
+
+let w: World, server: Server, base: string;
+const templates = new Map<string, { id: string; hash: string; version: number }>();
+const evidence: Record<string, unknown>[] = [];
+before(async () => {
+  w = await world();
+  const drafts = await runAs(w, 'priya', (q, a) => installStarterDrafts(q, a));
+  for (const draft of drafts) {
+    await runAs(w, 'dana', (q, a) => WT.review(q, a, draft.id, draft.hash));
+    await runAs(w, 'dana', (q, a) => WT.publish(q, a, draft.id, draft.hash));
+    await runAs(w, 'dana', (q, a) => PD.setEnabled(q, a, draft.key, true));
+    templates.set(draft.key, draft);
+  }
+  assert.deepEqual([...templates.keys()].sort(), SCENARIOS.map(s => s.key).sort());
+  server = createApp(w.db, w.blobs);
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(async () => {
+  if (w) writePracticeEvidence('lifecycles-' + w.db.kind, { scope: 'local synthetic services and SSR routes; no authenticated hosted or provider certification', engine: w.db.kind, practices: evidence });
+  await new Promise<void>(r => server?.close(() => r()) ?? r());
+  await w?.db.close();
+  if (w) removeTemporaryDirectory(w.storageDir);
+});
+
+async function signIn(p: string) {
+  const response = await fetch(base + '/app/sign-in', { method: 'POST', redirect: 'manual',
+    headers: { origin: base, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ person: person(p), firm: firm('juniper') }) });
+  const cookie = response.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  const sid = cookie.slice(cookie.indexOf('=') + 1).split('.')[0];
+  return { cookie, csrf: csrfFor(sid) };
+}
+async function postRecord(matterId: string, auth: Awaited<ReturnType<typeof signIn>>, record: Scenario['records'][number], idem = randomUUID()) {
+  const fields = new URLSearchParams({ _csrf: auth.csrf, _idem: idem, object_key: record.objectKey });
+  for (const [key, value] of Object.entries(record.values)) fields.set('record.' + key, String(value));
+  return fetch(base + `/app/matters/${matterId}/practice/records/create`, { method: 'POST', redirect: 'manual',
+    headers: { origin: base, cookie: auth.cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: fields });
+}
+const isStatus = (status: number) => (error: any) => error?.status === status;
+
+for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — conditional intake through typed objects, governed work, portal, billing and retention`, async () => {
+  const template = templates.get(scenario.key)!;
+  const input: W.InquiryInput = { requestKey: `b23-lifecycle:${scenario.key}`, clientName: `${scenario.key} client (sample)`, clientEmail: `${scenario.key}@example.test`,
+    parties: [`${scenario.key} client (sample)`], adverse: [], notes: 'SYNTHETIC practice certification; no legal advice.',
+    workflowTemplateId: template.id, expectedTemplateHash: template.hash, practiceValues: scenario.values };
+  const missing = { ...scenario.values }; delete missing[scenario.conditional];
+  const countBefore = Number((await one(w.db, 'select count(*) n from matters')).n);
+  await assert.rejects(runAs(w, 'jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...input, practiceValues: missing })), isStatus(400));
+  assert.equal(Number((await one(w.db, 'select count(*) n from matters')).n), countBefore, 'conditional validation rolls back the entire inquiry');
+  const { matterId: id } = await runAs(w, 'jordan', (q, a) => W.createInquiry(q, w.blobs, a, input));
+  assert.equal((await runAs(w, 'jordan', (q, a) => W.createInquiry(q, w.blobs, a, input))).matterId, id, 'exact intake replay is one matter');
+  const bound = await one(w.db, 'select workflow_template_id,template_key from matters where id=$1', [id]);
+  assert.equal(bound.workflow_template_id, template.id); assert.equal(bound.template_key, scenario.key);
+  const intakeData = await runAs(w, 'jordan', (q, a) => PD.read(q, a, id));
+  assert.ok(intakeData); assert.equal(intakeData.hash, template.hash);
+  for (const [key, value] of Object.entries(scenario.values)) assert.equal(intakeData.values[key], value);
+  assert.ok(intakeData.practice.fields.some(field => field.key === scenario.conditional));
+
+  await runAs(w, 'priya', (q, a) => W.routeInquiry(q, a, id, person('ortega'), person('sam')));
+  await runAs(w, 'priya', (q, a) => A.assignMatter(q, a, id, person('ava'), 'team'));
+  const conflict = await one(w.db, 'select id,party_hash from conflict_checks where matter_id=$1', [id]);
+  await runAs(w, 'ortega', (q, a) => W.decideConflict(q, a, conflict.id, 'cleared', 'Synthetic party list reviewed; no hits (sample).', conflict.party_hash));
+  await runAs(w, 'ortega', (q, a) => W.reviseEngagement(q, w.blobs, a, id, 'SAMPLE ENGAGEMENT: fictional scope reviewed by a person.', 'Draft'));
+  const envelope = await runAs(w, 'ortega', (q, a) => W.sendForSignature(q, a, id, [input.clientName]));
+  await runAs(w, 'ortega', (q, a) => W.completeEnvelopeMock(q, a, envelope));
+  const opening = await runAs(w, 'ortega', (q, a) => W.submitOpening(q, a, id));
+  const action = await one(w.db, 'select evidence_hash from actions where id=$1', [opening]);
+  await assert.rejects(runAs(w, 'ortega', (q, a) => W.decideAction(q, a, opening, 'approve', action.evidence_hash, 'Self-review denied.')), isStatus(403));
+  await runAs(w, 'sam', (q, a) => W.decideAction(q, a, opening, 'approve', action.evidence_hash, 'Independent synthetic evidence review.'));
+  await runAs(w, 'ortega', (q, a) => W.executeOpening(q, a, opening));
+
+  // Exercise the real form route and idempotency boundary, then the shared services
+  // for the remaining specialty object types. Every record has typed stored values.
+  const auth = await signIn('ava'), first = scenario.records[0], idem = randomUUID();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await postRecord(id, auth, first, idem);
+    assert.equal(response.status, 303);
+    const location = new URL(response.headers.get('location')!, base);
+    assert.equal(location.searchParams.get('err'), null, 'the authorized record route accepted the typed fields');
+  }
+  let data = await runAs(w, 'ortega', (q, a) => PD.read(q, a, id)); assert.ok(data);
+  assert.equal(data.records.filter(record => record.objectKey === first.objectKey).length, 1, 'duplicate HTTP delivery does not duplicate a record');
+  for (const record of scenario.records.slice(1)) await runAs(w, 'ava', (q, a) => PD.createRecord(q, a, id, record.objectKey, record.values));
+  data = await runAs(w, 'ortega', (q, a) => PD.read(q, a, id)); assert.ok(data);
+  assert.deepEqual(data.records.map(record => record.objectKey).sort(), scenario.records.map(record => record.objectKey).sort());
+  for (const expected of scenario.records) {
+    const actual: PD.PracticeRecord = data.records.find(record => record.objectKey === expected.objectKey)!;
+    for (const [key, value] of Object.entries(expected.values)) assert.equal(actual.values[key], value);
+  }
+  const from = data.records.find(record => record.objectKey === scenario.endpoints[0])!;
+  const to = data.records.find(record => record.objectKey === scenario.endpoints[1])!;
+  await runAs(w, 'ava', (q, a) => PD.linkRecords(q, a, id, scenario.relationship, from.id, to.id));
+  assert.equal((await runAs(w, 'ava', (q, a) => PD.linkRecords(q, a, id, scenario.relationship, from.id, to.id))).duplicate, true);
+  const countRecords = data.records.length;
+  const denied = await postRecord(id, await signIn('rosa'), first);
+  assert.ok([303, 403].includes(denied.status));
+  if (denied.status === 303) assert.ok(new URL(denied.headers.get('location')!, base).searchParams.get('err'));
+  assert.equal(Number((await one(w.db, 'select count(*) n from practice_records where matter_id=$1', [id])).n), countRecords, 'finance cannot add legal practice objects');
+  data = await runAs(w, 'ortega', (q, a) => PD.read(q, a, id)); assert.ok(data);
+  await runAs(w, 'ortega', (q, a) => PD.updateValues(q, a, id, data!.revision, { [scenario.secret]: 'SAMPLE confidential analysis' }));
+  const financeData = await runAs(w, 'rosa', (q, a) => PD.read(q, a, id)); assert.ok(financeData);
+  assert.equal(Object.hasOwn(financeData.values, scenario.secret), false);
+  assert.equal(await w.db.tx({ firmId: null, personId: person('morgan') }, q => R.matterWorkspace(q, id)), null, 'platform administration alone grants no matter authority');
+
+  const sourceText = `SAMPLE ${scenario.key} notice: a human-reviewed fictional response is due 2027-01-20.`;
+  const document = await runAs(w, 'ava', (q, a) => O.uploadDocument(q, w.blobs, a, id,
+    { filename: 'source-sample.txt', contentType: 'text/plain', bytes: Buffer.from(sourceText) }, { title: 'Synthetic source notice', kind: 'correspondence' }));
+  const deadline = await runAs(w, 'ortega', (q, a) => O.proposeDeadline(q, a, id, { title: 'Synthetic source response', dueOn: '2027-01-20',
+    documentId: document.documentId, revision: document.revision, location: 'p. 1', excerpt: 'fictional response is due 2027-01-20' }));
+  await assert.rejects(runAs(w, 'ava', (q, a) => W.confirmDeadline(q, a, deadline, 'verified', document.revision)), isStatus(403));
+  await runAs(w, 'ortega', (q, a) => W.confirmDeadline(q, a, deadline, 'verified', document.revision));
+  const collectionTask = await one(w.db, `select id,assignee_id from tasks where matter_id=$1 and template_task_key='collect_information'`, [id]);
+  assert.equal(collectionTask.assignee_id, person('ava'));
+  await runAs(w, 'ava', (q, a) => W.completeTask(q, a, collectionTask.id));
+  await completeAvailableTasks(w, id);
+
+  const invitation = await runAs(w, 'ortega', (q, a) => P.inviteClient(q, a, id,
+    { email: input.clientEmail!, scopes: ['progress', 'documents', 'messages', 'tasks', 'invoices'] }, base));
+  const token = invitation.message.text.match(/token=([\w-]+)/)?.[1]; assert.ok(token);
+  const accepted = await P.acceptToken(w.db, token, true); assert.equal(typeof accepted, 'object');
+  if (typeof accepted !== 'object') throw new Error('The synthetic scoped portal invitation was not accepted');
+  const portal = await P.loadSession(w.db, accepted.sid); assert.ok(portal);
+  assert.deepEqual((await P.inPortal(w.db, portal, q => P.home(q))).matters.map(matter => matter.id), [id]);
+  const share = await runAs(w, 'ortega', (q, a) => P.shareDocument(q, a, id, invitation.accountId, document.documentId));
+  const shared = await P.inPortal(w.db, portal, q => P.documentBlob(q, share)); assert.ok(shared);
+  assert.equal((await w.blobs.get(portal.firmId, shared.storage_key)).toString('utf8'), sourceText);
+  const clientTask = await runAs(w, 'ortega', (q, a) => P.addClientTask(q, a, id, invitation.accountId, 'Confirm the synthetic source receipt', null));
+  await P.inPortal(w.db, portal, q => P.clientCompleteTask(q, clientTask));
+  await P.inPortal(w.db, portal, q => P.clientMessage(q, id, 'SAMPLE: received and reviewed the shared file.'));
+  await runAs(w, 'ortega', (q, a) => P.markClientRead(q, a, id));
+
+  if (scenario.key === 'civil_litigation') {
+    await runAs(w, 'rosa', (q, a) => B.setRate(q, a, { rateCents: 30000, effectiveFrom: '2026-01-01' }));
+    await runAs(w, 'ortega', (q, a) => B.recordTime(q, a, id, { workDate: '2026-12-19', minutes: 60, description: 'Synthetic case review' }));
+  }
+  const invoice = await runAs(w, 'rosa', (q, a) => B.draftInvoice(q, a, id, {}));
+  assert.equal(invoice.totalCents, scenario.key === 'civil_litigation' ? 30000 : 150000, 'billing uses this exact published specialty version');
+  await assert.rejects(runAs(w, 'rosa', (q, a) => B.approveInvoice(q, a, invoice.id, invoice.hash)), isStatus(403));
+  await runAs(w, 'ortega', (q, a) => B.approveInvoice(q, a, invoice.id, invoice.hash));
+  assert.match((await runAs(w, 'rosa', (q, a) => B.sendInvoice(q, a, invoice.id, '2027-02-01')))!.text, /mock email/);
+  assert.deepEqual((await P.inPortal(w.db, portal, q => P.matterView(q, id))).invoices.map(invoice => invoice.id), [invoice.id]);
+  const intent = await runAs(w, 'rosa', (q, a) => B.createIntent(q, a, invoice.id, invoice.totalCents, `b23:${scenario.key}`));
+  const paymentRef = `mock_py_b23_${scenario.key}`;
+  const body = JSON.stringify({ id: `evt_b23_${scenario.key}`, type: 'payment.succeeded', data: { intent_ref: intent.providerRef, payment_ref: paymentRef, amount_cents: invoice.totalCents, currency: 'usd' } });
+  await B.handleWebhook(w.db, body, signWebhook(body));
+  const payment = await one(w.db, 'select id from payments where external_ref=$1', [paymentRef]);
+  await runAs(w, 'rosa', (q, a) => B.verifyPayment(q, a, payment.id));
+  assert.equal((await one(w.db, 'select status from invoices where id=$1', [invoice.id])).status, 'paid_simulated');
+
+  await runAs(w, 'ortega', (q, a) => W.beginClosing(q, a, id));
+  await assert.rejects(runAs(w, 'ortega', (q, a) => W.closeMatter(q, a, id, 'Synthetic closeout')), isStatus(409));
+  await runAs(w, 'ortega', (q, a) => W.completeDeadline(q, a, deadline, document.revision, 'SAMPLE fictional response completed and reviewed by counsel.'));
+  await completeAvailableTasks(w, id);
+  assert.deepEqual(await runAs(w, 'ortega', q => W.closeoutBlockers(q, id)), []);
+  await runAs(w, 'ortega', (q, a) => W.closeMatter(q, a, id, 'Synthetic matter completed; final records delivered.'));
+  await runAs(w, 'ortega', (q, a) => W.toRetention(q, a, id));
+  assert.equal((await one(w.db, 'select stage from matters where id=$1', [id])).stage, 'retention');
+  assert.ok(await runAs(w, 'ortega', async (q, a) => R.documentRevisionForDownload(q, a, document.documentId, document.revision)), 'retention preserves authorized historical document access');
+  await runAs(w, 'ortega', (q, a) => P.revokeGrant(q, a, invitation.grantId));
+  assert.equal(await P.inPortal(w.db, portal, q => P.documentBlob(q, share)), null);
+  assert.equal((await one(w.db, 'select workflow_template_id from matters where id=$1', [id])).workflow_template_id, template.id);
+  const audit = new Set((await w.db.admin.query('select action from audit_events where matter_id=$1', [id])).map(row => row.action));
+  for (const action of ['inquiry.created', 'practice.initialized', 'practice.record_created', 'practice.relationship_linked', 'matter.opened', 'deadline.verified', 'deadline.completed', 'portal.granted', 'invoice.approved', 'matter.closed', 'matter.retention']) assert.ok(audit.has(action), action);
+  assert.deepEqual((await verifyIntegrity(w.db, w.blobs)).failures, []);
+  evidence.push({ practice: scenario.key, exactPublishedVersionBound: true, conditionalFailureAtomic: true, relatedObjectTypes: scenario.records.map(record => record.objectKey),
+    relatedRecords: countRecords, relationship: scenario.relationship, duplicateHttpRecordPrevented: true, financeLegalObjectDenied: true,
+    verifiedSourceDeadlineCompleted: true, scopedPortalAndRevocation: true, invoiceStatus: 'paid_simulated', finalStage: 'retention', historicalDocumentPreserved: true });
+});
+
+test('practice recovery: shipped scripts preserve all three completed configurations, typed records, links, versions and encrypted documents', async t => {
+  const admin = process.env.FIDO_TEST_PG_ADMIN_URL;
+  if (!admin || spawnSync('pg_dump', ['--version']).status !== 0) { t.skip('requires the isolated real PostgreSQL harness and client tools'); return; }
+  const bash = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git/bin/bash.exe') : 'bash';
+  if (spawnSync(bash, ['--version']).status !== 0) { t.skip('requires Bash for the shipped recovery scripts'); return; }
+  assert.equal(evidence.length, 3, 'recovery includes three actually completed specialty lifecycles');
+  const checkpoint = mkdtempSync(join(tmpdir(), 'fido-practice-current-backup-'));
+  const restoredStorage = mkdtempSync(join(tmpdir(), 'fido-practice-current-restore-'));
+  let restored: Awaited<ReturnType<typeof openPg>> | undefined;
+  try {
+    const snapshot = await snapshotLegacy(w.db, w.blobs, ['workflow_templates', 'practice_catalog', 'firm_practice_areas', 'matters',
+      'matter_practice_data', 'practice_records', 'practice_field_values', 'practice_relationships', 'workflow_stage_runs', 'audit_events']);
+    const source = new URL(admin);
+    source.pathname = '/' + (await one(w.db, 'select current_database() name')).name;
+    const env = { ...process.env, DATABASE_URL: source.toString(), DATABASE_APP_URL: '', FIDO_STORAGE: 'local', FIDO_STORAGE_DIR: w.storageDir };
+    const backup = spawnSync(bash, ['scripts/backup.sh', checkpoint], { env, encoding: 'utf8' });
+    assert.equal(backup.status, 0, 'the shipped backup accepted the completed synthetic practice data');
+    const targetUrl = await freshUrl(); assert.ok(targetUrl);
+    const started = performance.now();
+    const recovery = spawnSync(bash, ['scripts/restore.sh', backup.stdout.trim()], {
+      env: { ...env, DATABASE_URL: targetUrl, FIDO_STORAGE_DIR: restoredStorage }, encoding: 'utf8',
+    });
+    assert.equal(recovery.status, 0, 'the shipped restore and integrity verification succeeded in the new empty target');
+    const report = JSON.parse(recovery.stdout.slice(recovery.stdout.indexOf('{')));
+    assert.equal(report.ok, true); assert.equal(report.storage_checked, true);
+    restored = await openPg(targetUrl);
+    await assertLegacyPreserved(restored, localEncryptedStore(restoredStorage), snapshot);
+    for (const scenario of SCENARIOS) {
+      const row = await one(restored, 'select matter_id from intake_requests where request_key=$1', [`b23-lifecycle:${scenario.key}`]);
+      const practice: Awaited<ReturnType<typeof PD.read>> = await runAs({ db: restored }, 'ortega', (q, a) => PD.read(q, a, row.matter_id));
+      assert.ok(practice); assert.equal(practice.templateId, templates.get(scenario.key)!.id);
+      assert.equal(practice.records.length, scenario.records.length); assert.equal(practice.relationships.length, 1);
+      assert.equal((await one(restored, 'select stage from matters where id=$1', [row.matter_id])).stage, 'retention');
+      assert.equal(await restored.tx({ firmId: null, personId: person('morgan') }, q => R.matterWorkspace(q, row.matter_id)), null);
+    }
+    writePracticeEvidence('current-practice-recovery-pg', {
+      scope: 'local synthetic shipped-script recovery; no hosted RTO/RPO claim', practicesRestored: SCENARIOS.map(s => s.key),
+      typedRelatedRecordsRestored: SCENARIOS.reduce((n, s) => n + s.records.length, 0), relationshipsRestored: 3,
+      documentRevisionsChecked: report.documents_checked, publishedVersionBindingsPreserved: true, platformMatterDenialPreserved: true,
+      restoreAndComparisonSeconds: Number(((performance.now() - started) / 1000).toFixed(3)),
+    });
+  } finally {
+    await restored?.close();
+    removeTemporaryDirectory(checkpoint);
+    removeTemporaryDirectory(restoredStorage);
+  }
+});

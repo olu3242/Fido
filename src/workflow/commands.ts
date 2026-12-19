@@ -8,6 +8,7 @@ import type { BlobStore } from '../storage/blob.ts';
 import { Forbidden, inSession, type Actor, type Session } from '../workspaces/read.ts';
 import { actionHash, canonical, evidenceHash, sha256, type EvidenceRef } from '../core/ids.ts';
 import { eligibleReviewers, deadlineConfirmers, type Assignment, type PersonRoles, type Role } from '../domain/policy.ts';
+import * as Practice from '../practice/data.ts';
 
 export class Invalid extends Error { status = 400; }
 export class Conflict extends Error { status = 409; }
@@ -106,38 +107,46 @@ export async function invalidateFor(q: Q, matterId: string, reason: string, test
 }
 
 // ---------- G04 intake ----------
-export type InquiryInput = { requestKey: string; clientName: string; clientEmail?: string | null; parties: string[]; adverse: string[]; notes: string; title?: string };
+export type InquiryInput = { requestKey: string; clientName: string; clientEmail?: string | null; parties: string[]; adverse: string[]; notes: string; title?: string;
+  workflowTemplateId?: string; expectedTemplateHash?: string; practiceValues?: Record<string, unknown>;
+  practiceRecords?: { objectKey: string; values: Record<string, unknown> }[] };
 /** Duplicate request = one matter: the request key is unique per firm. */
 export async function createInquiry(q: Q, blobs: BlobStore, a: Actor, v: InquiryInput) {
   if (!['intake', 'manager', 'owner'].some(r => has(a, r as Role))) throw new Forbidden('Only intake staff, practice managers or owners record inquiries.');
   const key = v.requestKey.trim();
   if (!/^[\w:.@-]{6,120}$/.test(key)) throw new Invalid('Request key must be 6–120 letters, digits or : . @ - _');
-  const [dupe] = await q.query(`select matter_id from intake_requests where request_key = $1`, [key]);
-  if (dupe) return { matterId: dupe.matter_id as string, duplicate: true };
+  if (!v.workflowTemplateId || !v.expectedTemplateHash) throw new Invalid('Select a published practice configuration and review its exact version.');
+  await q.query(`select pg_advisory_xact_lock(hashtextextended(app_firm()::text || ':intake:' || $1, 0))`, [key]);
+  const inputHash = sha256(canonical({ ...v, requestKey: key }));
+  const [dupe] = await q.query(`select i.matter_id, i.payload from intake_requests i where i.request_key = $1`, [key]);
+  if (dupe) {
+    if (dupe.payload.input_hash && dupe.payload.input_hash !== inputHash) throw new Conflict('This request key was already used for different inquiry data or a practice version.');
+    if (!(await q.query(`select id from matters where id = $1 and can_see_matter(id)`, [dupe.matter_id])).length) throw new Forbidden('Inquiry not available.');
+    return { matterId: dupe.matter_id as string, duplicate: true };
+  }
   const clientName = v.clientName.trim();
   if (clientName.length < 2 || clientName.length > 120) throw new Invalid('Client name is required.');
   const parties = cleanList([clientName, ...v.parties]), adverse = cleanList(v.adverse);
-  const [tpl] = await q.query(`select key, version from practice_templates where status = 'pilot' order by key, version desc limit 1`);
-  if (!tpl) throw new Conflict('No pilot practice template is enabled for this firm.');
+  const configuration = await Practice.selected(q, a, v.workflowTemplateId, v.expectedTemplateHash);
   const [{ n: number }] = await q.query(`select next_matter_number() n`);
   const [c] = await q.query(`insert into clients(id, firm_id, name, email) values (gen_random_uuid(), app_firm(), $1, $2) returning id`, [clientName, v.clientEmail?.trim().toLowerCase() || null]);
   // No RETURNING: the new matter is not yet visible to its creator until the intake assignment exists.
   const m = { id: randomUUID(), number: number as string };
-  // B11: new matters start on the firm's published workflow version for the practice area and keep it.
-  const [wf] = await q.query(`select id from workflow_templates where practice_area = $1 and status = 'published' order by published_at desc limit 1`, [tpl.key]);
+  // The caller selects one exact published, enabled version. Existing matters never rebind.
   // B12 (G26): the matter belongs to the recording person's office, when they have one.
-  await q.query(`insert into matters(id, firm_id, number, client_id, title, template_key, template_version, parties, adverse_parties, stage, workflow_template_id, office_id)
-    values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, 'inquiry', $9, (select office_id from memberships where person_id = $10 and firm_id = app_firm()))`,
-    [m.id, m.number, c.id, (v.title?.trim() || `${clientName} inquiry`).slice(0, 160), tpl.key, tpl.version, parties, adverse, wf?.id ?? null, a.id]);
+  await q.query(`insert into matters(id, firm_id, number, client_id, title, template_key, template_version, parties, adverse_parties, stage, workflow_template_id, office_id, fee_type)
+    values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, 'inquiry', $9, (select office_id from memberships where person_id = $10 and firm_id = app_firm()), $11)`,
+    [m.id, m.number, c.id, (v.title?.trim() || `${clientName} inquiry`).slice(0, 160), configuration.legacyTemplateKey, configuration.legacyTemplateVersion, parties, adverse, configuration.id, a.id, configuration.definition.billing.type]);
   if (has(a, 'intake')) await q.query(`insert into matter_assignments(id, firm_id, matter_id, person_id, kind, assigned_by) values (gen_random_uuid(), app_firm(), $1, $2, 'intake', $2)`, [m.id, a.id]);
+  await Practice.persistInitial(q, a, m.id, v.practiceValues ?? {}, v.practiceRecords ?? []);
   try {
     await q.query(`insert into intake_requests(id, firm_id, request_key, payload, matter_id, created_by) values (gen_random_uuid(), app_firm(), $1, $2, $3, $4)`,
-      [key, JSON.stringify({ clientName, parties, adverse }), m.id, a.id]);
+      [key, JSON.stringify({ clientName, parties, adverse, workflow_template_id: configuration.id, configuration_hash: configuration.hash, input_hash: inputHash }), m.id, a.id]);
   } catch (e) { if (/intake_requests_firm_id_request_key_key/.test((e as Error).message)) throw new Conflict('This request was recorded concurrently; reload.'); throw e; }
   await writeRevision(q, blobs, a, m.id, 'inquiry_notes', 'Inquiry notes', v.notes || `Inquiry recorded for ${clientName}.`, 'Inquiry recorded');
   const [mgr] = await q.query(`select r.person_id from role_grants r join memberships ms on ms.person_id = r.person_id and ms.status = 'active' where r.role = 'manager' and r.revoked_at is null order by r.granted_at limit 1`);
   await setNext(q, m.id, 'Route to a responsible lawyer', mgr?.person_id ?? a.id, 1);
-  await audit(q, a, 'inquiry.created', 'matter', m.id, m.id, { number: m.number, request_key: key });
+  await audit(q, a, 'inquiry.created', 'matter', m.id, m.id, { number: m.number, request_key: key, workflow_template_id: configuration.id, configuration_hash: configuration.hash });
   return { matterId: m.id as string, duplicate: false };
 }
 
@@ -284,7 +293,14 @@ async function currentEvidence(q: Q, matterId: string): Promise<EvidenceRef[]> {
   const docs = await q.query(`select id, kind, current_revision from documents where matter_id = $1 and kind in ('engagement_agreement','signer_log') order by kind`, [matterId]);
   return docs.map(d => ({ document_id: d.id, revision: d.current_revision }));
 }
-const openingPayload = (m: any) => ({ matter: m.number, fee: m.fee_type, scope: 'estate plan' });
+async function openingPayload(q: Q, m: any) {
+  const [t] = m.workflow_template_id ? await q.query(`select id,definition,definition_hash from workflow_templates where id=$1`, [m.workflow_template_id]) : [];
+  // Preserve the exact hashes of historical opening requests.
+  if (!t?.definition.practice) return { matter: m.number, fee: m.fee_type, scope: 'estate plan' };
+  const [data] = await q.query(`select revision from matter_practice_data where matter_id=$1`, [m.id]);
+  return { matter: m.number, fee: m.fee_type, scope: t.definition.practice.name, practice_template_id: t.id,
+    practice_hash: t.definition_hash, practice_revision: Number(data?.revision ?? 0) };
+}
 
 export async function submitOpening(q: Q, a: Actor, matterId: string) {
   await onMatter(q, a, matterId, ['responsible'], 'lawyer');
@@ -297,7 +313,7 @@ export async function submitOpening(q: Q, a: Actor, matterId: string) {
   const ev = await currentEvidence(q, matterId);
   const agreement = ev.length && (await q.query(`select id from documents where matter_id = $1 and kind = 'engagement_agreement'`, [matterId]))[0];
   if (!agreement) throw new Conflict('No engagement agreement.');
-  const payload = openingPayload(m);
+  const payload = await openingPayload(q, m);
   const [x] = await q.query(`insert into actions(id, firm_id, matter_id, kind, payload, action_hash, evidence, evidence_hash, trig, rule_version, submitted_by, rationale, status)
     values (gen_random_uuid(), app_firm(), $1, 'open_matter', $2, $3, $4, $5, 'engagement.submitted', $6, $7, $8, 'proposed') returning id`,
     [matterId, JSON.stringify(payload), actionHash('open_matter', matterId, payload), JSON.stringify(ev), evidenceHash(ev), RULES, a.id, 'Submitted for review against the current agreement revision.']);
@@ -311,6 +327,9 @@ export async function submitOpening(q: Q, a: Actor, matterId: string) {
 
 /** Review: the reviewer decides on exactly the evidence they saw (expected evidence hash). */
 export async function decideAction(q: Q, a: Actor, actionId: string, decision: 'approve' | 'reject' | 'return', expectedEvidenceHash: string, note: string) {
+  const [candidate] = await q.query(`select matter_id from actions where id=$1`, [actionId]);
+  if (!candidate) throw new Forbidden('Action not available.');
+  await matterRow(q, candidate.matter_id);
   const [x] = await q.query(`select * from actions where id = $1 for update`, [actionId]);
   if (!x) throw new Forbidden('Action not available.');
   if (x.status !== 'proposed') throw new Conflict('This request is not awaiting review.');
@@ -333,18 +352,20 @@ export async function decideAction(q: Q, a: Actor, actionId: string, decision: '
 
 /** Atomic opening. Every precondition is re-checked at effect time; the effect happens once. */
 export async function executeOpening(q: Q, a: Actor, actionId: string) {
+  const [candidate] = await q.query(`select matter_id from actions where id=$1 and kind='open_matter'`, [actionId]);
+  if (!candidate) throw new Forbidden('Action not available.');
+  const m = await matterRow(q, candidate.matter_id);
   const [x] = await q.query(`select * from actions where id = $1 and kind = 'open_matter' for update`, [actionId]);
   if (!x) throw new Forbidden('Action not available.');
   if (x.status === 'executed') return { executed: false, already: true };
   await onMatter(q, a, x.matter_id, ['responsible'], 'lawyer');
   if (x.status !== 'approved') throw new Conflict(`Opening needs an approved request (status: ${x.status}).`);
-  const m = await matterRow(q, x.matter_id);
   const fail = async (why: string) => {
     await invalidateFor(q, m.id, why, ev => evidenceHash(ev) === x.evidence_hash);
     throw new Stale(why);
   };
   const [ap] = await q.query(`select * from approvals where action_id = $1 and decision = 'approve' and superseded_at is null order by created_at desc limit 1`, [actionId]);
-  if (!ap || ap.action_hash !== x.action_hash || ap.action_hash !== actionHash('open_matter', m.id, openingPayload(m))) return fail('Approval does not match the current action.');
+  if (!ap || ap.action_hash !== x.action_hash || ap.action_hash !== actionHash('open_matter', m.id, await openingPayload(q, m))) return fail('Approval does not match the current action or practice revision.');
   const ev = await currentEvidence(q, m.id);
   if (ap.evidence_hash !== evidenceHash(ev)) return fail('Evidence changed after approval.');
   const asg = await assignments(q, m.id);

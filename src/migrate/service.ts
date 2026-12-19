@@ -8,6 +8,8 @@ import { Forbidden, type Actor } from '../workspaces/read.ts';
 import { Conflict, Invalid, Stale, audit } from '../workflow/commands.ts';
 import { clean, parseCsv } from './csv.ts';
 import { PROFILES, mapHeaders, type Entity } from './profiles.ts';
+import * as Practice from '../practice/data.ts';
+import { validateValues, validateSharedMigrationValues } from '../practice/definition.ts';
 
 const ENTITIES: Entity[] = ['client', 'matter', 'trust_balance'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,7 +29,8 @@ async function run(q: Q, a: Actor, projectId: string, kind: string, planHash: st
   await audit(q, a, `migration.${kind}`, 'migration_project', projectId, null, result);
 }
 
-export async function createProject(q: Q, a: Actor, name: string, source: string) {
+export async function createProject(q: Q, a: Actor, name: string, source: string,
+  configuration?: { workflowTemplateId: string; expectedTemplateHash: string; practiceValues?: Record<string, unknown> }) {
   admin(a);
   const [{ ok }] = await q.query(`select firm_entitled('migration') ok`);
   if (!ok) throw new Conflict('Your plan does not include migration, or the subscription is not in good standing.');
@@ -37,7 +40,22 @@ export async function createProject(q: Q, a: Actor, name: string, source: string
   const id = randomUUID();
   await q.query(`insert into migration_projects(id, firm_id, name, source, created_by) values ($1, app_firm(), $2, $3, $4)`, [id, n, source, a.id]);
   await audit(q, a, 'migration.created', 'migration_project', id, null, { source });
+  if (configuration) await selectPractice(q, a, id, configuration.workflowTemplateId, configuration.expectedTemplateHash, configuration.practiceValues ?? {});
   return id;
+}
+
+/** An explicit practice version is part of the independently reviewed import plan. */
+export async function selectPractice(q: Q, a: Actor, projectId: string, templateId: string, hash: string, values: Record<string, unknown> = {}) {
+  admin(a);
+  const p = await project(q, projectId, true);
+  if (!['draft', 'staged', 'dry_run_ok', 'approved'].includes(p.status)) throw new Conflict('Practice selection is closed after import.');
+  const selected = await Practice.selected(q, a, templateId, hash);
+  const typed = selected.definition.practice ? validateSharedMigrationValues(selected.definition.practice.fields, values, a) : values;
+  if (!selected.definition.practice && Object.keys(values).length) throw new Invalid('This legacy workflow has no configured practice fields.');
+  await q.query(`update migration_projects set workflow_template_id = $2, configuration_hash = $3, practice_values = $4,
+    status = case when status = 'draft' then 'draft' else 'staged' end, plan_hash = null, approved_hash = null, approved_by = null, approved_at = null where id = $1`,
+    [projectId, selected.id, selected.hash, JSON.stringify(typed)]);
+  await audit(q, a, 'migration.practice_selected', 'migration_project', projectId, null, { workflow_template_id: selected.id, configuration_hash: selected.hash });
 }
 
 /** Parse and validate one file. Replaces the entity's staged rows; resets any dry run or approval. */
@@ -135,7 +153,8 @@ async function plan(q: Q, p: any) {
     if (op !== 'error' && op !== 'quarantine' && entity !== 'trust_balance') ok[entity].add(r.source_id);
     items.push({ entity, source_id: r.source_id, row_no: r.row_no, op, errors, data: r.data, target, before, prev });
   }
-  const hash = sha256(canonical([!!p.quarantine, items.map(i => [i.entity, i.source_id, i.op, i.data, i.target ?? null, i.before ?? null])]));
+  const hash = sha256(canonical([!!p.quarantine, p.workflow_template_id ?? null, p.configuration_hash ?? null, p.practice_values ?? {},
+    items.map(i => [i.entity, i.source_id, i.op, i.data, i.target ?? null, i.before ?? null])]));
   const count = (e: string, op: string) => items.filter(i => i.entity === e && i.op === op).length;
   const ops = (e: string) => ({ create: count(e, 'create'), skip_existing: count(e, 'skip_existing'), errors: count(e, 'error'),
     update: count(e, 'update'), quarantine: count(e, 'quarantine'), ...(e === 'client' ? { link_existing: count(e, 'link_existing') } : {}) });
@@ -176,6 +195,11 @@ export async function dryRun(q: Q, a: Actor, projectId: string) {
   if (!['staged', 'dry_run_ok'].includes(p.status)) throw new Conflict(`Project is ${p.status}.`);
   const pl = await plan(q, p);
   if (!pl.items.length) throw new Invalid('Stage at least one file first.');
+  if (pl.items.some(i => i.entity === 'matter' && i.op === 'create')) {
+    if (!p.workflow_template_id || !p.configuration_hash) throw new Invalid('Select an enabled published practice configuration before importing new matters.');
+    const selected = await Practice.selected(q, a, p.workflow_template_id, p.configuration_hash);
+    if (selected.definition.practice) validateValues(selected.definition.practice.fields, p.practice_values ?? {}, a);
+  }
   await q.query(`update migration_projects set status = $2, plan_hash = $3 where id = $1`, [projectId, pl.errors.length ? 'staged' : 'dry_run_ok', pl.hash]);
   const result = { ...pl.summary, plan_hash: pl.hash, quarantine_mode: !!p.quarantine, error_rows: pl.error_rows, quarantine_rows: pl.quarantine_rows };
   await run(q, a, projectId, 'dry_run', pl.hash, result);
@@ -204,8 +228,9 @@ export async function runImport(q: Q, a: Actor, projectId: string) {
   if (p.status !== 'approved') throw new Conflict('The migration plan needs owner approval first.');
   const pl = await plan(q, p);
   if (pl.hash !== p.approved_hash) throw new Stale('The plan differs from the approved plan. Run a dry run and approve again.');
-  const [tpl] = await q.query(`select key, version from practice_templates where status = 'pilot' order by key, version desc limit 1`);
-  if (!tpl) throw new Conflict('Enable a practice area with a pilot template first.');
+  const createsMatters = pl.items.some(i => i.entity === 'matter' && i.op === 'create');
+  if (createsMatters && (!p.workflow_template_id || !p.configuration_hash)) throw new Conflict('The approved import needs an explicit practice configuration.');
+  const configuration = createsMatters ? await Practice.selected(q, a, p.workflow_template_id, p.configuration_hash) : null;
   const clientIds = new Map<string, string>();
   for (const l of await q.query(`select source_id, target_id from migration_links where source = $1 and entity = 'client'`, [p.source])) clientIds.set(l.source_id, l.target_id);
   const link = (entity: string, i: any, id: string) => q.query(`insert into migration_links(firm_id, source, entity, source_id, target_id, project_id, source_data) values (app_firm(), $1, $2, $3, $4, $5, $6)`,
@@ -244,10 +269,14 @@ export async function runImport(q: Q, a: Actor, projectId: string) {
     const d = i.data as any;
     const client = clientIds.get(d.client_source_id)!;
     const [c] = await q.query(`select name from clients where id = $1`, [client]);
-    await q.query(`insert into matters(id, firm_id, number, client_id, title, template_key, template_version, parties, adverse_parties, stage, opened_at, closed_at, imported_by_project, source_ref)
-      values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-      [id, n, client, d.title, tpl.key, tpl.version, d.parties.length ? d.parties : [c.name], d.adverse_parties, d.status === 'open' ? 'active' : 'closed',
-       d.opened_on, d.status === 'closed' ? d.closed_on : null, projectId, `${p.source}:${i.source_id}${d.number ? ` (${d.number})` : ''}`]);
+    await q.query(`insert into matters(id, firm_id, number, client_id, title, template_key, template_version, parties, adverse_parties, stage, opened_at, closed_at, imported_by_project, source_ref, workflow_template_id, fee_type)
+      values ($1, app_firm(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+      [id, n, client, d.title, configuration!.legacyTemplateKey, configuration!.legacyTemplateVersion, d.parties.length ? d.parties : [c.name], d.adverse_parties, d.status === 'open' ? 'active' : 'closed',
+       d.opened_on, d.status === 'closed' ? d.closed_on : null, projectId, `${p.source}:${i.source_id}${d.number ? ` (${d.number})` : ''}`, configuration!.id, configuration!.definition.billing.type]);
+    await Practice.persistInitial(q, a, id, p.practice_values ?? {});
+    const active = configuration!.definition.stages.find(s => s.stage === 'active');
+    if (d.status === 'open' && (configuration!.definition.practice || active?.tasks?.length || active?.documents?.length || active?.deadlines?.length))
+      await q.query(`select workflow_apply_stage($1, 'active')`, [id]);
     if (d.status === 'open') await q.query(`insert into tasks(id, firm_id, matter_id, title, assignee_id, due_on, is_next) values (gen_random_uuid(), app_firm(), $1, 'Imported: assign a responsible lawyer and run a conflict check', $2, current_date + 3, true)`, [id, a.id]);
     await link('matter', i, id);
     created.matters++;
@@ -287,6 +316,8 @@ export async function reconcile(q: Q, a: Actor, projectId: string) {
 
 export async function rollback(q: Q, a: Actor, projectId: string) {
   admin(a);
+  const initialized = await q.query(`select d.matter_id from matter_practice_data d join matters m on m.id=d.matter_id where m.imported_by_project=$1 limit 1`, [projectId]);
+  if (initialized.length) throw new Conflict('Imported practice records and initialized legal work require checkpoint recovery; project rollback is refused.');
   try {
     const [{ r }] = await q.query(`select migration_rollback($1) r`, [projectId]);
     await run(q, a, projectId, 'rollback', null, r);

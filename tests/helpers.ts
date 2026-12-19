@@ -7,6 +7,10 @@ import { localEncryptedStore, type BlobStore } from '../src/storage/blob.ts';
 import { seed, ids } from '../src/seed/seed.ts';
 import { seedId } from '../src/core/ids.ts';
 import * as R from '../src/workspaces/read.ts';
+import * as WT from '../src/workflow/templates.ts';
+import * as Practice from '../src/practice/data.ts';
+import { installStarterDrafts } from '../src/practice/starters.ts';
+import { AGENTS } from '../src/agents/registry.ts';
 
 export type World = { db: Db; blobs: BlobStore; storageDir: string };
 
@@ -52,3 +56,25 @@ export async function as<T>(w: World, p: string, fn: (q: Q, actor: R.Actor) => P
 }
 export const visibleNumbers = (w: World, p: string, f = 'juniper') =>
   as(w, p, async q => (await R.matterSummaries(q, { includeClosed: true })).map(m => m.number), f);
+
+const legacySelections = new WeakMap<World, Promise<{workflowTemplateId: string; expectedTemplateHash: string}>>();
+/** Explicit synthetic compatibility configuration for pre-practice lifecycle regressions.
+ * Call during setup, outside another transaction. New specialty suites use their real starters. */
+export function legacyPractice(w: World) {
+  let pending = legacySelections.get(w);
+  if (!pending) {
+    pending = (async () => {
+      await as(w, 'priya', (q,a) => installStarterDrafts(q,a));
+      await as(w, 'dana', (q,a) => Practice.setEnabled(q,a,'estate_flat_fee',true));
+      const definition: WT.TemplateDefinition = { timezone:'America/Chicago',stages:[{stage:'active'}],
+        billing:{type:'flat',flat_cents:150000},ai_agents:AGENTS.map(a=>a.key),
+        jurisdiction_policy:{legal_review:'not_reviewed',note:'Synthetic legacy workflow compatibility fixture.'} };
+      const draft = await as(w, 'priya', (q,a) => WT.createDraft(q,a,{key:'legacy_estate_fixture',name:'Legacy estate compatibility (sample)',practiceArea:'estate_flat_fee',jurisdiction:'US',definition}));
+      await as(w, 'dana', (q,a) => WT.review(q,a,draft.id,draft.hash));
+      await as(w, 'dana', (q,a) => WT.publish(q,a,draft.id,draft.hash));
+      return {workflowTemplateId:draft.id,expectedTemplateHash:draft.hash};
+    })();
+    legacySelections.set(w,pending);
+  }
+  return pending;
+}

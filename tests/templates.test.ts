@@ -8,6 +8,8 @@ import type { Server } from 'node:http';
 import { createApp, csrfFor } from '../src/http/server.ts';
 import * as W from '../src/workflow/commands.ts';
 import * as WT from '../src/workflow/templates.ts';
+import * as Practice from '../src/practice/data.ts';
+import { installStarterDrafts } from '../src/practice/starters.ts';
 import * as B from '../src/billing/billing.ts';
 import * as AR from '../src/agents/runtime.ts';
 import * as R from '../src/workspaces/read.ts';
@@ -17,6 +19,8 @@ import { person, sess, world, type World } from './helpers.ts';
 let w: World, server: Server, base: string;
 before(async () => {
   w = await world();
+  await run('priya', (q, a) => installStarterDrafts(q, a));
+  await run('dana', (q, a) => Practice.setEnabled(q, a, 'estate_flat_fee', true));
   await AR.evaluateAll(w.db);
   server = createApp(w.db, w.blobs);
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
@@ -37,7 +41,8 @@ async function published(def = WT.STARTER, key = 'estate_plan') {
   return d;
 }
 async function inquiry() {
-  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: `tpl-test-${++n}-0000`, clientName: `Template Client ${n} (sample)`, parties: [], adverse: [], notes: 'SAMPLE.' }));
+  const chosen = await one(`select id,definition_hash from workflow_templates where key='estate_plan' and status='published'`);
+  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { workflowTemplateId: chosen.id, expectedTemplateHash: chosen.definition_hash, requestKey: `tpl-test-${++n}-0000`, clientName: `Template Client ${n} (sample)`, parties: [], adverse: [], notes: 'SAMPLE.' }));
   return matterId;
 }
 /** inquiry → routed (ortega responsible, sam reviewing) → cleared → engagement → mock signed → opened. */

@@ -44,17 +44,22 @@ export const AGENTS: AgentDef[] = [
     async run({ event, tools }) {
       const m = await tools['matter.read'](event.matterId);
       if (!m || m.stage !== 'engagement') return [];
-      const d = await tools['model']('draft_engagement', { client: m.client, matter: m.number, title: m.title, scope: 'As described in the matter (sample)', fee: m.fee_type });
+      const d = await tools['model']('draft_engagement', { client: m.client, matter: m.number, title: m.title, scope: m.workflow ? `${m.workflow.practice ?? m.workflow.name} (sample; lawyer review required)` : 'As described in the matter (sample)', fee: m.fee_type });
       return [{ key: 'draft', kind: 'draft_engagement', matterId: event.matterId, evidence: [], reviewerRoles: ['lawyer'], payload: { text: d.text }, rationale: 'Draft from matter fields for the responsible lawyer to edit. Saving it creates a new agreement revision; signing still follows.' }];
     },
     evals: [{ key: 'drafts', event: { topic: 'conflict.cleared' }, fixtures: { 'matter.read': { stage: 'engagement', client: 'C', number: 'M-1', title: 'T', fee_type: 'flat' }, model: { text: 'SAMPLE ENGAGEMENT' } }, check: p => /SAMPLE ENGAGEMENT/.test(p[0]?.payload.text) }] },
-  { key: 'matter', name: 'Matter agent', version: '1', purpose: 'Proposes the opening checklist when a matter opens.', triggers: ['matter.opened'], tools: ['matter.read'], kinds: ['create_tasks'],
+  { key: 'matter', name: 'Matter agent', version: '2', purpose: 'Uses configured opening work; proposes missing sample checklist tasks only for legacy matters.', triggers: ['matter.opened'], tools: ['matter.read'], kinds: ['create_tasks'],
     async run({ event, tools }) {
       const m = await tools['matter.read'](event.matterId);
       if (!m || m.stage !== 'active') return [];
-      return [{ key: 'checklist', kind: 'create_tasks', matterId: event.matterId, evidence: [], reviewerRoles: ['lawyer', 'paralegal'], payload: { titles: OPENING_CHECKLIST }, rationale: 'Sample opening checklist. Accepting creates these tasks for the team.' }];
+      if(m.workflow&&m.workflow.managed!==false)return []; // Configured tasks/dependencies are already initialized by SQL.
+      const titles=OPENING_CHECKLIST.filter(title=>!m.existing_task_titles?.includes(title));
+      if(!titles.length)return [];
+      return [{ key: 'checklist', kind: 'create_tasks', matterId: event.matterId, evidence: [], reviewerRoles: ['lawyer', 'paralegal'], payload: { titles }, rationale: 'Missing sample opening checklist tasks for a legacy matter. Staff review before creation.' }];
     },
-    evals: [{ key: 'opened', event: { topic: 'matter.opened' }, fixtures: { 'matter.read': { stage: 'active' } }, check: p => p[0]?.payload.titles.length === OPENING_CHECKLIST.length }] },
+    evals: [{ key: 'opened', event: { topic: 'matter.opened' }, fixtures: { 'matter.read': { stage: 'active' } }, check: p => p[0]?.payload.titles.length === OPENING_CHECKLIST.length },
+      {key:'configured-workflow',event:{topic:'matter.opened'},fixtures:{'matter.read':{stage:'active',workflow:{id:'configured'}}},check:p=>p.length===0},
+      {key:'existing-checklist',event:{topic:'matter.opened'},fixtures:{'matter.read':{stage:'active',existing_task_titles:OPENING_CHECKLIST}},check:p=>p.length===0}] },
   { key: 'deadline', name: 'Deadline agent', version: '1', purpose: 'Finds dates in documents and proposes candidate deadlines tied to the exact revision.', triggers: ['document.uploaded', 'document.revised'], tools: ['document.read'], kinds: ['candidate_deadline'],
     async run({ event, tools }) {
       const d = await tools['document.read'](event.subjectId);

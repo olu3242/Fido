@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // B09 migration operations: dedup against existing clients, quarantine of unresolved rows,
 // incremental updates with conflict detection, stale-plan protection, and reversible updates.
 import { test, before, after } from 'node:test';
@@ -9,7 +11,7 @@ import type { Q } from '../src/db/client.ts';
 import { firm, person, sess, world, type World } from './helpers.ts';
 
 let w: World;
-before(async () => { w = await world(); });
+before(async () => { w = await world(); practiceChoice = await legacyPractice(w); });
 after(async () => { await w.db.close(); });
 
 const run = <T>(p: string, fn: (q: Q, a: any) => Promise<T>) => W.inCommand(w.db, sess(p), async q => fn(q, (await R.loadActor(q, person(p)))!));
@@ -19,7 +21,7 @@ const H = { client: 'source_id,name,email\n', matter: 'source_id,client_source_i
 
 /** priya (manager) creates and stages; dana (owner, not the creator) approves. */
 async function project(name: string, files: Partial<Record<'client' | 'matter', string>>, quarantine = false) {
-  const id = await run('priya', (q, a) => M.createProject(q, a, name, 'universal_csv'));
+  const id = await run('priya', (q, a) => M.createProject(q, a, name, 'universal_csv', practiceChoice));
   if (quarantine) await run('priya', (q, a) => M.setQuarantine(q, a, id, true));
   for (const [e, rows] of Object.entries(files)) await run('priya', (q, a) => M.stage(q, a, id, e as any, H[e as 'client' | 'matter'] + rows));
   return id;

@@ -1,3 +1,5 @@
+import { legacyPractice } from './helpers.ts';
+let practiceChoice: {workflowTemplateId:string;expectedTemplateHash:string};
 // B07 agent runtime: release gate, outbox dispatch, scoped tools, evidence-linked proposals,
 // version-bound approval + deterministic execution + receipts, invalidation, pause, revocation,
 // budgets, dead letters, prompt-injection handling, restricted matters, and GOLDEN-13.
@@ -7,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { createApp, csrfFor } from '../src/http/server.ts';
 import * as W from '../src/workflow/commands.ts';
+import * as WT from '../src/workflow/templates.ts';
 import * as O from '../src/workflow/ops.ts';
 import * as B from '../src/billing/billing.ts';
 import * as T from '../src/trust/ledger.ts';
@@ -19,7 +22,7 @@ import { firm, matter, person, sess, world, type World } from './helpers.ts';
 
 let w: World, server: Server, base: string;
 before(async () => {
-  w = await world();
+  w = await world(); practiceChoice = await legacyPractice(w);
   const evals = await AR.evaluateAll(w.db);
   assert.ok(evals.length >= 13 && evals.every(e => e.passed), JSON.stringify(evals.filter(e => !e.passed)));
   server = createApp(w.db, w.blobs);
@@ -58,7 +61,7 @@ test('13 agents are registered with declared tools and pass the release gate', a
 });
 
 test('inquiry → intake proposal → manager accepts the exact proposal → routed → conflict agent summarizes', async () => {
-  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'agents-1', clientName: 'Rae Moss (sample)', parties: [], adverse: [], notes: 'SAMPLE inquiry (fictional).' }));
+  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'agents-1', clientName: 'Rae Moss (sample)', parties: [], adverse: [], notes: 'SAMPLE inquiry (fictional).' }));
   await tick();
   const [p] = await proposals('route_inquiry', matterId);
   assert.ok(p, 'intake agent proposed routing');
@@ -117,7 +120,7 @@ test('GOLDEN-13: timeout and crash-after-persist recover without duplicate propo
   assert.equal((await one(`select status, attempts from jobs where id = $1`, [job.id])).status, 'succeeded');
   assert.equal(await count(`select count(*) n from agent_proposals where job_id = $1`, [job.id]), 1, 'retry after crash adds nothing');
   // Concurrent acceptance of the same proposal executes once.
-  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'agents-g13', clientName: 'Ty Ng (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
+  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'agents-g13', clientName: 'Ty Ng (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
   await tick();
   const [p] = await proposals('route_inquiry', matterId);
   const res = await Promise.allSettled([decide('priya', p), decide('dana', p)]);
@@ -134,7 +137,15 @@ test('tool scoping, forbidden kinds and exhausted retries go to the dead-letter 
       throw new Error('flaky');
     } };
   AGENTS.push(rogue);
+  let rogueTemplate: string | null = null;
   try {
+    // This test isolates registry tool/kind/retry enforcement. Explicitly authorize
+    // the temporary registered agent through independent normal publication first.
+    const draft = await run('priya', (q, a) => WT.createDraft(q, a, { key: 'rogue_certification', name: 'Temporary agent boundary fixture (sample)',
+      practiceArea: 'estate_flat_fee', jurisdiction: 'US', definition: { ...WT.STARTER, stages: [{ stage: 'active' }], ai_agents: ['rogue_test'] } }));
+    await run('dana', (q, a) => WT.review(q, a, draft.id, draft.hash));
+    await run('dana', (q, a) => WT.publish(q, a, draft.id, draft.hash));
+    rogueTemplate = draft.id;
     await AR.evaluateAll(w.db, [rogue]);
     for (const mode of ['tool', 'kind', 'flaky']) await w.db.admin.query(`insert into outbox(firm_id, topic, subject_id, data) values ($1, 'rogue.test', $2, $3)`, [firm('juniper'), mode, JSON.stringify({ mode })]);
     for (let i = 0; i < 5; i++) await tick();
@@ -146,13 +157,17 @@ test('tool scoping, forbidden kinds and exhausted retries go to the dead-letter 
     await assert.rejects(run('lee', (q, a) => AR.requeue(q, a, dead.id)), status(403));
     await run('priya', (q, a) => AR.requeue(q, a, dead.id));
     assert.equal((await one(`select status, attempts from jobs where id = $1`, [dead.id])).status, 'queued');
-  } finally { AGENTS.splice(AGENTS.indexOf(rogue), 1); await w.db.admin.query(`update jobs set status = 'cancelled' where agent_key = 'rogue_test'`); }
+  } finally {
+    if (rogueTemplate) await run('dana', (q, a) => WT.retire(q, a, rogueTemplate!));
+    AGENTS.splice(AGENTS.indexOf(rogue), 1);
+    await w.db.admin.query(`update jobs set status = 'cancelled' where agent_key = 'rogue_test'`);
+  }
 });
 
 test('firm pause holds all agent work and execution; revocation withdraws an agent; budgets stop spending', async () => {
   await assert.rejects(run('priya', (q, a) => AR.setPaused(q, a, true)), status(403));
   await run('dana', (q, a) => AR.setPaused(q, a, true));
-  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'agents-pause', clientName: 'Paused Client (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
+  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'agents-pause', clientName: 'Paused Client (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
   await tick();
   assert.equal((await one(`select status from jobs where matter_id = $1 and agent_key = 'intake'`, [matterId])).status, 'queued', 'paused: dispatched but not run');
   const older = (await w.db.admin.query(`select * from agent_proposals where status = 'proposed' and kind = 'conflict_summary' limit 1`))[0];
@@ -167,7 +182,7 @@ test('firm pause holds all agent work and execution; revocation withdraws an age
   await run('dana', (q, a) => AR.revokeAgent(q, a, 'intake', true));
   assert.equal((await one(`select status from agent_proposals where id = $1`, [open.id])).status, 'invalidated');
   await assert.rejects(decide('priya', open), status(409));
-  const { matterId: m2 } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'agents-revoked', clientName: 'After Revoke (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
+  const { matterId: m2 } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'agents-revoked', clientName: 'After Revoke (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
   await tick();
   assert.equal(await count(`select count(*) n from jobs where matter_id = $1 and agent_key = 'intake'`, [m2]), 0);
   await run('dana', (q, a) => AR.revokeAgent(q, a, 'intake', false));
@@ -214,7 +229,7 @@ test('trust agent proposes only: accepting creates a trust proposal that still n
 });
 
 test('HTTP: agents page shows the reviewer queue with evidence; accept runs through CSRF + idempotency', async () => {
-  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { requestKey: 'agents-http', clientName: 'Web Client (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
+  const { matterId } = await run('jordan', (q, a) => W.createInquiry(q, w.blobs, a, { ...practiceChoice, requestKey: 'agents-http', clientName: 'Web Client (sample)', parties: [], adverse: [], notes: 'SAMPLE.' }));
   await tick();
   const [p] = await proposals('route_inquiry', matterId);
   const r = await fetch(base + '/app/sign-in', { method: 'POST', redirect: 'manual', body: new URLSearchParams({ person: person('priya'), firm: firm('juniper') }), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base } });
