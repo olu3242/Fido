@@ -27,6 +27,22 @@ test('continuation accepts reviewed GET paths and canonical navigation queries o
   assert.equal(C.safeDestination('/app/tasks?q=two%20words'), '/app/tasks?q=two+words');
 });
 
+test('task filters and practice selection stay on their own read-only destinations', () => {
+  const id = person('dana');
+  for (const target of ['/app/tasks?scope=mine', '/app/tasks?bucket=none&assignee=',
+    '/app/tasks?scope=mine&bucket=overdue&assignee=' + id,
+    '/app/admin/practices', '/app/admin/practices?template=' + id,
+    '/app/admin/practices?template=' + id + '&compare=' + person('priya')]) {
+    assert.equal(C.safeDestination(target), target);
+  }
+  for (const target of ['/app/tasks?scope=firm', '/app/tasks?bucket=invalid', '/app/tasks?assignee=all',
+    '/app/tasks?scope=mine&scope=mine', '/app/tasks?template=' + id, '/app/admin/practices?assignee=' + id,
+    '/app/admin/practices?template=invalid', '/app/admin/practices?compare=' + id,
+    '/app/admin/practices/publish', '/app/admin/practices/export?template=' + id]) {
+    assert.equal(C.safeDestination(target), null, target);
+  }
+});
+
 test('continuation rejects redirects, auth/action loops, encoded bypasses and secret parameters', () => {
   for (const target of ['https://foreign.example/app/tasks', '//foreign.example/app/tasks', '/\\foreign.example/app',
     '/app//tasks', '/app/../tasks', '/app/%2e%2e/tasks', '/app/%252f%252fforeign.example',

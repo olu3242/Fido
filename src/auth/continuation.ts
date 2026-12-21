@@ -3,15 +3,18 @@
 import type { Db } from '../db/client.ts';
 import { hashToken, token } from '../core/secrets.ts';
 import { loadSession, needsMfa } from './session.ts';
+import { BUCKETS } from '../workspaces/tasks.ts';
 
 export const CONTINUATION_COOKIE_PREFIX = 'fido_continue_';
 export const CONTINUATION_TTL_SECONDS = 3600;
 export const MAX_CONTINUATIONS = 8;
 const ID = /^[A-Za-z0-9_-]{24}$/, PROOF = /^[A-Za-z0-9_-]{43}$/;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const UUID_VALUE = new RegExp('^' + UUID + '$');
+const PRACTICES = '/app/admin/practices';
 // Enumerate existing GET destinations. Auth, MFA, logout and command endpoints cannot become loops.
 const FIXED = new Set(['/app', '/app/tasks', '/app/notifications', '/app/matters', '/app/search',
-  '/app/admin', '/app/admin/workflows', '/app/admin/plan', '/app/admin/policies', '/app/admin/clauses',
+  '/app/admin', PRACTICES, '/app/admin/workflows', '/app/admin/plan', '/app/admin/policies', '/app/admin/clauses',
   '/app/platform/personas', '/app/platform/waitlist', '/app/platform/ops', '/app/platform/readiness',
   '/app/platform/tenants', '/app/portal', '/app/trust', '/app/trust/export.csv', '/app/billing',
   '/app/agents', '/app/migrate', '/app/workload', '/app/calendar.ics', '/app/documents',
@@ -34,12 +37,20 @@ export function safeDestination(value: unknown): string | null {
   const params = new URLSearchParams(split < 0 ? '' : value.slice(split + 1)), canonical = new URLSearchParams();
   for (const [key, val] of params) {
     if (canonical.has(key) || /[\u0000-\u001f\u007f\\]/.test(val)) return null;
-    if (key === 'q' && val.length <= 200) canonical.set(key, val);
+    if (path === PRACTICES) {
+      if (!['template', 'compare'].includes(key) || !UUID_VALUE.test(val)) return null;
+      canonical.set(key, val);
+    }
+    else if (path === '/app/tasks' && key === 'scope' && val === 'mine') canonical.set(key, val);
+    else if (path === '/app/tasks' && key === 'bucket' && BUCKETS.some(b => b.key === val)) canonical.set(key, val);
+    else if (path === '/app/tasks' && key === 'assignee' && (!val || UUID_VALUE.test(val))) canonical.set(key, val);
+    else if (key === 'q' && val.length <= 200) canonical.set(key, val);
     else if (key === 'account' && /^[A-Za-z0-9_-]{1,64}$/.test(val)) canonical.set(key, val);
     else if (key === 'status' && /^[a-z_]{1,40}$/.test(val)) canonical.set(key, val);
     else if (key === 'persona' && path === '/app/platform/personas' && PERSONAS.has(val)) canonical.set(key, val);
     else return null;
   }
+  if (path === PRACTICES && canonical.has('compare') && !canonical.has('template')) return null;
   return path + (canonical.size ? '?' + canonical.toString() : '');
 }
 

@@ -104,6 +104,18 @@ test('MFA recovery rotates the session, rejects the predecessor and consumes the
   assert.equal((await destination(jar, id)).location, '/app', 'single-use state cannot replay');
 });
 
+test('MFA preserves filtered Task Overview and rechecks practice administration access', async () => {
+  const tasks = '/app/tasks?scope=mine&bucket=overdue&assignee=' + person('priya');
+  for (const [target, who, status] of [[tasks, 'priya', 200], ['/app/admin/practices', 'priya', 200],
+    ['/app/admin/practices', 'jordan', 403]] as const) {
+    const { jar, id } = await start(target, who);
+    await verify(jar, id, who);
+    const next = await destination(jar, id);
+    assert.equal(next.location, target);
+    assert.equal((await request(target, jar)).status, status);
+  }
+});
+
 test('restricted and cross-tenant matters remain unavailable after successful MFA continuation', async () => {
   for (const key of ['m1007', 'm2001']) {
     const target = '/app/matters/' + matter(key), { jar, id } = await start(target);
