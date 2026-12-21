@@ -424,3 +424,27 @@ fieldset{min-width:0;display:grid;gap:6px}
 .tk-who{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 6px;font-size:14px}.tk-who select{max-width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:14px var(--sans)}
 .tk-t td small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
 @media (forced-colors:active){.tk-bar{background:Highlight;forced-color-adjust:none}}
+
+/* Shared text-layer contract: app, practice views, Task Overview, admin and docs. */
+:root{--fido-text-body:clamp(15px,14.7px + .12vw,16px);--fido-text-label:clamp(13px,12.7px + .12vw,14px);--fido-text-small:13px;--fido-text-title:clamp(28px,2.5vw + 12px,38px);--fido-leading:1.55;--fido-heading-leading:1.18}
+body{font-size:var(--fido-text-body);line-height:var(--fido-leading)}
+.ph h1{font-size:var(--fido-text-title);line-height:var(--fido-heading-leading);overflow-wrap:break-word}
+.card h2,.card h3,.ch h2{line-height:1.25;overflow-wrap:break-word}
+.main,.card,.kpi,.stat,.ch,.facts,.practice-panel{min-width:0}
+.main p,.main li,.main td,.main dd,.main dt,.main label,.main .hint,.main .kpi-n{overflow-wrap:anywhere}
+.main input,.main select,.main textarea{min-width:0;max-width:100%}
+.side nav a,.who,.who small{overflow-wrap:anywhere}
+.kpi-l,.kpi-n,.stat span,.tbl th,.tk-chip,.tk-who,.tk-t td small{line-height:1.45}
+.kpi-l,.tbl th{font-size:var(--fido-text-small)}
+.kpi-n,.tk-t td small{font-size:var(--fido-text-small)}
+.kpi-v,.stat b{font-variant-numeric:tabular-nums}
+.tk-ph>*{min-width:0}
+.tk-scope{max-width:100%;flex-wrap:wrap}
+.tk-seg,.tk-chip{line-height:1.45;white-space:normal;overflow-wrap:break-word}
+.tk-tip{max-width:min(14rem,70vw);white-space:normal;overflow-wrap:break-word}
+.tk-col:hover .tk-tip,.tk-col:focus-visible .tk-tip{visibility:visible}
+.tk-col:focus:not(:focus-visible) .tk-tip{visibility:hidden}
+.tk-filters>*{max-width:100%}
+.tk-t td,.tk-t th{overflow-wrap:anywhere}
+@media(max-width:640px){.tk-ph{align-items:stretch}.tk-scope{width:fit-content}.tk-who{align-items:stretch}.tk-who select{width:100%;max-width:100%}.tk-cols{padding-top:46px}}
+@media(forced-colors:active){.tk-tip{border:1px solid CanvasText}}
