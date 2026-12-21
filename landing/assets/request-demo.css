@@ -25,7 +25,12 @@ body{font-size:var(--fido-text-body);line-height:var(--fido-leading)}
 .persona-panel p,.conversion p,.conversion label,.stage-content p,.stage-content small,.public-confirmation p{overflow-wrap:anywhere}
 .conversion input,.conversion select,.conversion textarea{min-width:0;max-width:100%}
 .demo-disclosure,.sample-tag{font-size:var(--fido-text-small)}
-@media(max-width:440px){.intro h1{font-size:clamp(34px,9vw,41px)}.nav-links{flex-wrap:wrap}.persona-tab{font-size:12px}}
+@media(max-width:440px){
+  .intro h1{font-size:clamp(34px,9vw,41px)}.nav-links{flex-wrap:wrap}.persona-tab{font-size:12px}
+  /* Let keyboard focus reveal the complete tab without snapping back to its neighbor. */
+  .persona-tabs{scroll-snap-type:none}
+  .persona-tab:focus-visible{outline-offset:-3px}
+}
 @media(max-width:280px){
   :root{--fido-gutter:clamp(10px,5vw,14px)}
   .shell,.conversion,summary,.stage-content{padding-inline:var(--fido-gutter)}
@@ -33,7 +38,6 @@ body{font-size:var(--fido-text-body);line-height:var(--fido-leading)}
   .stage-controls{flex-wrap:wrap}.workflow-stage summary{display:grid;grid-template-columns:1fr auto;gap:6px}
   .workflow-stage summary>span:nth-child(2){grid-row:2;grid-column:1/-1}
   .conversion input:placeholder-shown,.conversion select{text-overflow:ellipsis}
-  .persona-tabs{scroll-snap-type:none}.persona-tab{max-width:100%;white-space:normal}
-  .persona-tab:focus-visible{outline-offset:-3px}
+  .persona-tab{max-width:100%;white-space:normal}
   .experience,.conversion{overflow-wrap:anywhere}
 }
