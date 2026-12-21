@@ -283,7 +283,9 @@ test('concurrent next-action creation and finance completion use the same matter
   assert.deepEqual(next, [{ title: 'Concurrent responsible next action' }]);
 });
 
-for (const [label, viewport] of [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+for (const [label, viewport] of [
+  ['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844 }], ['narrow phone', { width: 320, height: 640 }],
+] as const) {
   test(`task overview lays out and is keyboard reachable (${label})`, async () => {
     const browser = await chromium.launch();
     try {
@@ -312,6 +314,37 @@ for (const [label, viewport] of [['desktop', { width: 1360, height: 900 }], ['ph
         if (k) seen.add(k);
       }
       assert.deepEqual([...seen].sort(), ['chip', 'scope', 'select']);
+      // Tab from an adjacent day, then repeat by mouse so hover alone cannot mask a keyboard defect.
+      const bars = page.locator('.tk-col');
+      await page.locator('.tk-chart').evaluate((e: Element) => e.scrollIntoView({ block: 'center' }));
+      for (const input of ['keyboard', 'click']) for (const i of [0, 7, 13]) {
+        const bar = bars.nth(i), context = `${input}, day ${i + 1}`;
+        if (input === 'keyboard') await bars.nth(i ? i - 1 : 1).press(i ? 'Tab' : 'Shift+Tab');
+        else await bar.click();
+        assert.ok(await bar.evaluate((e: Element) => e === document.activeElement), `${context}: focused`);
+        const tip = bar.locator('.tk-tip');
+        assert.ok(await tip.locator('small').isVisible(), `${context}: tooltip date visible`);
+        const { clear, readable } = await tip.evaluate((e: Element) => {
+          const r = e.getBoundingClientRect(), header = e.closest('.card')!.querySelector('.ch')!.getBoundingClientRect();
+          return {
+            clear: r.top >= Math.max(0, header.bottom) && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+            readable: getComputedStyle(e.querySelector('small')!).color === getComputedStyle(e).color,
+          };
+        });
+        assert.ok(clear, `${context}: tooltip clears the heading and fits the viewport`);
+        assert.ok(readable, `${context}: date uses the tooltip foreground`);
+      }
+      if (viewport.width <= 390) {
+        const cards = await page.locator('#tasks .tw').evaluate((wrap: Element) => {
+          const rows = [...wrap.querySelectorAll('.tk-t tbody tr')];
+          const table = wrap.querySelector('.tk-t')!;
+          return rows.length > 0 && wrap.scrollWidth <= wrap.clientWidth && table.scrollWidth <= table.clientWidth && rows.every(row => {
+            const [task, matter] = row.querySelectorAll('td');
+            return matter.getBoundingClientRect().top >= task.getBoundingClientRect().bottom;
+          });
+        });
+        assert.ok(cards, 'task cards stack fields without sideways scrolling');
+      }
       await ctx.close();
     } finally { await browser.close(); }
   });

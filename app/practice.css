@@ -9,3 +9,6 @@
 .practice-definition-item h3,.practice-panel h2{line-height:var(--fido-heading-leading,1.18);overflow-wrap:anywhere}
 .practice-fields>*,.practice-editor-grid>*,.practice-compare>*,.practice-context-section>*{min-width:0}
 .practice-values dt,.practice-values dd,.practice-panel p,.practice-panel li{overflow-wrap:anywhere}
+.practice-definition-item pre,.card>details>pre{white-space:pre-wrap;overflow-wrap:anywhere}
+/* Keep configuration columns readable inside the existing scroll wrapper. */
+@media(max-width:640px){.tw:has(+.practice-form)>.tbl{display:table;min-width:30rem}}
