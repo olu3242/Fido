@@ -464,6 +464,11 @@ body{font-size:var(--fido-text-body);line-height:var(--fido-leading)}
   .main,.side,.card,.kpi,.signin .hero,.personas button,.tbl.rt tr{padding-inline:var(--fido-gutter)}
   .signin .hero h1{font-size:var(--fido-text-title)}
   .main,.side,.chip,.personas button{overflow-wrap:anywhere}
+  .wsbar{display:grid;grid-template-columns:9px minmax(0,1fr);gap:4px 8px;border-radius:12px}
+  .wsbar span{grid-column:1/-1;border:0;padding:0}
+  .search label.sr{position:static;display:block;width:auto;height:auto;clip:auto;overflow:visible;font-size:var(--fido-text-label);margin-bottom:4px}
+  .search input::placeholder{color:transparent}
+  .main select{padding-inline:4px;text-overflow:ellipsis}
   .row>*,.ch-a,.pa-filter,.pa-filter label,.btn,.stack>*,.chip{min-width:0;max-width:100%}
   .pa-filter label,.pa-log li{flex-wrap:wrap}
   .pa-modes,.pa-checks-list li,.tbl.mt tr{grid-template-columns:minmax(0,1fr)}
