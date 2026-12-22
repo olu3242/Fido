@@ -13,3 +13,7 @@
 .fido-guide-note{font:12px/1.45 var(--sans);padding:0 15px 12px;color:var(--muted)}
 @media(max-width:500px){.fido-guide-launch{right:12px;bottom:12px}.fido-guide{right:8px;bottom:76px;width:calc(100vw - 16px);max-height:calc(100dvh - 95px)}}
 @media(prefers-reduced-motion:reduce){.fido-guide,.fido-guide-launch{transition:none}}
+
+/* The landing section default adds large vertical padding; reset inside the widget. */
+.fido-guide{padding:0}
+.fido-guide .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
