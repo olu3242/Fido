@@ -426,3 +426,33 @@ test('waitlist form registers through a real browser, keyboard-reachable, on a p
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('B28 refreshed tour matches the current homepage and preserves deep interactive demos', async () => {
+  const { page, errors } = await open({ width: 1280, height: 800 });
+  assert.equal(await page.locator('link[href="/assets/tour-refresh.css"]').count(), 1);
+  assert.equal(await page.locator('#latest .release-card').count(), 3);
+  assert.deepEqual(await page.locator('#latest .release-card a').evaluateAll(els => els.map(a => a.getAttribute('href'))),
+    ['/app/command', '/app/tasks', '/#fido-guide-launch']);
+  assert.equal(await page.locator('#latest .release-card .st').count(), 3, 'release cards indicate gated availability');
+  assert.match(await page.locator('.hero .hcopy').innerText(), /Practice Command Center/);
+  assert.equal(await page.locator('.hero .cta a[href="/request-demo"]').count(), 1);
+  assert.equal(await page.locator('.life-tab').count(), 6);
+  assert.equal(await page.locator('.role-tab').count(), 7);
+  assert.equal(await page.locator('#car').count(), 1);
+  assert.equal(await page.locator('#agent-list').count() > 0, true);
+  for (const href of ['/assets/tour-refresh.css', '/request-demo', '/privacy', '/terms']) {
+    assert.equal((await page.request.get(BASE + href)).status(), 200, href);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('B28 tour refresh fits mobile with accessible links and preserved navigation', async () => {
+  const { page, errors } = await open({ width: 390, height: 844 }, { reducedMotion: 'reduce' });
+  assert.equal(await page.locator('#latest .release-card').count(), 3);
+  assert.equal(await page.locator('#menu').isVisible(), true);
+  assert.equal(await page.locator('#latest .release-card').first().isVisible(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

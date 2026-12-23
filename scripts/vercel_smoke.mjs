@@ -25,6 +25,30 @@ await check('readyz ok', async () => (await (await fetch(base + '/readyz')).json
 await check('landing 200', async () => (await fetch(base + '/')).status === 200);
 await check('preserved tour 200', async () => (await fetch(base + '/tour')).status === 200);
 await check('demo conversion form 200', async () => { const r = await fetch(base + '/request-demo'); return r.status === 200 && (await r.text()).includes('name="privacy"'); });
+// Check the final function bundle, not just repository source: legal pages were once
+// omitted from Vercel output and caused ENOENT 500s on deployed previews.
+for (const route of ['/privacy', '/terms']) {
+  await check(route + ' 200 and review-only disclosure', async () => {
+    const r = await fetch(base + route);
+    const text = await r.text();
+    return r.status === 200
+      && /<meta name="robots" content="noindex,nofollow">/.test(text)
+      && /Not yet legally approved or effective\./.test(text)
+      && /Draft for review/.test(text);
+  });
+  await check('POST ' + route + ' is 405', async () =>
+    (await fetch(base + route, { method: 'POST' })).status === 405);
+}
+await check('legal stylesheet included in build output', async () => {
+  const stylesheet = readFileSync(join(import.meta.dirname, '../.vercel/output/static/assets/legal-review.css'), 'utf8');
+  return stylesheet.includes('--navy:#13233F') && stylesheet.includes(':focus-visible');
+});
+await check('demo form links to legal drafts and warns against confidential cases', async () => {
+  const r = await fetch(base + '/request-demo');
+  const text = await r.text();
+  return r.status === 200 && text.includes('href="/privacy"')
+    && text.includes('href="/terms"') && text.includes('confidential case details');
+});
 await check('sign-in page 200', async () => (await fetch(base + '/app/sign-in')).status === 200);
 await check('cron without secret 401', async () => (await fetch(base + '/cron/tick')).status === 401);
 await check('cron drain ok', async () => (await (await fetch(base + '/cron/tick', { headers: { authorization: 'Bearer ' + process.env.CRON_SECRET } })).json()).ok === true);
