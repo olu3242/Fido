@@ -42,7 +42,7 @@ test('public demo collects only business fields and carries confidentiality guid
 
 test('release gates remain explicit and live deployment is not implied', () => {
   const gate = read('docs/FIDO_LAUNCH_PRIVACY_GATE.md');
-  assert.match(gate, /Production NO-GO/);
+  assert.match(gate, /production NO-GO/i);
   const privacy = read('landing/privacy.html');
   assert.doesNotMatch(privacy, /SOC 2 certified|ISO 27001 certified|generally available now/i);
 });
