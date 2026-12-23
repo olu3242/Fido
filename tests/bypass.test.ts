@@ -68,6 +68,8 @@ test('no request value is spliced into SQL: every interpolation in a query strin
     "def.columns.map((c, i) => `${ds.cols[c].sql} as c${i}`).join(', ')", 'ds.from', "where.length ? ' where ' + where.join(' and ') : ''", 'ds.order', 'MAX_ROWS + 1',  // report builder: fixed dataset fragments, values bound as $n
     'col', 'live',  // waitlist analytics: literal column names and a fixed FROM clause
     "where.length ? 'where ' + where.join(' and ') : ''",  // matter list: fixed predicates, values bound as $n
+    // Literal fragments from workspaces/read.ts only. Recipient, selection and matter IDs stay bound.
+    'visibleNotification', 'noticeLabel', 'portalTimelineSignIns',
   ]);
   const walk = (d: string): string[] => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : p.endsWith('.ts') ? [p] : []; });
   const found = new Map<string, string>();

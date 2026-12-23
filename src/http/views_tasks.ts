@@ -23,7 +23,7 @@ function scopeSwitch(d: TaskOverview) {
 
 /** Completed tasks per day, last 14 days. Columns are anchored to the baseline; every column carries its
  *  value as a tooltip (hover and keyboard focus) and the same numbers are in the table below. */
-function throughput(series: { day: string; n: number }[]): Html {
+export function throughput(series: { day: string; n: number }[]): Html {
   const max = Math.max(1, ...series.map(s => s.n)), total = series.reduce((a, s) => a + s.n, 0);
   return html`<figure class="tk-chart" aria-labelledby="tk-thr-t">
     <figcaption id="tk-thr-t" class="sr">Tasks completed per day, last 14 days: ${total} in total</figcaption>

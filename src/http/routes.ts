@@ -24,7 +24,12 @@ import * as P from '../portal/portal.ts';
 import * as VP from './views_portal.ts';
 import * as AR from '../agents/runtime.ts';
 import { agentsView } from './views_agents.ts';
-import { taskOverview } from '../workspaces/tasks.ts';
+import { taskOverview, canUse as canUseOverview } from '../workspaces/tasks.ts';
+import { canUseCommand, commandWork } from '../workspaces/command.ts';
+import { commandActivity } from '../workspaces/command_activity.ts';
+import { commandOptions, performCommand } from './command_actions.ts';
+import { coordinator, type Coordinator } from '../agents/coordinator.ts';
+import { commandView, commandError } from './views_command.ts';
 import { taskOverviewView } from './views_tasks.ts';
 
 type Back = (to: string, e?: unknown, ok?: string) => void;
@@ -76,6 +81,36 @@ export async function opsContext(q: Q, matterId: string): Promise<OpsCtx> {
 export const extraRoutes = {
   async get(c: any, auth: any, view: View): Promise<boolean> {
     const path: string = c.url.pathname;
+    if (path === '/app/command') {
+      const { session, actor, csrf } = auth;
+      if (!canUseCommand(actor)) {
+        view('Not available', VIEWS.forbiddenView('Active staff access is required.'), undefined, 403);
+        return true;
+      }
+      const params: URLSearchParams = c.url.searchParams;
+      try {
+        const data = await R.inSession(c.db, session, async q => {
+          const current = await R.loadActor(q, actor.id);
+          if (!current || current.firmId !== actor.firmId) throw new R.Forbidden('Active staff access is required.');
+          const work = await commandWork(q, current, Number(params.get('days')));
+          const options = await commandOptions(q, current, work.priorities);
+          const feed = await commandActivity(q, current);
+          const analytics = canUseOverview(current) ? await taskOverview(q, current) : null;
+          return { work, options, feed, analytics };
+        });
+        // A coordinator failure must leave manual work available, even after a SQL error.
+        const ai = await R.inSession(c.db, session, q => coordinator(q, actor))
+          .catch((): Coordinator => ({ mode: 'unavailable', recommendations: [] }));
+        view('Command Center', commandView({ ...data, ai, csrf, params }), 'command');
+      } catch (e) {
+        if (e instanceof R.Forbidden) view('Not available', VIEWS.forbiddenView('Active staff access is required.'), undefined, 403);
+        else {
+          console.error('Command Center read failed', (e as Error).name);
+          view('Command Center', commandError(), 'command', 503);
+        }
+      }
+      return true;
+    }
     if (path === '/app/notifications') {
       const items = await R.inSession(c.db, auth.session, q => R.inbox(q, auth.actor));
       view('Notifications', VIEWS.inboxView(items, auth.csrf, c.url.searchParams.get('ok') ?? undefined), 'notifications');
@@ -174,6 +209,13 @@ export const extraRoutes = {
     const path: string = c.url.pathname;
     const { session, actor } = auth;
     const idem = f.get('_idem');
+    if (path === '/app/command/action') {
+      try {
+        const ok = await W.inCommand(c.db, session, q => performCommand(q, actor, f));
+        back('/app/command', undefined, ok);
+      } catch (e) { back('/app/command', e); }
+      return true;
+    }
     const run = async (to: string, ok: string, cmd: string, fn: (q: Q) => Promise<unknown>) => {
       try { await W.inCommand(c.db, session, q => W.once(q, idem ? `${cmd}:${idem}` : null, cmd, actor.id, () => fn(q))); back(to, undefined, ok); }
       catch (e) { back(to, e); }

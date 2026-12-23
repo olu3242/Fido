@@ -25,6 +25,7 @@ import { mockIdentity, mockProviderAllowed, oidcConfig, oidcFinish, oidcStart, t
 import { otpauthUri } from '../auth/totp.ts';
 import { checkFormToken, formToken, hashToken, hmac, safeEqual, seal, unseal } from '../core/secrets.ts';
 import * as R from '../workspaces/read.ts';
+import { canUseCommand } from '../workspaces/command.ts';
 import * as V from './views.ts';
 import * as VA from './views_admin.ts';
 import * as WL from '../platform/waitlist.ts';
@@ -689,7 +690,8 @@ async function mfaRoutes(c: Ctx) {
 
 function render(c: Ctx, a: Auth, title: string, body: Html, active?: string, status = 200, q?: string) {
   const nav: V.NavExtra[] = a.platform ? [{ href: '/app/platform/waitlist', label: 'Early-access pipeline', key: 'waitlist' }, { href: '/app/platform/tenants', label: 'Tenants', key: 'tenants' }, { href: '/app/platform/ops', label: 'Operations', key: 'ops' }, { href: '/app/platform/readiness', label: 'Go-live readiness', key: 'readiness' }, { href: '/docs', label: 'Documentation', key: 'docs' }]
-    : [{ href: '/app/notifications', label: a.actor.unread ? `Notifications (${a.actor.unread} unread)` : 'Notifications', key: 'notifications' },
+    : [...(canUseCommand(a.actor) ? [{ href: '/app/command', label: 'Command Center', key: 'command' }] : []),
+       { href: '/app/notifications', label: a.actor.unread ? `Notifications (${a.actor.unread} unread)` : 'Notifications', key: 'notifications' },
        ...(a.actor.roles.some(r => ['intake', 'manager', 'owner'].includes(r)) ? [{ href: '/app/intake/new', label: 'New inquiry', key: 'intake-new' }, { href: '/app/intake/public', label: 'Public intake', key: 'intake-public' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'finance', 'lawyer', 'paralegal', 'manager'].includes(r)) ? [{ href: '/app/billing', label: 'Billing', key: 'billing' }] : []),
        ...(a.actor.roles.some(r => ['owner', 'manager', 'lawyer'].includes(r)) ? [{ href: '/app/tasks', label: 'Task overview', key: 'tasks' }] : []),
@@ -749,7 +751,7 @@ async function getRoutes(c: Ctx, auth: Auth) {
 
   // A firm still in onboarding lands its owner or manager on the setup checklist.
   if ((path === '/app' || path === '/app/') && auth.onboarding && actor.roles.some(r => r === 'owner' || r === 'manager')) return redirect(res, '/app/admin');
-  if (path === '/app' || path === '/app/') return redirect(res, actor.workspaces.length ? `/app/w/${actor.workspaces[0]}` : actor.roles.length ? '/app/matters' : '/app/admin');
+  if (path === '/app' || path === '/app/') return redirect(res, canUseCommand(actor) ? '/app/command' : actor.roles.length ? '/app/matters' : '/app/admin');
   if (path === '/app/admin') {
     if (!actor.roles.some(r => r === 'owner' || r === 'manager')) return view('Not available', V.forbiddenView('Administration is for owners and practice managers.'), undefined, 403);
     const o = await R.inSession(c.db, session, q => F.overview(q, actor));

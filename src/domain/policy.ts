@@ -15,6 +15,10 @@ export const WORKSPACES: Record<Workspace, { role: Role; label: string }> = {
 export const workspacesFor = (roles: Role[]): Workspace[] =>
   (Object.keys(WORKSPACES) as Workspace[]).filter(w => roles.includes(WORKSPACES[w].role));
 
+/** Staff-side portal tools and commitments also require full matter access. */
+export const canManagePortal = (a: { roles: readonly Role[] }) =>
+  a.roles.some(r => ['owner', 'manager', 'lawyer', 'paralegal'].includes(r));
+
 export type Assignment = { person_id: string; kind: string; ended_at: string | null };
 export type ActionLike = { kind: string; submitted_by: string | null; proposed_by_agent: string | null; status: string };
 export type PersonRoles = Map<string, Role[]>;
