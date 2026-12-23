@@ -243,6 +243,12 @@ async function publicRoutes(c: Ctx): Promise<boolean> {
   const page = (title: string, body: Html, status = 200) => send(res, status, V.layout({ title, body }));
   if (path === '/early-access' && ['GET', 'HEAD'].includes(req.method ?? '')) { redirect(res, '/request-demo'); return true; }
   if (path === '/' || path === '/index.html') { await landing(c); return true; }
+  if (path === '/privacy' || path === '/terms') {
+    if (!['GET', 'HEAD'].includes(req.method ?? '')) { send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, HEAD' }); return true; }
+    const file = path === '/privacy' ? 'privacy.html' : 'terms.html';
+    await landing(c, file);
+    return true;
+  }
   if (path === '/tour' || path === '/tour/') {
     if (!['GET', 'HEAD'].includes(req.method ?? '')) { send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, HEAD' }); return true; }
     if (path === '/tour/') { redirect(res, '/tour'); return true; }
