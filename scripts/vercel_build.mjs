@@ -28,8 +28,15 @@ cpSync(join(ROOT, 'app'), join(OUT, 'static/app/static'), { recursive: true });
 // Function source.
 for (const d of ['src', 'fixtures', 'db/migrations', 'app', 'docs/center']) cpSync(join(ROOT, d), join(FN, d), { recursive: true });
 mkdirSync(join(FN, 'landing'), { recursive: true });
-cpSync(join(ROOT, 'landing/index.html'), join(FN, 'landing/index.html'));
-cpSync(join(ROOT, 'landing/tour.html'), join(FN, 'landing/tour.html'));
+// Every HTML page served through landing() must be present in the function bundle.
+// Keep this explicit allowlist narrow; never ship internal documentation or visual masters.
+const PUBLIC_HTML = ['index.html', 'tour.html', 'privacy.html', 'terms.html'];
+for (const file of PUBLIC_HTML) {
+  const source = join(ROOT, 'landing', file);
+  if (!existsSync(source)) throw new Error('Missing required public page: ' + file);
+  cpSync(source, join(FN, 'landing', file));
+}
+
 writeFileSync(join(FN, 'package.json'), JSON.stringify({ type: 'module', private: true }));
 writeFileSync(join(FN, 'index.mjs'), "export { default } from './src/vercel.ts';\n");
 writeFileSync(join(FN, 'worker-schedule.json'), JSON.stringify({ schema: 1, ...scheduler }, null, 2));
@@ -46,6 +53,10 @@ const deps = execFileSync(npmCommand, [...npmArgs, 'ls', '--omit=dev', '--all', 
 for (const p of deps) cpSync(p, join(FN, relative(ROOT, p)), { recursive: true, dereference: true });
 
 const shipped = [...walk(join(OUT, 'static')), ...walk(FN).filter(p => !relative(FN, p).split(/[/\\]/).includes('node_modules'))].map(p => relative(OUT, p).replaceAll('\\', '/'));
+const expectedPublicFiles = [...PUBLIC_HTML.map(f => 'functions/index.func/landing/' + f),
+  'static/assets/legal-review.css'];
+const missingPublicFiles = expectedPublicFiles.filter(f => !shipped.includes(f));
+if (missingPublicFiles.length) throw new Error('Required public files absent from Vercel bundle: ' + missingPublicFiles.join(', '));
 const bad = shipped.filter(f => FORBIDDEN.some(r => r.test(f)));
 if (bad.length) { console.error(JSON.stringify({ level: 'fatal', msg: 'internal files in build output', bad })); process.exit(1); }
 
