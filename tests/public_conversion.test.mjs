@@ -54,9 +54,15 @@ test('home navigation, footer destinations and unavailable legal labels are trut
     if (href.startsWith('#')) assert.equal(await page.locator(href).count(), 1, href);
     else assert.equal((await page.request.get(new URL(href, base).href)).status(), 200, href);
   }
-  assert.equal(await page.locator('footer [data-state="unavailable"]').count(), 2);
-  assert.equal(await page.locator('footer [data-state="unavailable"] a').count(), 0);
-  assert.match(await page.locator('footer').innerText(), /Privacy notice[\s\S]*not yet published[\s\S]*Terms of service/);
+  assert.equal(await page.locator('footer [data-state="unavailable"]').count(), 0);
+  for (const legal of ['privacy', 'terms']) {
+    assert.equal(await page.locator('footer a[href="/' + legal + '"]').count(), 1);
+    const response = await page.request.get(base + '/' + legal);
+    assert.equal(response.status(), 200);
+    const text = await response.text();
+    assert.match(text, /not yet legally approved or effective/i);
+    assert.match(text, /noindex,nofollow/i);
+  }
   assert.match(await page.locator('footer .footer-intro').innerText(), /pilot stage/i, 'pilot availability is disclosed without opening a FAQ');
   for (const summary of await page.locator('#faq summary').all()) await summary.click();
   const text = await page.locator('main').innerText();
@@ -185,5 +191,24 @@ test('without JavaScript, mobile conversion navigation and native FAQ remain ava
   await page.locator('#faq summary').first().click();
   assert.equal(await page.locator('#faq details').first().getAttribute('open'), '');
   assert.equal(await page.getByRole('link', { name: 'View Tour', exact: true }).getAttribute('href'), '/tour');
+  await page.close();
+});
+
+test('privacy and terms remain explicitly unapproved, non-indexed and linked from public conversion', async () => {
+  const { page, errors } = await open();
+  for (const pathname of ['/privacy', '/terms']) {
+    const response = await page.goto(base + pathname);
+    assert.equal(response.status(), 200);
+    assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex,nofollow');
+    assert.match(await page.locator('.status').innerText(), /not yet legally approved or effective/i);
+    assert.ok(await page.locator('a[href="/request-demo"]').count() >= 1);
+    assert.equal((await page.request.post(base + pathname, { data: 'x=1' })).status(), 405);
+  }
+  await page.goto(base + '/request-demo');
+  assert.ok(await page.locator('a[href="/privacy"]').count() > 0);
+  assert.ok(await page.locator('a[href="/terms"]').count() > 0);
+  assert.match(await page.locator('.privacy-note').innerText(), /not approved legal terms/i);
+  assert.match(await page.locator('.privacy-note').innerText(), /confidential case details/i);
+  assert.deepEqual(errors, []);
   await page.close();
 });
