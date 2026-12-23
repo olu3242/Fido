@@ -40,7 +40,7 @@ h1,h2,h3{line-height:var(--fido-heading-leading);overflow-wrap:break-word}
   .hero-caption,.cta-panel,.principle,.faq-list{overflow-wrap:anywhere}
   .cta-panel .btn{max-width:100%}.footer-grid{grid-template-columns:1fr}
 }
-</style></head><body class="no-js">
+</style><link rel="stylesheet" href="/assets/fido-guide.css"></head><body class="no-js">
 <a class="skip" href="#main">Skip to content</a>
 <header><nav class="wrap topnav" aria-label="Main navigation"><a class="brand" href="/" aria-label="Fido home"><img src="/assets/fido-mark.png" alt="" width="32" height="32"><span>Fido</span></a><button class="menu" id="menu" type="button" aria-controls="links" aria-expanded="false">Menu</button><ul class="navlinks" id="links"><li><a href="#why-fido">Why Fido</a></li><li><a href="#security">Security</a></li><li><a href="#faq">FAQ</a></li><!--app--><li><a class="login" href="/app/sign-in">Log In</a></li><!--/app--><li><a class="navcta" href="/request-demo">Request a Demo</a></li></ul></nav></header>
 <main id="main">
@@ -51,6 +51,17 @@ h1,h2,h3{line-height:var(--fido-heading-leading);overflow-wrap:break-word}
 <section class="final-cta" aria-label="Request a demonstration"><div class="wrap"><div class="cta-panel"><div><h2>A workspace built around your next step.</h2><p>Choose your role and explore the workflow your firm needs.</p></div><a class="btn" href="/request-demo">Request a Demo →</a></div></div></section>
 </main>
 <footer><div class="wrap"><div class="footer-grid"><div class="footer-intro"><a class="brand" href="/" aria-label="Fido home"><img src="/assets/fido-mark.png" width="28" height="28" alt=""><span>Fido</span></a><p>AI-native practice management for small U.S. law firms. Pilot stage.</p></div><nav aria-label="Product"><h2>Product</h2><ul><li><a href="/tour">Product Tour</a></li><li><a href="/request-demo">Request a Demo</a></li><li><a href="/docs">Documentation</a></li><!--app--><li><a href="/app/sign-in">Log In</a></li><!--/app--></ul></nav><nav aria-label="Company"><h2>Company</h2><ul><li><a href="#why-fido">Why Fido</a></li><li><a href="#security">Security &amp; Governance</a></li><li><a href="#faq">FAQ</a></li><li><a href="/request-demo">Contact the Team</a></li></ul></nav><div><h2>Legal</h2><ul><li class="unavailable" data-state="unavailable">Privacy notice<small>In development · not yet published</small></li><li class="unavailable" data-state="unavailable">Terms of service<small>In development · not yet published</small></li><li>Do not submit client or confidential case information in a demo request.</li></ul></div></div><div class="legal"><span>Fido private preview · Not legal advice</span><span>Tour examples use sample data; photos are representative, not depictions of Fido customers or staff. Live financial and legal operations remain unavailable.</span></div></div></footer>
+
+<!-- Public Fido product guide: no private matter access and no external model calls. -->
+<button id="fido-guide-launch" class="fido-guide-launch" type="button" aria-expanded="false" aria-controls="fido-guide"><img src="/assets/fido-mark.png" width="24" height="24" alt=""><span>Ask Fido</span></button>
+<section id="fido-guide" class="fido-guide" role="dialog" aria-label="Ask Fido product guide" hidden>
+  <div class="fido-guide-header"><img src="/assets/fido-mark.png" width="30" height="30" alt=""><div><strong>Ask Fido</strong><small>Product guide · Pilot preview</small></div><button type="button" id="fido-guide-close" class="fido-guide-close" aria-label="Close Ask Fido">×</button></div>
+  <div id="fido-guide-log" class="fido-guide-log" aria-live="polite" aria-relevant="additions text"></div>
+  <div id="fido-guide-suggestions" class="fido-guide-suggestions" role="group" aria-label="Suggested product questions"><button type="button" data-question="What can Fido do?">Features</button><button type="button" data-question="How does AI work?">Governed AI</button><button type="button" data-question="Which practice types?">Practice types</button><button type="button" data-question="How can I request a demo?">Book a demo</button></div>
+  <form id="fido-guide-form" class="fido-guide-form"><label for="fido-guide-input" class="sr-only">Ask about Fido</label><input id="fido-guide-input" name="question" type="text" maxlength="240" autocomplete="off" placeholder="Ask about Fido..." required><button type="submit">Send</button></form>
+  <p class="fido-guide-note">General Fido product guidance only. No legal advice. Do not share client, case or account information. Answers use approved site content, not live AI.</p>
+</section>
+<script src="/assets/fido-guide.js" defer></script>
 <script>
 document.body.classList.remove('no-js');
 const menu=document.getElementById('menu'),links=document.getElementById('links');
