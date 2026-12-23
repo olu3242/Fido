@@ -1,8 +1,14 @@
 # B28 hosted acceptance execution matrix — operator handoff
 
-**Status:** BLOCKED pending approved synthetic hosted accounts and protected-browser execution. This matrix is not an executed test report.
+**Status (2026-12-23):** Engineering CI green, canonical staging assigned, but **authenticated hosted acceptance BLOCKED** pending approved synthetic accounts and protected-browser execution. This matrix is not a claim that hosted role or practice tests ran.
 
-**Immutable preview at baseline:** `https://fido-staging-f7d5s747t-eduradiusllc.vercel.app` (commit `f4336319c3a68fa05bcb6358b9a517557e4e7bc9`, deployment `dpl_8xdjADHiWDthLJbS7g4WzHZhFknj`). Re-check against latest exact head prior to execution.
+**Current canonical staging:** `https://fido-staging-mu.vercel.app`, verified via Vercel Alias API to deployment `dpl_6mjyzJM7cfcW7wxPAAfj1GSqck5W`, immutable URL `https://fido-staging-1t9hb6h0t-eduradiusllc.vercel.app`, commit `f50d4f9af2a290e9bec52e95095454a39f48f22c`, Vercel state READY, project `prj_XS4jNpIEFEVS5OwAR7MB23onAyxi`. Alias reassigned from `dpl_DDRv653gft6DGFtWqUSZLJ1EZxoz` without promoting production.
+
+**Exact-head GitHub CI evidence:** 12/12 completed-success checks; 541/541 app/browser tests and 441/441 PostgreSQL tests passed; 16/16 Vercel packaged-function smoke checks passed (including `/privacy`, `/terms`, disclosure and CSS packaging). These are **not** hosted HTTP or authenticated browser acceptance results.
+
+**Runtime monitoring evidence:** Vercel log query for errors/fatals on the canonical deployment over the latest available 50-minute window returned no matching logs; aggregated project runtime errors for the inspected hour returned none. Limited observation windows and no known authenticated traffic mean absence of logs is not a pass.
+
+**Access boundary:** Protected preview browser execution requires an approved authenticated Vercel session (e.g. same-project short-lived trusted-source identity), followed separately by Fido/Supabase synthetic account + MFA. Never disable protection, export long-lived secrets or reuse the real owner's MFA. Current connected tools do not supply an approved interactive authenticated browser/session, so P0 hosted tests remain BLOCKED.
 
 ## Preconditions
 
