@@ -61,6 +61,10 @@ test('open as client (demo): the matter team opens the portal as an invited clie
   assert.equal(ok.status, 303);
   const client = ok.headers.get('set-cookie')!.split(';')[0];
   const home = await (await get('/portal', client)).text();
+  assert.doesNotMatch(home, /href="\/app\/command"/);
+  const staff = await get('/app/command', client);
+  assert.equal(staff.status, 303);
+  assert.match(staff.headers.get('location')!, /^\/app\/sign-in\?continue=/);
   assert.match(home, /M-1004/);
   assert.match(home, /Okoro will update/);
   assert.equal((await accept(token)).status, 400, 'the link works once');

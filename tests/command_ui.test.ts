@@ -5,12 +5,15 @@ import type { AddressInfo } from 'node:net';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { as, firm, matter, person, world, type World } from './helpers.ts';
+import { as, firm, legacyPractice, matter, person, world, type World } from './helpers.ts';
 import { audit } from './layout.ts';
 import { createApp } from '../src/http/server.ts';
 import { safeDestination } from '../src/auth/continuation.ts';
 import { commandView, commandError } from '../src/http/views_command.ts';
 import { createTask } from '../src/workflow/commands.ts';
+import { uploadDocument } from '../src/workflow/ops.ts';
+import { evaluateAll, runOnce } from '../src/agents/runtime.ts';
+import { mockModel } from '../src/agents/model.ts';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -26,7 +29,7 @@ before(async () => {
 after(async () => { server?.close(); await w?.db.close(); });
 async function login(key: string, tenant = 'juniper') {
   const res = await fetch(base + '/app/sign-in', { method: 'POST', redirect: 'manual',
-    headers: { origin: base }, body: new URLSearchParams({ person: person(key), firm: firm(tenant) }) });
+    headers: { origin: base }, body: new URLSearchParams({ person: person(key), firm: tenant ? firm(tenant) : '' }) });
   assert.equal(res.status, 303);
   return res.headers.get('set-cookie')!.split(';')[0];
 }
@@ -37,6 +40,9 @@ test('staff home, continuation allowlist, specialty links, restricted matters an
     assert.equal(safeDestination(target), null);
   const guest = await fetch(base + '/app/command?days=30', { redirect: 'manual' });
   assert.match(guest.headers.get('location')!, /^\/app\/sign-in\?continue=/);
+  const platform = await fetch(base + '/app/command', { headers: { cookie: await login('morgan', '') } });
+  assert.equal(platform.status, 404);
+  assert.doesNotMatch(await platform.text(), /cc-item|href="\/app\/command"|M-100/);
   for (const key of ['dana', 'priya', 'sam', 'lee', 'ortega', 'ava', 'rosa', 'jordan', 'hank']) {
     const headers = { cookie: await login(key, key === 'hank' ? 'cedar' : 'juniper') };
     const home = await fetch(base + '/app', { headers, redirect: 'manual' });
@@ -88,13 +94,16 @@ test('Chromium desktop, mobile, browser zoom, keyboard controls, loading, chart 
     await page.goto(base + '/app/command');
     assert.equal(await page.locator('.tk-chart').innerHTML(), chart);
     await page.evaluate(require('axe-core').source);
-    for (const zoom of [1, 2]) {
+    async function setZoom(zoom: number) {
       await worker.evaluate(async (z: number) => {
         const browser = (globalThis as any).chrome;
         const [tab] = await browser.tabs.query({ active: true });
         await browser.tabs.setZoom(tab.id, z);
       }, zoom);
       await page.waitForFunction((z: number) => devicePixelRatio === z, zoom);
+    }
+    for (const zoom of [1, 2]) {
+      await setZoom(zoom);
       for (const width of [1440, 1024, 768, 375, 320]) {
         await page.setViewportSize({ width, height: 960 });
         await page.evaluate(() => {
@@ -103,10 +112,6 @@ test('Chromium desktop, mobile, browser zoom, keyboard controls, loading, chart 
         });
         await page.waitForFunction((z: number) => devicePixelRatio === z, zoom);
         await page.screenshot({ path: join(output, `command-${width}-${zoom}.png`) });
-        if (width === 320 && zoom === 2) {
-          await page.locator('.cc-item').first().evaluate((element: Element) => element.scrollIntoView());
-          await page.screenshot({ path: join(output, 'priority-320-2.png') });
-        }
         const normal = await audit(page);
         await page.evaluate(() => { document.querySelectorAll('details').forEach(d => d.open = true); });
         const expanded = await audit(page);
@@ -157,9 +162,11 @@ test('Chromium desktop, mobile, browser zoom, keyboard controls, loading, chart 
     assert.ok(await page.locator('#cc-loading').isHidden(), 'a local fragment leaves the current page usable');
     await page.getByRole('link', { name: 'Firm Activity' }).click();
     assert.match(page.url(), /days=14&view=activity/);
+    // Chromium's screenshot clipping uses device coordinates for a scrolled, zoomed tab.
+    // Keep all zoomed viewport images above, then restore 1:1 for element captures.
+    await setZoom(1);
     for (const id of ['activity', 'upcoming']) {
-      await page.locator('#' + id).evaluate((element: Element) => element.scrollIntoView());
-      await page.screenshot({ path: join(output, id + '.png') });
+      await page.locator('#' + id).screenshot({ path: join(output, id + '.png') });
     }
     await page.goto(base + '/app/command#work-task-' + id);
     const complete = page.locator(`#work-task-${id}`).getByRole('button', { name: /Complete task/ });
@@ -168,6 +175,15 @@ test('Chromium desktop, mobile, browser zoom, keyboard controls, loading, chart 
     await page.waitForURL(/\/app\/command\?ok=/);
     assert.equal(await page.locator('#work-task-' + id).count(), 0);
     assert.equal(await page.locator('.okmsg').count(), 1);
+    await legacyPractice(w);
+    await evaluateAll(w.db);
+    await as(w, 'lee', (q, a) => uploadDocument(q, w.blobs, a, matter('m1004'), {
+      filename: 'Synthetic notice.txt', contentType: 'text/plain', bytes: Buffer.from('Sample notice. Respond by 2027-02-16.')
+    }, {}));
+    await runOnce(w.db, w.blobs, { model: mockModel, noBackoff: true });
+    await page.goto(base + '/app/command');
+    assert.ok(await page.locator('.cc-agent a[href*="#proposal-"]').count());
+    await page.locator('.cc-agent').screenshot({ path: join(output, 'proposals.png') });
     for (const row of layouts) {
       const clean = { overlaps: [], slivers: [], states: 0, overflow: false };
       assert.deepEqual(row.normal, clean, JSON.stringify(row));
