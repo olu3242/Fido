@@ -52,7 +52,8 @@ footer{padding-top:58px}
   .hero.hx{padding:60px 0 66px}
   .hero.hx .wrap{grid-template-columns:1fr;min-height:0;gap:24px}
   .hero.hx .hcopy{max-width:660px}
-  .hero.hx .hbg{position:relative;inset:auto;width:100%;max-width:none;height:300px;grid-row:2;z-index:0;margin:4px 0 0}
+  .hero.hx .hbg{position:absolute;inset:0;width:100%;max-width:none;height:100%;z-index:-1;margin:0;opacity:.48;border-radius:0;box-shadow:none}
+  .hero.hx .hbg::after{background:linear-gradient(90deg,#13233fe8,#13233fa8),linear-gradient(180deg,#13233f44,#13233fe8)}
   .hero.hx .hbg img{object-position:center 28%}
   .tour-release .release-grid{grid-template-columns:1fr 1fr}
 }
@@ -62,7 +63,7 @@ footer{padding-top:58px}
   header nav ul{top:70px}
   .hero.hx{padding:46px 0 52px}
   .hero.hx h1{font-size:clamp(39px,10vw,52px)}
-  .hero.hx .hbg{height:230px}
+  .hero.hx .hbg{height:100%}
   .hero.hx .badges{display:flex;flex-direction:column;align-items:flex-start}
   .hero.hx .badges li{width:auto}
   .tour-release{padding:38px 0}
