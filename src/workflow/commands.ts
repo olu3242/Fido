@@ -8,6 +8,7 @@ import type { BlobStore } from '../storage/blob.ts';
 import { Forbidden, inSession, type Actor, type Session } from '../workspaces/read.ts';
 import { actionHash, canonical, evidenceHash, sha256, type EvidenceRef } from '../core/ids.ts';
 import { eligibleReviewers, deadlineConfirmers, type Assignment, type PersonRoles, type Role } from '../domain/policy.ts';
+import { localDay } from '../domain/work_date.ts';
 import * as Practice from '../practice/data.ts';
 
 export class Invalid extends Error { status = 400; }
@@ -455,7 +456,7 @@ export async function confirmDeadline(q: Q, a: Actor, deadlineId: string, decisi
 }
 
 /** A lawyer records an already-performed verified deadline; this never verifies a candidate. */
-export async function completeDeadline(q: Q, a: Actor, deadlineId: string, expectedRevision: number, note: string): Promise<void> {
+export async function completeDeadline(q: Q, a: Actor, deadlineId: string, expectedRevision: number, note: string, expectedVersion?: string): Promise<void> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(deadlineId)) throw new Forbidden('Deadline not available.');
   const [visible] = await q.query(`select matter_id from deadlines where id = $1`, [deadlineId]);
   if (!visible) throw new Forbidden('Deadline not available.');
@@ -464,12 +465,15 @@ export async function completeDeadline(q: Q, a: Actor, deadlineId: string, expec
   const [m] = await q.query(`select m.*, f.environment from matters m join firms f on f.id = m.firm_id
     where m.id = $1 and can_see_matter(m.id) for no key update of m`, [visible.matter_id]);
   if (!m) throw new Forbidden('Matter not available.');
-  const [d] = await q.query(`select *, due_on::text due_on from deadlines where id = $1 and matter_id = $2 for update`, [deadlineId, m.id]);
+  const [d] = await q.query(`select *, due_on::text due_on, xmin::text row_version from deadlines where id = $1 and matter_id = $2 for update`, [deadlineId, m.id]);
   if (!d) throw new Forbidden('Deadline not available.');
   if (!deadlineConfirmers(await assignments(q, m.id), await roleMap(q)).includes(a.id))
     throw new Forbidden('Only an assigned lawyer on the matter completes deadlines.');
+  if (expectedVersion !== undefined && expectedVersion !== d.row_version) throw new Conflict('The deadline changed. Refresh and review its current details.');
   if (['closed', 'retention', 'declined'].includes(m.stage)) throw new Conflict('Reopen the matter before completing a deadline.');
   if (d.status !== 'verified') throw new Conflict('Only a verified deadline can be completed.');
+  if (!d.verified_by || !d.verified_at || !localDay(new Date(), d.timezone))
+    throw new Conflict('Review the lawyer verification and time zone before recording completion.');
   const reason = note.trim();
   if (reason.length < 10 || reason.length > 1000) throw new Invalid('Record a completion note of 10–1000 characters.');
   if (!Number.isInteger(expectedRevision) || expectedRevision < 0) throw new Invalid('Review the deadline source revision.');

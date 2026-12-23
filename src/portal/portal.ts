@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Db, Q } from '../db/client.ts';
 import { hashToken, token } from '../core/secrets.ts';
+import { canManagePortal } from '../domain/policy.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
 import { Conflict, Invalid, Stale, audit, matterRow } from '../workflow/commands.ts';
 import type { Message } from '../platform/email.ts';
@@ -28,7 +29,7 @@ export async function entitled(q: Q, feature: string) {
   if (!ok) throw new Conflict(`Your plan does not include ${feature === 'portal' ? 'the client portal' : feature}, or the subscription is not in good standing.`);
 }
 async function staffOn(q: Q, a: Actor, matterId: string) {
-  if (!has(a, 'lawyer', 'paralegal', 'owner', 'manager')) throw new Forbidden('Client portal access is managed by the matter team.');
+  if (!canManagePortal(a)) throw new Forbidden('Client portal access is managed by the matter team.');
   return matterRow(q, matterId);  // can_see_matter: restricted matters need membership on the wall
 }
 async function issueToken(q: Q, accountId: string, purpose: 'invitation' | 'sign_in', minutes: number) {

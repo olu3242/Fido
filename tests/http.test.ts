@@ -49,9 +49,10 @@ test('sign-in refuses cross-origin posts and unknown personas', async () => {
   assert.equal(wrongFirm.status, 400);
 });
 
-test('owner lands on owner dashboard; cannot open other workspaces or the restricted matter', async () => {
+test('owner lands on Command Center and retains the same workspace and restricted matter boundaries', async () => {
   const c = await signIn('dana');
-  assert.equal((await get('/app', c)).headers.get('location'), '/app/w/owner');
+  assert.equal((await get('/app', c)).headers.get('location'), '/app/command');
+  assert.equal((await get('/app/command', c)).status, 200);
   const dash = await (await get('/app/w/owner', c)).text();
   assert.match(dash, /Restricted matters \(no access\)/);
   assert.doesNotMatch(dash, /Whitaker/);

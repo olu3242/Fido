@@ -36,7 +36,7 @@ jobs:
       - name: Test roles (owner may create databases and the request login role)
         run: psql "postgres://postgres:ci-only-password@localhost:5432/postgres" -c "create role fido_owner login password 'ci-only-password' createdb createrole"
       - name: Browser for landing and accessibility tests
-        run: npm i --no-save playwright && npx playwright install --with-deps chromium
+        run: npm i --no-save playwright axe-core && npx playwright install --with-deps chromium
       - name: Tests (all files; PG paths active)
         run: node --test --test-timeout=180000 tests/*.test.*
         timeout-minutes: 12
@@ -76,6 +76,8 @@ jobs:
             dist/b23-b24/test-evidence/*.json
             dist/b23-b24/practice-ui/*.png
             dist/b23-b24/practice-ui/layout.json
+            dist/b27/*.png
+            dist/b27/layout.json
           if-no-files-found: error
           retention-days: 30
 

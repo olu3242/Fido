@@ -1,0 +1,212 @@
+[
+  {
+    "width": 1440,
+    "zoom": 1,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 1440,
+      "ordered": true
+    }
+  },
+  {
+    "width": 1024,
+    "zoom": 1,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 1024,
+      "ordered": true
+    }
+  },
+  {
+    "width": 768,
+    "zoom": 1,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 768,
+      "ordered": true
+    }
+  },
+  {
+    "width": 375,
+    "zoom": 1,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 375,
+      "ordered": true
+    }
+  },
+  {
+    "width": 320,
+    "zoom": 1,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 320,
+      "ordered": true
+    }
+  },
+  {
+    "width": 1440,
+    "zoom": 2,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 720,
+      "ordered": true
+    }
+  },
+  {
+    "width": 1024,
+    "zoom": 2,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 512,
+      "ordered": true
+    }
+  },
+  {
+    "width": 768,
+    "zoom": 2,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 384,
+      "ordered": true
+    }
+  },
+  {
+    "width": 375,
+    "zoom": 2,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 187,
+      "ordered": true
+    }
+  },
+  {
+    "width": 320,
+    "zoom": 2,
+    "normal": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "expanded": {
+      "overlaps": [],
+      "slivers": [],
+      "states": 0,
+      "overflow": false
+    },
+    "violations": [],
+    "geometry": {
+      "width": 160,
+      "ordered": true
+    }
+  }
+]

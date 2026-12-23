@@ -13,7 +13,7 @@ const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const UUID_VALUE = new RegExp('^' + UUID + '$');
 const PRACTICES = '/app/admin/practices';
 // Enumerate existing GET destinations. Auth, MFA, logout and command endpoints cannot become loops.
-const FIXED = new Set(['/app', '/app/tasks', '/app/notifications', '/app/matters', '/app/search',
+const FIXED = new Set(['/app', '/app/command', '/app/tasks', '/app/notifications', '/app/matters', '/app/search',
   '/app/admin', PRACTICES, '/app/admin/workflows', '/app/admin/plan', '/app/admin/policies', '/app/admin/clauses',
   '/app/platform/personas', '/app/platform/waitlist', '/app/platform/ops', '/app/platform/readiness',
   '/app/platform/tenants', '/app/portal', '/app/trust', '/app/trust/export.csv', '/app/billing',
@@ -37,7 +37,11 @@ export function safeDestination(value: unknown): string | null {
   const params = new URLSearchParams(split < 0 ? '' : value.slice(split + 1)), canonical = new URLSearchParams();
   for (const [key, val] of params) {
     if (canonical.has(key) || /[\u0000-\u001f\u007f\\]/.test(val)) return null;
-    if (path === PRACTICES) {
+    if (path === '/app/command') {
+      if (!(key === 'days' && ['7', '14', '30'].includes(val) || key === 'view' && ['alerts', 'activity'].includes(val))) return null;
+      canonical.set(key, val);
+    }
+    else if (path === PRACTICES) {
       if (!['template', 'compare'].includes(key) || !UUID_VALUE.test(val)) return null;
       canonical.set(key, val);
     }

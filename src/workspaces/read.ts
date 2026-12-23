@@ -31,7 +31,7 @@ export async function loadActor(q: Q, personId: string): Promise<Actor | null> {
      where p.id = $1`, [personId]);
   if (!p) return null;
   const roles = (await q.query<{ role: Role }>(`select role from role_grants where person_id = $1 and revoked_at is null order by role`, [personId])).map(r => r.role);
-  const [{ n: unread }] = await q.query<{ n: number }>(`select count(*)::int n from notifications where recipient_id = $1 and status = 'pending'`, [personId]);
+  const [{ n: unread }] = await q.query<{ n: number }>(`select count(*)::int n from notifications n where ${visibleNotification} and n.status = 'pending'`, [personId]);
   return {
     id: p.id, name: p.display_name, title: p.title, firmId: p.firm_id, firmName: p.firm_name, environment: p.environment,
     agentsPaused: !!p.agents_paused_at, roles, workspaces: workspacesFor(roles), notifications: p.routine_notifications ?? 'digest', unread: Number(unread),
@@ -327,11 +327,8 @@ export async function matterWorkspace(q: Q, matterId: string) {
   const timeline = (await q.query(`select * from (
       select id, action, subject_type, actor_person, actor_agent, data, at from audit_events where matter_id = $1
       union all
-      select e.id, e.action, e.subject_type, e.actor_person, e.actor_agent, e.data || jsonb_build_object('client', a.email), e.at
-        from audit_events e join portal_accounts a on a.id::text = e.subject_id
-       where e.matter_id is null and e.action = 'portal.signed_in' and e.subject_type = 'portal_account'
-         and exists (select 1 from portal_grants g where g.account_id = a.id and g.matter_id = $1
-                      and g.granted_at <= e.at and (g.revoked_at is null or g.revoked_at > e.at))) t
+      select distinct e.id, e.action, e.subject_type, e.actor_person, e.actor_agent, e.data || jsonb_build_object('client', a.email), e.at
+        ${portalTimelineSignIns} and g.matter_id = $1) t
      order by at desc, id desc`, [matterId]))
     .map(e => ({ ...e, actor: e.actor_person ? nm.get(e.actor_person) ?? 'Former member' : e.action === 'portal.signed_in' ? 'the client (portal)' : e.actor_agent, detail: describe(e.data, docTitles) }) as Row);
   const [{ person_id }] = await q.query(`select app_person() person_id`);
@@ -353,17 +350,51 @@ function describe(data: Record<string, unknown> | null, docTitles: Map<string, s
   }).filter(Boolean).join(' · ');
 }
 
+// Shared with the command feed. A portal sign-in belongs only to matters granted at that instant.
+export const portalTimelineSignIns = `from audit_events e
+  join portal_accounts a on a.id::text = e.subject_id and a.firm_id = e.firm_id
+  join portal_grants g on g.account_id = a.id and g.firm_id = e.firm_id
+    and g.granted_at <= e.at and (g.revoked_at is null or g.revoked_at > e.at)
+  where e.firm_id = app_firm() and e.matter_id is null and e.action = 'portal.signed_in' and e.subject_type = 'portal_account'`;
+
 // ---------- in-app notifications ----------
+// Apply the same current wall to the badge, the inbox and mark-read. RLS on notifications
+// checks the recipient but does not itself recheck matter permission after revocation.
+const visibleNotification = `n.firm_id = app_firm() and n.recipient_id = app_person() and n.recipient_id = $1
+  and (n.matter_id is null or can_see_matter(n.matter_id))
+  and exists (select 1 from role_grants r join memberships ms on ms.firm_id = r.firm_id and ms.person_id = r.person_id
+    where r.firm_id = n.firm_id and r.person_id = n.recipient_id and r.revoked_at is null and ms.status = 'active'
+      and (n.body not like 'Client portal:%' and n.body not like 'Escalation: Client waiting%' or r.role in ('owner','manager','lawyer','paralegal'))
+      and (n.body not like 'A payment dispute was opened.%' or r.role = 'finance'))`;
+
+// Never forward user-authored task, deadline or client text to a preview.
+const noticeLabel = `case
+  when n.body like 'Client portal: new client message%' then 'New client message'
+  when n.body like 'Client portal: client file to review%' then 'Client file to review'
+  when n.body like 'Client portal: appointment request%' then 'Client appointment requested'
+  when n.body like 'Escalation: Candidate deadline unverified%' then 'Candidate awaiting verification'
+  when n.body like 'Escalation: Approval waiting%' then 'Approval waiting'
+  when n.body like 'Escalation: Task overdue%' then 'Overdue task'
+  when n.body like 'Escalation: Client waiting%' then 'Client waiting for a response'
+  when n.body like 'Reminder:%' then 'Deadline reminder'
+  when n.body like 'Conflict search on another matter%' then 'Conflict review needed'
+  when n.body = 'A task was assigned to you.' then 'Task assigned to you'
+  when n.body like 'A payment dispute was opened.%' then 'Review payment dispute in billing'
+  else 'New notification' end`;
+
 /** The caller's own notifications (RLS policy 'recipient'); restricted matters stay hidden if access ended since. */
-export async function inbox(q: Q, actor: Actor) {
-  return q.query(`select n.id, n.body, n.urgent, n.status, n.created_at, n.matter_id, m.number
-      from notifications n left join matters m on m.id = n.matter_id
-     where n.recipient_id = $1 and (n.matter_id is null or can_see_matter(n.matter_id)) order by n.status = 'pending' desc, n.created_at desc limit 50`, [actor.id]);
+export async function inbox(q: Q, actor: Actor, preview = false) {
+  return q.query(`select n.id, case when m.restricted or $2::boolean then ${noticeLabel} else n.body end body,
+        n.urgent, n.status, n.created_at, n.matter_id, case when not m.restricted then m.number end number,
+        count(*) filter (where n.status = 'pending') over ()::int unread
+      from notifications n left join matters m on m.id = n.matter_id and m.firm_id = n.firm_id
+     where ${visibleNotification} and (not $2 or n.status = 'pending')
+     order by n.status = 'pending' desc, ($2 and n.urgent) desc, n.created_at desc, n.id desc limit 50`, [actor.id, preview]);
 }
 /** Marks the caller's pending notifications read (one, or all). Returns how many changed. */
 export async function markInboxRead(q: Q, actor: Actor, id?: string) {
-  const r = await q.query(`update notifications set status = 'delivered', delivered_at = now(), status_reason = 'read in app'
-     where recipient_id = $1 and status = 'pending' and ($2::uuid is null or id = $2::uuid) returning id`, [actor.id, id ?? null]);
+  const r = await q.query(`update notifications n set status = 'delivered', delivered_at = now(), status_reason = 'read in app'
+     where ${visibleNotification} and n.status = 'pending' and ($2::uuid is null or n.id = $2::uuid) returning n.id`, [actor.id, id ?? null]);
   return r.length;
 }
 

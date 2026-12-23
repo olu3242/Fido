@@ -36,19 +36,23 @@ export function layout(o: { title: string; actor?: Actor; active?: string; body:
 <title>${o.title} · Fido</title><link rel="icon" href="${mark}"><meta name="theme-color" content="#13233F">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Text&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/app/static/app.css"></head><body class="${a ? 'app' : 'bare'}${theme ? ` ws r-${theme}` : ''}" ${ws ? raw(`data-ws="${ws}"`) : ''}>
+<link rel="stylesheet" href="/app/static/app.css">
+${o.active === 'command' ? html`<link rel="stylesheet" href="/app/static/command.css"><script defer src="/app/static/command.js"></script>` : ''}
+</head><body class="${a ? 'app' : 'bare'}${theme ? ` ws r-${theme}` : ''}" ${ws ? raw(`data-ws="${ws}"`) : ''}>
 <a class="skip" href="#main">Skip to content</a>
 ${a ? html`<aside class="side" aria-label="Workspace navigation">
   <a class="brand" href="/app"><img src="${mark}" alt="">Fido</a>
   <div class="who"><strong>${a.name}</strong><small>${a.title ?? ''} · ${a.firmName}</small>
     <div class="chips">${a.roles.length ? a.roles.map(r => roleChip(r)) : roleChip('platform')}</div>
     <span class="demo">${o.badge ?? 'Private demo session'}</span></div>
-  <nav><ul>
+  ${o.active === 'command' ? html`<button type="button" class="cc-menu" aria-controls="workspace-nav workspace-exit" aria-expanded="true" hidden>Workspace menu</button>` : ''}
+  <nav id="workspace-nav"><ul>
+    ${o.nav?.filter(n => n.key === 'command').map(n => html`<li><a href="${n.href}" ${o.active === n.key ? raw('aria-current="page"') : ''}>${n.label}</a></li>`)}
     ${a.workspaces.map((w: Workspace) => html`<li><a class="wsl r-${w}" href="/app/w/${w}" ${o.active === w ? raw('aria-current="page"') : ''}><i aria-hidden="true"></i>${WORKSPACES[w].label}</a></li>`)}
     ${a.firmId ? html`<li><a href="/app/matters" ${o.active === 'matters' ? raw('aria-current="page"') : ''}>Matters</a></li>` : ''}
-    ${(o.nav ?? []).map(n => html`<li><a href="${n.href}" ${o.active === n.key ? raw('aria-current="page"') : ''}>${n.label}</a></li>`)}
+    ${o.nav?.filter(n => n.key !== 'command').map(n => html`<li><a href="${n.href}" ${o.active === n.key ? raw('aria-current="page"') : ''}>${n.label}</a></li>`)}
   </ul></nav>
-  <form method="post" action="/app/sign-out" class="out"><button>Sign out</button></form>
+  <form method="post" action="/app/sign-out" class="out" id="workspace-exit"><button>Sign out</button></form>
   ${a.agentsPaused ? html`<p class="paused">Agents paused by owner</p>` : ''}
 </aside>` : ''}
 <main id="main" class="main">
@@ -259,7 +263,7 @@ export function matterView(w: any, panel?: Html) {
 }
 
 export function inboxView(items: any[], csrf: string, ok?: string) {
-  const pending = items.filter(i => i.status === 'pending').length;
+  const pending = items[0]?.unread ?? items.filter(i => i.status === 'pending').length;
   const markAll = html`<form method="post" action="/app/notifications/read"><input type="hidden" name="_csrf" value="${csrf}"><button class="btn sm">Mark all read</button></form>`;
   return page('Notifications', 'Client portal activity, reminders and escalations for you. Only matters you can see appear here.', html`
   ${ok ? html`<p class="ok" role="status">${ok}</p>` : ''}

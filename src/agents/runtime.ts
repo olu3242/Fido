@@ -65,10 +65,10 @@ export async function releaseGate(db: Db): Promise<Set<string>> {
 }
 
 /** Dispatch permission can be withdrawn while a job or proposal waits for a person/model. */
-async function hasCurrentRelease(q: Q, key: string): Promise<boolean> {
+async function hasCurrentRelease(q: Q, key: string, forEffect = true): Promise<boolean> {
   // Shared through publication/effect commit; authoritative registry/evaluation writes take
   // the exclusive lock. A newer failure cannot slip between this check and its effect.
-  await q.query(`select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, [`fido:agent-release:${key}`]);
+  if (forEffect) await q.query(`select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, [`fido:agent-release:${key}`]);
   const a = agentByKey(key);
   if (!a?.evals.length) return false;
   const rows = await q.query(`select distinct on (e.case_key) e.case_key, e.passed from agent_evals e
@@ -400,6 +400,32 @@ export function startWorker(db: Db, blobs: BlobStore, everyMs = 2000) {
 export async function reviewQueue(q: Q, a: Actor) {
   return q.query(`select p.*, m.number matter from agent_proposals p left join matters m on m.id = p.matter_id where p.status = 'proposed' and p.reviewer_roles && $1::text[] order by p.created_at`, [a.roles]);
 }
+/** Read-only previews and decisions check the same sources. Only execution takes effect locks. */
+export async function proposalIssue(q: Q, p: Awaited<ReturnType<typeof reviewQueue>>[number], lock = false): Promise<string | null> {
+  if (!await hasCurrentRelease(q, p.agent_key, lock)) return 'the agent release gate no longer passes';
+  const [origin] = await q.query(`select payload->'event'->>'topic' topic,payload->'event'->>'subjectId' subject_id from jobs where id=$1`, [p.job_id]);
+  const practice = await PracticePolicy.policy(q, p.agent_key, p.matter_id, origin?.topic);
+  if (!practice.allowed) return 'the practice no longer permits this agent or trigger';
+  const projectPractice=p.agent_key==='migration'?await PracticePolicy.projectPolicy(q,origin?.subject_id,origin?.topic,lock):null;
+  if(projectPractice&&!projectPractice.allowed)return 'the selected project practice no longer permits migration assistance';
+  const priorTools = await q.query(`select distinct c.tool from agent_tool_calls c join agent_runs r on r.id=c.run_id where r.job_id=$1 and c.allowed`, [p.job_id]);
+  if (priorTools.some(c => !practice.tools.includes(c.tool)||projectPractice&&!projectPractice.tools.includes(c.tool))) return 'the practice no longer permits a tool used by this proposal';
+  const currentPractice = await PracticePolicy.snapshot(q, p.matter_id,p.agent_key,origin?.topic,origin?.subject_id);
+  if (!PracticePolicy.sameSnapshot(p.payload._practice_context ?? null, currentPractice)) return 'practice configuration or data changed';
+  if ((practice.requireEvidence||projectPractice?.requireEvidence) && !p.evidence.length) return 'the practice requires current source evidence';
+  const [agent] = await q.query(`select version from agents where key = $1`, [p.agent_key]);
+  if (!agent || agent.version !== p.agent_version) return 'the agent version changed';
+  if (p.matter_id) {
+    const [m] = await q.query(`select restricted from matters where id = $1${lock ? ' for update' : ''}`, [p.matter_id]);
+    if (!m || m.restricted) return 'the matter is no longer available to agents';
+  }
+  for (const e of p.evidence as { document_id: string; revision: number }[]) {
+    const [d] = await q.query(`select matter_id,current_revision, purged_at from documents where id = $1${lock ? ' for share' : ''}`, [e.document_id]);
+    if (!d || d.matter_id!==p.matter_id || d.purged_at || d.current_revision !== e.revision) return 'its source document is outside the matter, unavailable or has a newer revision';
+  }
+  return null;
+}
+
 /** Approve executes the deterministic command as the approving person; the agent's provenance is recorded. */
 export async function decide(q: Q, a: Actor, blobs: BlobStore, proposalId: string, decision: 'approve' | 'reject', expectedHash: string, note = ''): Promise<{ receipt: any; message?: Message | null }> {
   if(!['approve','reject'].includes(decision)) throw new Invalid('Choose approve or reject.');
@@ -428,27 +454,8 @@ export async function decide(q: Q, a: Actor, blobs: BlobStore, proposalId: strin
     throw new Stale(`This proposal is out of date: ${why}.`);
   };
   if (!fa || fa.revoked_at || !fa.enabled) await invalidate('the agent was revoked');
-  if (!await hasCurrentRelease(q, p.agent_key)) await invalidate('the agent release gate no longer passes');
-  const [origin] = await q.query(`select payload->'event'->>'topic' topic,payload->'event'->>'subjectId' subject_id from jobs where id=$1`, [p.job_id]);
-  const practice = await PracticePolicy.policy(q, p.agent_key, p.matter_id, origin?.topic);
-  if (!practice.allowed) await invalidate('the practice no longer permits this agent or trigger');
-  const projectPractice=p.agent_key==='migration'?await PracticePolicy.projectPolicy(q,origin?.subject_id,origin?.topic,true):null;
-  if(projectPractice&&!projectPractice.allowed)await invalidate('the selected project practice no longer permits migration assistance');
-  const priorTools = await q.query(`select distinct c.tool from agent_tool_calls c join agent_runs r on r.id=c.run_id where r.job_id=$1 and c.allowed`, [p.job_id]);
-  if (priorTools.some(c => !practice.tools.includes(c.tool)||projectPractice&&!projectPractice.tools.includes(c.tool))) await invalidate('the practice no longer permits a tool used by this proposal');
-  const currentPractice = await PracticePolicy.snapshot(q, p.matter_id,p.agent_key,origin?.topic,origin?.subject_id);
-  if (!PracticePolicy.sameSnapshot(p.payload._practice_context ?? null, currentPractice)) await invalidate('practice configuration or data changed');
-  if ((practice.requireEvidence||projectPractice?.requireEvidence) && !p.evidence.length) await invalidate('the practice requires current source evidence');
-  const [agent] = await q.query(`select version from agents where key = $1`, [p.agent_key]);
-  if (!agent || agent.version !== p.agent_version) await invalidate('the agent version changed');
-  if (p.matter_id) {
-    const [m] = await q.query(`select restricted from matters where id = $1 for update`, [p.matter_id]);
-    if (!m || m.restricted) await invalidate('the matter is no longer available to agents');
-  }
-  for (const e of p.evidence as { document_id: string; revision: number }[]) {
-    const [d] = await q.query(`select matter_id,current_revision, purged_at from documents where id = $1 for share`, [e.document_id]);
-    if (!d || d.matter_id!==p.matter_id || d.purged_at || d.current_revision !== e.revision) await invalidate('its source document is outside the matter, unavailable or has a newer revision');
-  }
+  const issue = await proposalIssue(q, p, true);
+  if (issue) await invalidate(issue);
   if (!EXECUTABLE.includes(p.kind) && !['conflict_summary', 'document_summary', 'compliance_flag', 'insight', 'mapping_suggestion', 'onboarding_checklist'].includes(p.kind)) throw new Invalid('Unknown proposal kind.');
   await q.query(`update agent_proposals set status = 'approved', decided_by = $2, decided_hash = $3, decided_at = now() where id = $1`, [proposalId, a.id, p.proposal_hash]);
   const x = p.payload;

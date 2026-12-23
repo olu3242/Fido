@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 const k = (csrf: string) => html`<input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="_idem" value="${randomUUID()}">`;
 const f = (action: string, csrf: string, body: Html | string, button: string, cls = 'inl') => html`<form method="post" action="${action}" class="${cls}">${k(csrf)}${body}<button class="btn">${button}</button></form>`;
-const KIND: Record<string, string> = { route_inquiry: 'Route inquiry', conflict_summary: 'Conflict summary', draft_engagement: 'Draft engagement agreement', create_tasks: 'Create tasks', candidate_deadline: 'Candidate deadline',
+export const KIND: Record<string, string> = { route_inquiry: 'Route inquiry', conflict_summary: 'Conflict summary', draft_engagement: 'Draft engagement agreement', create_tasks: 'Create tasks', candidate_deadline: 'Candidate deadline',
   document_summary: 'Document summary', draft_invoice: 'Draft invoice', earned_fee_transfer: 'Propose earned-fee transfer', reply_draft: 'Reply to client', compliance_flag: 'Closeout blockers', insight: 'Insight', mapping_suggestion: 'Migration review', onboarding_checklist: 'Setup steps' };
 const usd = (micros: number | string) => '$' + (Number(micros) / 1e6).toFixed(4);
 
@@ -12,7 +12,7 @@ export function agentsView(s: { queue: any[]; o: any; paused: boolean }, me: { r
   const owner = me.roles.includes('owner'), mgr = owner || me.roles.includes('manager');
   const head = html`<header class="ph"><h1>Agents</h1><p class="hint">Agents propose; people decide; commands execute. Every proposal shows its evidence and rationale, and approval binds to the exact proposal. Model: <b>mock</b> (deterministic rules, no AI provider configured).</p></header>
     ${msg ? html`<p class="okmsg" role="status">${msg}</p>` : ''}${err ? html`<p class="err" role="alert">${err}</p>` : ''}${s.paused ? html`<p class="paused" role="status">Agents are paused for this firm. Queued work waits; nothing executes. The manual workflow is unaffected.</p>` : ''}`;
-  const queue = html`<section class="card"><h2>For your review</h2>${s.queue.length ? html`<ul class="list">${s.queue.map((p: any) => html`<li>
+  const queue = html`<section class="card"><h2>For your review</h2>${s.queue.length ? html`<ul class="list">${s.queue.map((p: any) => html`<li id="proposal-${p.id}">
       <b>${KIND[p.kind] ?? p.kind}</b> · ${p.matter ?? 'firm-wide'} <small>${p.agent_key} agent v${p.agent_version}</small>
       ${p.flags.length ? html`<p class="err" role="note">Flag: ${p.flags.join(', ').replace(/_/g, ' ')}. The source text contained instruction-like content; it was treated as data.</p>` : ''}
       <p>${p.rationale}</p>
