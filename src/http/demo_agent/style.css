@@ -5,3 +5,7 @@
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.progress-track span{transition:none}}
 
 .checkbox-row{display:flex;align-items:center;gap:10px;font-size:12px!important;line-height:1.4}.checkbox-row input{accent-color:#3447aa}
+
+/* B31: honor reduced motion and keyboard focus on return from configuration cards. */
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto!important}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+#studio:focus,#demo-main:focus,#studio-title:focus{outline:3px solid var(--amber);outline-offset:4px}
