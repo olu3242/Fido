@@ -45,7 +45,7 @@ const fmap=new Map(FEATURES.map(f=>[f[0],f]));let step=0,timer=null;
 for(const r of ROLES){let o=document.createElement('option');o.value=r[0];o.textContent=r[1];role.append(o);
  const card=document.createElement('article');card.className='coverage-card';
  const h=document.createElement('h3');h.textContent=r[1];const p=document.createElement('p');p.textContent='Scope: '+r[2].map(id=>fmap.get(id)[1]).join(', ');
- const b=document.createElement('button');b.type='button';b.textContent='Configure persona';b.addEventListener('click',()=>{role.value=r[0];updateRole();$('studio').scrollIntoView({block:'start',behavior:'auto'})});card.append(h,p,b);$('coverage-grid').append(card);
+ const b=document.createElement('button');b.type='button';b.textContent='Configure persona';b.addEventListener('click',()=>{role.value=r[0];updateRole();$('studio').scrollIntoView({block:'start',behavior:'auto'});$('studio-title').setAttribute('tabindex','-1');$('studio-title').focus({preventScroll:true})});card.append(h,p,b);$('coverage-grid').append(card);
 }
 function stop(){if(timer!==null){clearInterval(timer);timer=null}$('run').disabled=false}
 function currentRole(){return ROLES.find(r=>r[0]===role.value)||ROLES[0]}
