@@ -2,7 +2,7 @@
 // App code only gets a Q inside tx(): every such transaction runs as role fido_app with
 // tenant context set, so RLS is always in force. `admin` bypasses RLS and is reserved for
 // migrations, seeding and the demo sign-in directory.
-import { supabaseTargetProblems } from './supabase_target.ts';
+import { pinnedPgConfig, supabaseTargetProblems } from './supabase_target.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -51,9 +51,11 @@ export async function openPg(url: string, appUrl?: string): Promise<Db> {
   // transaction pooler. Tenant context uses set_config(..., true) inside each transaction, so it never
   // leaks between pooled sessions, and no named prepared statements are used.
   const serverless = !!process.env.VERCEL;
-  const pool = new pgmod.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? (serverless ? 3 : 10)),
+  const ref = process.env.FIDO_SUPABASE_DB_REF;
+  const pgConfig = (value: string) => ref ? pinnedPgConfig(value, ref) : { connectionString: value };
+  const pool = new pgmod.Pool({ ...pgConfig(url), max: Number(process.env.PG_POOL_MAX ?? (serverless ? 3 : 10)),
     idleTimeoutMillis: serverless ? 10_000 : 30_000, connectionTimeoutMillis: 10_000 });
-  const appPool = appUrl ? new pgmod.Pool({ connectionString: appUrl, max: Number(process.env.PG_POOL_MAX ?? (serverless ? 3 : 10)),
+  const appPool = appUrl ? new pgmod.Pool({ ...pgConfig(appUrl), max: Number(process.env.PG_POOL_MAX ?? (serverless ? 3 : 10)),
     idleTimeoutMillis: serverless ? 10_000 : 30_000, connectionTimeoutMillis: 10_000 }) : pool;
   const wrap = (c: { query: (s: string, p?: unknown[]) => Promise<{ rows: unknown[] }> }): Q => ({
     query: async <T extends Row>(s: string, p?: unknown[]) => (await c.query(s, p as any[])).rows as T[],

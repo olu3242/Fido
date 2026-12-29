@@ -48,3 +48,21 @@ Once deployed, open **Sign in → First time here? Set up your invited account**
 If the email is confirmed but the callback opens in another browser or its authorization code expires, return to **Sign in** with your password. If the email verification link itself expires before confirmation, ask the Supabase project administrator to resend the account confirmation. If an account already exists, use its current password; account recovery is managed by that administrator. Fido does not keep a separate password.
 
 If validation reports HTTP 401/403, verify the public key and selected Supabase account. HTTP 526 or another server error means Auth is unavailable; restore the project's availability or HTTPS configuration in Supabase and retry. The script stops before saving or uploading when its provider check fails.
+
+## PostgreSQL TLS in a pinned Supabase deployment
+
+For a deployment with `FIDO_SUPABASE_DB_REF`, Fido uses explicit driver
+settings and verifies the server chain and hostname against the official
+Supabase production PostgreSQL CA from Database Settings, shipped at
+`src/db/certs/supabase-prod-ca-2021.crt`. Both server and RLS pool connections
+use this policy. The official certificate is public, not a credential.
+
+Certificate origin: https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt
+SHA-256 fingerprint: `80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`.
+
+Use the verified Supabase pooler URL ending in `/postgres?sslmode=verify-full`;
+existing `sslmode=require` URLs also receive strict verification. Query
+parameters that override the validated endpoint, user or TLS policy are rejected.
+Never bypass validation using `rejectUnauthorized: false` or
+`NODE_TLS_REJECT_UNAUTHORIZED=0`. Rotate the CA only after validating it against
+Supabase's official certificate source, then rerun Preview certification.

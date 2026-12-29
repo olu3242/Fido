@@ -1,3 +1,4 @@
+import { X509Certificate } from 'node:crypto';
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -6,7 +7,7 @@ import * as F from '../src/admin/firm.ts';
 import * as WT from '../src/workflow/templates.ts';
 import { isJurisdiction, isWorkflowJurisdiction, US_JURISDICTIONS, validTimezone } from '../src/domain/reference_data.ts';
 import { jurisdictionPicklist, timezonePicklist } from '../src/http/reference_fields.ts';
-import { supabaseTargetProblems } from '../src/db/supabase_target.ts';
+import { pinnedPgConfig, supabaseTargetProblems } from '../src/db/supabase_target.ts';
 import { adminView } from '../src/http/views_admin.ts';
 
 let w: World;
@@ -68,4 +69,26 @@ test('Supabase target pin refuses Neon, another Supabase project, or an owner re
   assert.ok(supabaseTargetProblems({...env,DATABASE_URL:'postgresql://owner:synthetic@legacy.neon.tech/postgres'}).length);
   assert.ok(supabaseTargetProblems({...env,DATABASE_APP_URL:url}).length);
   assert.ok(supabaseTargetProblems({...env,DATABASE_APP_URL:env.DATABASE_APP_URL.replace(ref,'zzzzzzzzzzzzzzzzzzzz')}).length);
+});
+
+test('pinned Supabase TLS uses the official CA and rejects query overrides or weaker SSL', () => {
+  const ref='abcdefghijklmnopqrst', base='postgresql://fido_admin.'+ref+':synthetic@aws-0-us-east-1.pooler.supabase.com:6543/postgres';
+  for (const suffix of ['', '?sslmode=require', '?sslmode=verify-full']) {
+    const config=pinnedPgConfig(base+suffix,ref);
+    assert.equal(config.host,'aws-0-us-east-1.pooler.supabase.com');
+    assert.equal(config.port,6543);
+    assert.equal(config.user,'fido_admin.'+ref);
+    assert.equal(config.connectionString,undefined);
+    const ssl=config.ssl as { ca: string; rejectUnauthorized: boolean; checkServerIdentity?: unknown };
+    assert.equal(ssl.rejectUnauthorized,true);
+    assert.equal(ssl.checkServerIdentity,undefined);
+    assert.match(ssl.ca,/BEGIN CERTIFICATE/);
+    const ca = new X509Certificate(ssl.ca);
+    assert.ok(ca.ca);
+    assert.equal(ca.fingerprint256,'80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA');
+    assert.ok(ca.verify(ca.publicKey));
+  }
+  for (const suffix of ['?sslmode=disable','?sslmode=no-verify','?sslmode=verify-ca','?ssl=false','?host=untrusted.example','?user=postgres','?port=1234','?sslrootcert=/etc/passwd','?sslmode=require&sslmode=no-verify','?uselibpqcompat=true']) {
+    assert.throws(()=>pinnedPgConfig(base+suffix,ref),/Invalid pinned Supabase/);
+  }
 });
