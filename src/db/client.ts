@@ -2,6 +2,7 @@
 // App code only gets a Q inside tx(): every such transaction runs as role fido_app with
 // tenant context set, so RLS is always in force. `admin` bypasses RLS and is reserved for
 // migrations, seeding and the demo sign-in directory.
+import { supabaseTargetProblems } from './supabase_target.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -83,6 +84,8 @@ export async function openPg(url: string, appUrl?: string): Promise<Db> {
 
 /** DATABASE_URL → PostgreSQL; otherwise embedded PGlite (in-memory, or FIDO_PGLITE_DIR). */
 export function openDb(): Promise<Db> {
+  const problems = supabaseTargetProblems(process.env);
+  if (problems.length) throw new Error(problems.join('; '));
   const url = process.env.DATABASE_URL;
   return url ? openPg(url, process.env.DATABASE_APP_URL || undefined) : openPglite(process.env.FIDO_PGLITE_DIR || undefined);
 }

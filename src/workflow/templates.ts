@@ -2,6 +2,7 @@
 // strictly; a firm owner other than the author publishes; published versions are immutable
 // (database guard) and each matter keeps the version it started on. Stage application runs in
 // the database (014_workflow_templates.sql) whichever command moves the stage.
+import { isWorkflowJurisdiction, validTimezone } from '../domain/reference_data.ts';
 import type { Q } from '../db/client.ts';
 import { canonical, sha256 } from '../core/ids.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
@@ -37,7 +38,7 @@ const only = (o: object, keys: string[], what: string) => { for (const k of Obje
 export function validateDefinition(d: any): TemplateDefinition {
   if (!d || typeof d !== 'object' || Array.isArray(d)) fail('definition must be an object');
   only(d, ['stages', 'timezone', 'billing', 'approvals', 'ai_agents', 'exceptions', 'jurisdiction_policy', 'practice'], 'definition');
-  if (typeof d.timezone !== 'string' || !/^[A-Za-z_]+\/[A-Za-z_]+$/.test(d.timezone)) fail('timezone must be an IANA name such as America/Chicago');
+  if (!validTimezone(d.timezone)) fail('timezone must be an IANA name such as America/Chicago');
   if (!Array.isArray(d.stages) || !d.stages.length) fail('at least one stage');
   const keys = new Set<string>(), seenStages = new Set<string>();
   for (const s of d.stages) {
@@ -110,7 +111,7 @@ export async function createDraft(q: Q, a: Actor, v: { key: string; name: string
   admin(a);
   if (!KEY.test(v.key) || v.key.length < 3) throw new Invalid('Template key: lowercase letters, digits and _ (3–41).');
   const def = validateDefinition(v.definition);
-  if (!/^US(-[A-Z]{2})?$/.test(v.jurisdiction)) throw new Invalid('Jurisdiction like US-TX.');
+  if (!isWorkflowJurisdiction(v.jurisdiction)) throw new Invalid('Choose a listed U.S. jurisdiction or nationwide scope.');
   const [pa] = def.practice
     ? await q.query(`select 1 from practice_catalog where key = $1 and status = 'active'`, [v.practiceArea])
     : await q.query(`select 1 from practice_templates where key = $1 and status = 'pilot'`, [v.practiceArea]);

@@ -1,6 +1,7 @@
 // Fido Early Access: public registration (validated, rate-limited, enumeration-safe), email
 // verification, opt-out, and the platform administration queue. Public lead data lives in
 // platform tables and never mixes with firm data.
+import { isJurisdiction } from '../domain/reference_data.ts';
 import { randomUUID } from 'node:crypto';
 import type { Db, Q } from '../db/client.ts';
 import { hashToken, token } from '../core/secrets.ts';
@@ -50,8 +51,8 @@ export function validate(f: URLSearchParams): { ok: true; value: Registration } 
   if (!has(PLATFORMS, platform)) e.push({ field: 'platform', message: 'Choose your current software.' });
   const interests = [...new Set(f.getAll('interests'))];
   if (interests.some(i => !has(INTERESTS, i)) || interests.length > 6) e.push({ field: 'interests', message: 'Choose from the listed interests.' });
-  const jurisdiction = s('jurisdiction', 5).toUpperCase() || null;
-  if (jurisdiction && !/^US-[A-Z]{2}$/.test(jurisdiction)) e.push({ field: 'jurisdiction', message: 'Use a state code like US-IL.' });
+  const jurisdiction = (f.get('jurisdiction') ?? '').trim().toUpperCase() || null;
+  if (jurisdiction && !isJurisdiction(jurisdiction)) e.push({ field: 'jurisdiction', message: 'Choose a listed U.S. jurisdiction.' });
   const area = s('practice_area', 10) || null;
   if (area && !has(AREAS, area)) e.push({ field: 'practice_area', message: 'Choose a listed practice area.' });
   if (f.get('consent') !== 'yes') e.push({ field: 'consent', message: 'Please agree to be contacted about your request.' });

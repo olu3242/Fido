@@ -2,6 +2,8 @@
 // role grants, deactivation, matter staffing and restricted-matter grants. Every command runs
 // inside the caller's RLS transaction; role checks here only ever narrow what RLS allows.
 // Hierarchy (owner, office, practice group) never confers matter access: the wall stays in SQL.
+import { isJurisdiction, validTimezone } from '../domain/reference_data.ts';
+export { validTimezone } from '../domain/reference_data.ts';
 import type { Db, Q } from '../db/client.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
 import { hashToken, token } from '../core/secrets.ts';
@@ -52,16 +54,15 @@ export async function updateFirm(q: Q, a: Actor, v: { name: string; timezone: st
   requireOwner(a);
   const name = v.name.trim();
   if (name.length < 2 || name.length > 160) throw new Invalid('Firm name must be 2–160 characters.');
-  if (!/^US-[A-Z]{2}$/.test(v.jurisdiction)) throw new Invalid('Jurisdiction must look like US-IL.');
+  if (!isJurisdiction(v.jurisdiction)) throw new Invalid('Choose a listed U.S. practice jurisdiction.');
   if (!validTimezone(v.timezone)) throw new Invalid('Unknown timezone.');
   await q.query(`update firms set name = $1, timezone = $2, jurisdiction = $3 where id = app_firm()`, [name, v.timezone, v.jurisdiction]);
   await audit(q, a, 'firm.updated', 'firm', a.firmId, { name, timezone: v.timezone, jurisdiction: v.jurisdiction });
 }
-export const validTimezone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return /\//.test(tz); } catch { return false; } };
 
 export async function addOffice(q: Q, a: Actor, v: { name: string; jurisdiction: string; timezone: string }) {
   requireOwner(a);
-  if (!/^US-[A-Z]{2}$/.test(v.jurisdiction) || !validTimezone(v.timezone) || v.name.trim().length < 2) throw new Invalid('Office needs a name, a US-XX jurisdiction and a timezone.');
+  if (!isJurisdiction(v.jurisdiction) || !validTimezone(v.timezone) || v.name.trim().length < 2) throw new Invalid('Office needs a name, a listed U.S. jurisdiction and a valid timezone.');
   const [{ n }] = await q.query<{ n: number }>(`select count(*)::int n from offices where closed_at is null`);
   const [o] = await q.query(`insert into offices(id, firm_id, name, jurisdiction, timezone, is_primary) values (gen_random_uuid(), app_firm(), $1, $2, $3, $4) returning id`,
     [v.name.trim().slice(0, 120), v.jurisdiction, v.timezone, n === 0]);
@@ -138,7 +139,7 @@ export async function setMatterOffice(q: Q, a: Actor, matterId: string, officeId
 export type SetupStep = { key: string; label: string; need: string; done: boolean; required: boolean; anchor: string };
 export function onboardingSteps(o: { firm: any; offices: any[]; areas: Record<string, boolean>; policy: any; members: any[]; invitations: any[] }): SetupStep[] {
   return [
-    { key: 'jurisdiction', label: 'Set the firm jurisdiction', need: 'jurisdiction', done: !!o.firm.jurisdiction, required: true, anchor: 'profile' },
+    { key: 'jurisdiction', label: 'Set the firm jurisdiction', need: 'jurisdiction', done: isJurisdiction(o.firm.jurisdiction) && validTimezone(o.firm.timezone), required: true, anchor: 'profile' },
     { key: 'office', label: 'Add an office', need: 'an office', done: o.offices.length > 0, required: true, anchor: 'offices' },
     { key: 'area', label: 'Enable a practice area', need: 'a practice area', done: Object.values(o.areas).some(Boolean), required: true, anchor: 'areas' },
     { key: 'policy', label: 'Save the approval policy', need: 'an approval policy', done: !!o.policy, required: true, anchor: 'policy' },

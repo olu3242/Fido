@@ -131,7 +131,7 @@ Current integration baseline: PR #23 `46101147fc978f83d3842c78b67b5b41d2128e35`,
   - The original platform review selected daily 07:17 UTC. That cadence remains unchanged; current Schedules limits, commercial-plan eligibility and any cadence change need review before a pilot commitment.
 - **Database and storage provider:** Supabase was evaluated:
   - It offers PostgreSQL 15+ with RLS, a transaction-mode pooler (Supavisor), private Storage buckets, point-in-time recovery on paid plans, and branches for isolated staging.
-  - Fido needs only plain PostgreSQL. It does not use Supabase Auth, PostgREST or Storage; documents stay in PostgreSQL behind RLS and app-layer encryption. This keeps the provider replaceable (for example Neon).
+  - Fido uses standard PostgreSQL and, as of B33, the owner-selected Supabase provider for the primary database and Auth. Fido does not expose application data via PostgREST or Supabase Storage; documents stay in PostgreSQL behind RLS and app-layer encryption. Legacy Neon staging is not the B33 target.
   - This was a historical vendor evaluation, not a statement that all staging infrastructure is absent. Separate `fido-staging` now has PostgreSQL, a restricted request login and encrypted database storage; `fido` Preview remains ephemeral PGlite. Hosted transaction/recovery and production-provider approval remain separate acceptance.
 - **Consequences:**
   - Document size is limited by the request body and database size. Large-file object storage needs a separate decision.

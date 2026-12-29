@@ -1,6 +1,8 @@
 # Supabase sign-in for Fido staging
 
-Supabase handles account passwords and email confirmation for the selected project, `https://liuysrdrxiksfgneprhs.supabase.co`. Fido keeps its existing Neon database, role approvals, sessions and authenticator MFA.
+Supabase is the owner-approved primary PostgreSQL database and identity provider for Fido. The selected staging project is `https://liuysrdrxiksfgneprhs.supabase.co` (synthetic data only). The previous Neon staging database is legacy and is not the cutover target. Existing role approvals, sessions, authenticator MFA, RLS and application-layer encryption remain unchanged.
+
+The Fido server accesses PostgreSQL directly through the restricted `DATABASE_APP_URL` login and uses a separate privileged `DATABASE_URL` only for migration and explicitly privileged operations. Supabase publishable keys are for Auth only; no application data, privileged functions or database password may be exposed through the browser or Data API. Migration 039 closes API-role access to the dedicated application schema. New database functions require explicit `fido_app` grants where appropriate. Pin the Preview branch with `FIDO_SUPABASE_DB_REF=liuysrdrxiksfgneprhs` and verify both pooler connection strings point to that project. The runtime refuses wrong or shared owner connections when this pin is set. Do not repoint production or the canonical staging alias before acceptance.
 
 From the Fido directory, use PowerShell 7:
 

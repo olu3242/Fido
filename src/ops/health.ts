@@ -1,3 +1,4 @@
+import { supabaseTargetProblems } from '../db/supabase_target.ts';
 // B10 operational readiness: liveness/readiness, request metrics, security events,
 // production preflight and data-integrity verification (used after a restore).
 import { readdirSync } from 'node:fs';
@@ -263,7 +264,7 @@ export const openAlerts = (db: Db) => db.admin.query(`select kind, severity, ope
  *  synthetic data and never against the production database; production needs an explicit approval flag. */
 export function deploymentGuard(env: NodeJS.ProcessEnv = process.env): string[] {
   if (!env.VERCEL) return [];
-  const p: string[] = [];
+  const p: string[] = [...supabaseTargetProblems(env)];
   const venv = env.VERCEL_ENV ?? 'unknown';
   const host = (u?: string) => { try { return u ? new URL(u).hostname : ''; } catch { return '?'; } };
   if (venv === 'production') {

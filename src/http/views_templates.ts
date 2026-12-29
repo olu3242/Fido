@@ -1,4 +1,5 @@
 // B11 workflow template administration: versions, strict JSON definition, two-person publishing.
+import { jurisdictionPicklist } from './reference_fields.ts';
 import { html, type Html } from './html.ts';
 import { randomUUID } from 'node:crypto';
 
@@ -19,7 +20,7 @@ export function templatesView(rows: any[], me: { id: string; owner: boolean }, a
   <section class="card"><h2>New template</h2>${f('/app/admin/workflows/create', csrf, html`<label>Key <input name="key" required pattern="[a-z][a-z0-9_]{2,40}" placeholder="estate_planning"></label>
     <label>Name <input name="name" required minlength="3" maxlength="120"></label>
     <label>Practice area <select name="area">${areas.map(a => html`<option value="${a}">${a}</option>`)}</select></label>
-    <label>Jurisdiction <input name="jurisdiction" required pattern="US(-[A-Z]{2})?" value="US-TX"></label>
+    <label>Jurisdiction ${jurisdictionPicklist(null, true, 'Workflow jurisdiction')}</label>
     <label>Definition (JSON) <textarea name="definition" rows="16" spellcheck="false">${JSON.stringify(starter, null, 2)}</textarea></label>`, 'Create draft', 'stack')}
     <p class="hint">The starting definition is a sample, not legal advice; jurisdiction rules are marked not reviewed until counsel reviews them.</p></section>`;
 }

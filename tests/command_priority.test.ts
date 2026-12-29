@@ -159,8 +159,10 @@ test('three published configurations drive task phases, evidence and visible rel
     immigration: { values: { petitioner: 'Sample', beneficiary: 'Sample' }, phase: 'Evidence', object: 'notices', label: 'Agency notices' },
     civil_litigation: { values: { plaintiff: 'Sample', defendant: 'Sample' }, phase: 'Pleadings', object: 'discovery', label: 'Discovery' },
   };
-  assert.equal(drafts.length, 3);
-  for (const draft of drafts) {
+  assert.equal(drafts.length, 8, 'all practice starter drafts are available');
+  const selected = drafts.filter(draft => Object.hasOwn(scenarios, draft.key));
+  assert.equal(selected.length, 3, 'the original three scenarios remain covered');
+  for (const draft of selected) {
     const scenario = scenarios[draft.key];
     await as(w, 'dana', async (q, a) => {
       await WT.review(q, a, draft.id, draft.hash);

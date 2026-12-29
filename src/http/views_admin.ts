@@ -1,4 +1,6 @@
 // Views for B01: MFA, invitations, firm administration, platform waitlist, early-access pages.
+import { jurisdictionPicklist, timezonePicklist } from './reference_fields.ts';
+import { jurisdictionLabel } from '../domain/reference_data.ts';
 import { html, raw, type Html } from './html.ts';
 import { AREAS, INTERESTS, PLATFORMS, ROLES as LEAD_ROLES, SIZES, DEMO_BOTTLENECKS, DEMO_PERSONAS, ADMIN_TRANSITIONS, STATUSES, MATTERS_EST, DOCS_EST, DATA_KINDS, EXPORT, WINDOWS, qualify } from '../platform/waitlist.ts';
 import { REVIEW_ACTIONS, onboardingSteps } from '../admin/firm.ts';
@@ -77,15 +79,15 @@ export function adminView(o: any, me: { id: string; owner: boolean }, csrf: stri
   <section class="card" id="profile"><h2>Firm profile</h2>
     ${me.owner ? html`<form method="post" action="/app/admin/firm" class="stack">${k(csrf)}
       <label>Name <input name="name" value="${f.name}" required maxlength="160"></label>
-      <label>Jurisdiction <input name="jurisdiction" value="${f.jurisdiction ?? ''}" placeholder="US-IL" pattern="US-[A-Z]{2}" required></label>
-      <label>Timezone <input name="timezone" value="${f.timezone}" required></label><button class="btn">Save profile</button></form>`
-      : html`<p>Jurisdiction ${f.jurisdiction ?? 'not set'} · ${f.timezone}</p>`}
+      <label>Practice jurisdiction ${jurisdictionPicklist(f.jurisdiction)}</label>
+      <label>Timezone ${timezonePicklist(f.timezone)}</label><button class="btn">Save profile</button></form>`
+      : html`<p>Practice jurisdiction ${jurisdictionLabel(f.jurisdiction)} · ${f.timezone}</p>`}
   </section>
   <section class="card" id="offices"><h2>Offices</h2><ul class="plain">${o.offices.map((x: any) => html`<li>${x.name} · ${x.jurisdiction} · ${x.timezone}${x.is_primary ? ' · primary' : ''}</li>`)}</ul>
     ${!o.offices.length ? html`<p class="hint">No offices yet.</p>` : ''}
     <p class="hint">Offices organize people. They never grant access to matters.</p>
     ${me.owner ? html`<form method="post" action="/app/admin/office" class="row">${k(csrf)}<input name="name" placeholder="Office name" required aria-label="Office name">
-      <input name="jurisdiction" placeholder="US-IL" pattern="US-[A-Z]{2}" required aria-label="Office jurisdiction"><input name="timezone" value="${f.timezone}" required aria-label="Office timezone"><button class="btn">Add office</button></form>` : ''}
+      <label>Office jurisdiction ${jurisdictionPicklist(f.jurisdiction, false, 'Office jurisdiction')}</label><label>Office timezone ${timezonePicklist(f.timezone, 'Office timezone')}</label><button class="btn">Add office</button></form>` : ''}
   </section></div>
   <div class="cols">
   <section class="card" id="areas"><h2>Practice areas</h2>
