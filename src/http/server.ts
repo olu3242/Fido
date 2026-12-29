@@ -433,7 +433,15 @@ async function route(c: Ctx) {
   // Reuse the Persona Lab's verified MFA platform controller; fixture sessions are insufficient.
   if (path === '/app/platform/demo-agent' || path.startsWith('/app/platform/demo-agent/')) {
     const lc = await labController(c);
-    if (!lc) return send(res, 403, 'Platform administrator with verified MFA required.', 'text/plain', { 'cache-control': 'no-store' });
+    if (!lc) {
+      // Recover only the page GET through the existing browser-bound continuation.
+      // Never redirect assets or authenticated-but-ineligible accounts into a login loop.
+      if (path === '/app/platform/demo-agent' && req.method === 'GET') {
+        const session = await S.loadSession(c.db, S.readCookie(req.headers.cookie));
+        if (!session && !S.readCookie(req.headers.cookie)) return requestSignIn(c, '/app/sign-in');
+      }
+      return send(res, 403, 'Platform administrator with verified MFA required.', 'text/plain', { 'cache-control': 'no-store' });
+    }
     if (!['GET', 'HEAD'].includes(req.method ?? '')) return send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, HEAD' });
     const files: Record<string, [string, string]> = {
       '/app/platform/demo-agent': ['studio.html', 'text/html; charset=utf-8'],
