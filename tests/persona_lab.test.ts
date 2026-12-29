@@ -380,7 +380,7 @@ test('B29 illustrative agent capability IDs are unique, stable and non-executabl
   assert.equal(matches.length, 12, 'twelve fixed illustrative capability IDs');
   assert.equal(new Set(matches).size, matches.length, 'no reused capability identifiers');
   assert.match(runner, /DEMO_AGENT_IDENTITIES/);
-  assert.doesNotMatch(runner, /\\bfetch\\s*\\(|XMLHttpRequest|navigator\\.sendBeacon/);
+  assert.doesNotMatch(runner, /\bfetch\s*\(|XMLHttpRequest|navigator\.sendBeacon/);
   const html = readFileSync(new URL('../src/http/demo_agent/studio.html', import.meta.url), 'utf8');
   for (const id of ['agent-id', 'agent-key', 'agent-version']) assert.match(html, new RegExp('id="' + id + '"'));
 });
