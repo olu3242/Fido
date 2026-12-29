@@ -343,7 +343,12 @@ test('internal demo agent only serves a verified MFA platform administrator and 
   const cookie = S.sessionCookie(c, false);
   try {
     for (const path of paths) {
-      assert.equal((await run(path)).status, 403, path + ' anonymous');
+      const anonymous = await run(path);
+      if (path === '/app/platform/demo-agent') {
+        assert.equal(anonymous.status, 303, 'anonymous studio page must preserve login continuity');
+        const location = anonymous.headers.get('location') ?? '';
+        assert.match(location, /^\/app\/sign-in\?continue=/);
+      } else assert.equal(anonymous.status, 403, path + ' anonymous');
       assert.equal((await run(path, 'fido_session=forged')).status, 403, path + ' forged');
       const response = await run(path, cookie);
       assert.equal(response.status, 200, path + ' platform MFA');
@@ -383,4 +388,18 @@ test('B29 illustrative agent capability IDs are unique, stable and non-executabl
   assert.doesNotMatch(runner, /\bfetch\s*\(|XMLHttpRequest|navigator\.sendBeacon/);
   const html = readFileSync(new URL('../src/http/demo_agent/studio.html', import.meta.url), 'utf8');
   for (const id of ['agent-id', 'agent-key', 'agent-version']) assert.match(html, new RegExp('id="' + id + '"'));
+});
+
+
+test('B31 Demo Agent accessibility and protected destination continuity contract', () => {
+  const studio = readFileSync(new URL('../src/http/demo_agent/studio.html', import.meta.url), 'utf8');
+  const runner = readFileSync(new URL('../src/http/demo_agent/runner.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/http/demo_agent/style.css', import.meta.url), 'utf8');
+  assert.match(studio, /<main id="demo-main" tabindex="-1">/);
+  assert.match(studio, /id="studio" tabindex="-1"/);
+  assert.match(studio, /id="run-state" role="status" aria-live="polite"/);
+  assert.match(studio, /id="outcome" role="status" hidden/);
+  assert.doesNotMatch(studio, /Simulation only:<\/strong>/);
+  assert.match(runner, /\.focus\(\{preventScroll:true\}\)/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
 });
