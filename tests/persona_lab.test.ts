@@ -354,6 +354,8 @@ test('internal demo agent only serves a verified MFA platform administrator and 
       if (path.endsWith('demo-agent')) assert.match(body, /Internal Platform Administrator Studio/);
       if (path.endsWith('runner.js')) {
         assert.match(body, /manual dry run/);
+        assert.match(body, /FIDO-AGT-INT-001/);
+        assert.match(body, /DEMO_AGENT_IDENTITIES/);
         assert.doesNotMatch(body, /\bfetch\s*\(|XMLHttpRequest|navigator\.sendBeacon/);
       }
     }
@@ -369,4 +371,16 @@ test('internal demo agent only serves a verified MFA platform administrator and 
     await new Promise<void>(resolve => server.close(() => resolve()));
     await L.endController(w.db, c);
   }
+});
+
+
+test('B29 illustrative agent capability IDs are unique, stable and non-executable', async () => {
+  const runner = readFileSync(new URL('../src/http/demo_agent/runner.js', import.meta.url), 'utf8');
+  const matches = [...runner.matchAll(/id:'(FIDO-AGT-[A-Z]{3}-[0-9]{3})'/g)].map(x => x[1]);
+  assert.equal(matches.length, 12, 'twelve fixed illustrative capability IDs');
+  assert.equal(new Set(matches).size, matches.length, 'no reused capability identifiers');
+  assert.match(runner, /DEMO_AGENT_IDENTITIES/);
+  assert.doesNotMatch(runner, /\\bfetch\\s*\\(|XMLHttpRequest|navigator\\.sendBeacon/);
+  const html = readFileSync(new URL('../src/http/demo_agent/studio.html', import.meta.url), 'utf8');
+  for (const id of ['agent-id', 'agent-key', 'agent-version']) assert.match(html, new RegExp('id="' + id + '"'));
 });
