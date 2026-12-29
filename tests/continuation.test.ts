@@ -18,7 +18,7 @@ const session = (who = 'dana', mfa = false) => createSession(w.db,
   { personId: person(who), firmId: firm('juniper'), method: 'mock_idp', mfa });
 
 test('continuation accepts reviewed GET paths and canonical navigation queries only', () => {
-  for (const target of ['/app', '/app/', '/app/tasks', '/app/w/lawyer', '/app/platform/personas?persona=finance',
+  for (const target of ['/app', '/app/', '/app/tasks', '/app/w/lawyer', '/app/platform/personas?persona=finance', '/app/platform/demo-agent',
     '/app/platform/waitlist?status=qualified', '/app/matters/' + matter('m1004'), '/app/documents',
     '/app/tasks?q=two+words', '/app/trust/export.csv?account=sample-account', '/app/calendar.ics']) {
     assert.ok(C.safeDestination(target), target);
@@ -52,7 +52,7 @@ test('continuation rejects redirects, auth/action loops, encoded bypasses and se
     '/app/tasks?q=one&q=two', '/app/tasks?q=%00', '/app/tasks?q=%zz', '/app/tasks?persona=owner',
     '/app/platform/personas?persona=administrator', '/app/auth/supabase/callback', '/app/sign-in',
     '/app/sign-out', '/app/mfa', '/app/firm', '/app/invite', '/app/continue',
-    '/app/platform/personas/switch', '/app/notifications/read', '/app/platform/tenants/status',
+    '/app/platform/personas/switch', '/app/platform/demo-agent/runner.js', '/app/platform/demo-agent/style.css', '/app/notifications/read', '/app/platform/tenants/status',
     '/app/matters/' + matter('m1004') + '/approve']) {
     assert.equal(C.safeDestination(target), null, target);
   }
