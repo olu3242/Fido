@@ -16,6 +16,7 @@ export function personaLabPage(controller: LabController, csrf: string, current?
       <p class="hint">Synthetic workspaces only. One human can explore several fictional people; this does not demonstrate real-person independence. Existing tenant, matter, approval and provider restrictions still apply. Sessions expire within one hour and cannot outlive this platform session.</p>
       <form method="post" action="/app/platform/personas/sign-out"><input type="hidden" name="_csrf" value="${csrf}"><button class="btn">Sign out of platform and all demo personas</button></form>
     </section>${error ? html`<p class="err" role="alert">${error}</p>` : ''}
+    <section class="card" aria-labelledby="demo-agent-admin"><h2 id="demo-agent-admin">Internal Demo Agent Studio</h2><p>Configure manual, synthetic-only feature triggers by persona and practice. No live agents, data writes or external providers run from the Studio. Platform Administrator MFA required.</p><p><a class="btn" href="/app/platform/demo-agent">Open Demo Agent Studio</a></p></section>
     <section aria-labelledby="persona-roles"><h2 id="persona-roles">All eight roles</h2><div class="pa-grid persona-grid">${PERSONAS.filter(p => !p.extra).map(card)}</div></section>
     <section aria-labelledby="persona-people"><h2 id="persona-people">More fictional people and a second firm</h2><p class="hint">Use the separate lawyer assignments and Cedar sample firm to explore scoped workflows.</p><div class="pa-grid persona-grid">${PERSONAS.filter(p => p.extra).map(card)}</div></section>`;
 }
