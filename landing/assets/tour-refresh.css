@@ -1,0 +1,73 @@
+/* B28 Tour Refresh — coherent with the current Fido home. Kept separate from
+   the existing tour's component behavior and responsive/accessible interactions. */
+:root{--tour-radius:22px;--tour-shadow:0 18px 52px rgba(19,35,63,.1)}
+body{background:#f8f6f1}
+.wrap{max-width:1180px;padding-inline:28px}
+header{background:#13233f;border-bottom:1px solid #ffffff24}
+header.scrolled{background:rgba(19,35,63,.97)}
+header nav{min-height:76px;height:auto}
+header .brand{font-size:23px;letter-spacing:-.04em}
+header .brand img{width:32px;height:32px}
+header nav ul a{font-size:14px}
+header nav ul a.mini{border-radius:9px;padding:10px 16px}
+.hero.hx{min-height:0;padding:80px 0 88px;background:radial-gradient(ellipse at 86% 20%,#3447aa65,transparent 55%),#13233f;isolation:isolate}
+.hero.hx .wrap{display:grid;grid-template-columns:1.03fr .97fr;gap:50px;align-items:center;min-height:420px}
+.hero.hx .hcopy{max-width:660px;position:relative;z-index:2}
+.hero.hx .hbg{inset:48px max(28px,calc((100vw - 1180px)/2 + 28px)) 70px auto;width:min(44vw,540px);z-index:-1;border-radius:24px;overflow:hidden;box-shadow:0 26px 66px #07132877}
+.hero.hx .hbg::after{background:linear-gradient(180deg,transparent 55%,#13233f4d)}
+.hero.hx .hbg img{object-position:62% 30%}
+.hero.hx h1{max-width:14ch;font-size:clamp(42px,4.8vw,62px);letter-spacing:-.035em;line-height:1.11}
+.hero.hx p{font-size:17px;line-height:1.75;max-width:53ch;color:#d2daeb}
+.hero.hx .eyebrow2{font-size:12px;letter-spacing:.08em;color:#dce5f8}
+.hero.hx .eyebrow2::before{width:22px}
+.hero.hx .cta{gap:12px;margin-top:25px}
+.hero.hx .btn{border-radius:9px;box-shadow:none}
+.hero.hx .badges{max-width:100%;gap:10px;margin-top:26px}
+.hero.hx .badges li{border:1px solid #ffffff30;border-radius:99px;background:#ffffff12;padding:7px 12px;font-size:12px}
+.hero.hx .badges svg{width:17px;height:17px}
+.hero.hx .wave,.hero.hx .cue{display:none}
+.tour-release{padding:50px 0 54px;background:#fff;border-bottom:1px solid #e8e4dc}
+.tour-release .release-head{display:flex;align-items:end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:22px}
+.tour-release .release-head h2{font-size:clamp(27px,3.5vw,38px);max-width:20ch}
+.tour-release .release-intro{margin:10px 0 0;max-width:68ch;color:var(--muted)}
+.tour-release .release-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.tour-release .release-card{background:var(--paper);padding:24px;border-radius:18px;border:1px solid #dedbd2;min-width:0;display:flex;flex-direction:column;gap:13px;box-shadow:0 6px 20px #13233f08}
+.tour-release .release-icon{height:40px;width:40px;display:grid;place-items:center;border-radius:12px;color:#3447aa;background:#e9edfa}
+.tour-release .release-icon svg{width:21px;height:21px}
+.tour-release .release-card h3{font-family:var(--sans);font-size:19px;font-weight:650;line-height:1.3}
+.tour-release .release-card p{margin:0;color:var(--muted);font-size:14px;line-height:1.65;flex:1}
+.tour-release .release-card a{font-size:14px;font-weight:650;color:var(--indigo);text-decoration:underline;text-underline-offset:3px}
+.tour-release .release-note{font-size:12px;color:var(--muted);margin:18px 0 0}
+#journey{padding-top:76px}
+#product,#platform,#lifecycle,#trust,#ai,#security,#solutions,#walkthrough,#areas,#migrate,#pilot,#resources{scroll-margin-top:84px}
+.outcome,.fc,.panel,.life-panel,.role-panel,.agent-spec,.area,.sec-card,.car,.faq details{border-radius:var(--tour-radius);box-shadow:0 4px 24px #13233f0c}
+.fc:hover,.panel:hover,.outcome:hover{box-shadow:var(--tour-shadow)}
+.grp{background:#f5f4f0;border-radius:22px}
+.head h2,.row h2{letter-spacing:-.025em}
+.kicker{letter-spacing:.08em}
+#walkthrough{background:#f8f6f1}
+#pilot{background:#fff}
+footer{padding-top:58px}
+@media(max-width:900px){
+  .hero.hx{padding:60px 0 66px}
+  .hero.hx .wrap{grid-template-columns:1fr;min-height:0;gap:24px}
+  .hero.hx .hcopy{max-width:660px}
+  .hero.hx .hbg{position:absolute;inset:0;width:100%;max-width:none;height:100%;z-index:-1;margin:0;opacity:.48;border-radius:0;box-shadow:none}
+  .hero.hx .hbg::after{background:linear-gradient(90deg,#13233fe8,#13233fa8),linear-gradient(180deg,#13233f44,#13233fe8)}
+  .hero.hx .hbg img{object-position:center 28%}
+  .tour-release .release-grid{grid-template-columns:1fr 1fr}
+}
+@media(max-width:600px){
+  .wrap{padding-inline:20px}
+  header nav{min-height:70px}
+  header nav ul{top:70px}
+  .hero.hx{padding:46px 0 52px}
+  .hero.hx h1{font-size:clamp(39px,10vw,52px)}
+  .hero.hx .hbg{height:100%}
+  .hero.hx .badges{display:flex;flex-direction:column;align-items:flex-start}
+  .hero.hx .badges li{width:auto}
+  .tour-release{padding:38px 0}
+  .tour-release .release-grid{grid-template-columns:1fr}
+  .tour-release .release-card{padding:20px}
+}
+@media(prefers-reduced-motion:reduce){.tour-release *{animation:none!important;transition:none!important}}

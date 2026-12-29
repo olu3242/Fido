@@ -12,6 +12,7 @@ import * as G from '../src/auth/lab_guard.ts';
 import * as P from '../src/portal/portal.ts';
 import { personaLabBanner, personaLabPage } from '../src/http/views_persona_lab.ts';
 import { layout } from '../src/http/views.ts';
+import { createApp } from '../src/http/server.ts';
 import { hashToken } from '../src/core/secrets.ts';
 import { bindPlatformIdentity } from '../src/auth/platform_access.ts';
 import { firm, matter, person, world, type World } from './helpers.ts';
@@ -325,4 +326,47 @@ test('persona lab browser: labelled controls, visible keyboard focus, role accen
       await page.close();
     }
   } finally { await browser.close(); await L.endController(w.db, c); }
+});
+
+test('internal demo agent only serves a verified MFA platform administrator and rejects public assets/actions', async () => {
+  const server = createApp(w.db, w.blobs).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const base = 'http://127.0.0.1:' + address.port;
+  const paths = ['/app/platform/demo-agent','/app/platform/demo-agent/runner.js','/app/platform/demo-agent/style.css'];
+  const run = (path: string, cookie?: string, method = 'GET') => fetch(base + path, {
+    method, headers: cookie ? { cookie } : {},
+    redirect: 'manual'
+  });
+  const c = await controller();
+  const cookie = S.sessionCookie(c, false);
+  try {
+    for (const path of paths) {
+      assert.equal((await run(path)).status, 403, path + ' anonymous');
+      assert.equal((await run(path, 'fido_session=forged')).status, 403, path + ' forged');
+      const response = await run(path, cookie);
+      assert.equal(response.status, 200, path + ' platform MFA');
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.match(response.headers.get('x-robots-tag') ?? '', /noindex/);
+      const body = await response.text();
+      assert.ok(body.length > 50, path + ' substantive response');
+      if (path.endsWith('demo-agent')) assert.match(body, /Internal Platform Administrator Studio/);
+      if (path.endsWith('runner.js')) {
+        assert.match(body, /manual dry run/);
+        assert.doesNotMatch(body, /\bfetch\s*\(|XMLHttpRequest|navigator\.sendBeacon/);
+      }
+    }
+    assert.equal((await run('/app/platform/demo-agent', cookie, 'POST')).status, 405);
+    assert.equal((await run('/assets/demo-agent.js')).status, 404);
+    assert.equal((await run('/assets/demo-agent.css')).status, 404);
+    assert.equal((await run('/demo-agent')).status, 404);
+    const child = await L.startPersona(w.db, c, 'owner');
+    assert.equal((await run('/app/platform/demo-agent', S.sessionCookie(child.sessionValue, false))).status, 403, 'demo firm child is not platform controller');
+    await rows('update auth_sessions set mfa_verified_at = null where id = $1', [sid(c)]);
+    assert.equal((await run('/app/platform/demo-agent', cookie)).status, 403, 'MFA revocation cuts off studio');
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await L.endController(w.db, c);
+  }
 });

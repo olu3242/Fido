@@ -429,6 +429,24 @@ async function route(c: Ctx) {
     },
   })) return;
 
+  // Internal-only Demo Agent Studio. No public route, no direct static file exposure.
+  // Reuse the Persona Lab's verified MFA platform controller; fixture sessions are insufficient.
+  if (path === '/app/platform/demo-agent' || path.startsWith('/app/platform/demo-agent/')) {
+    const lc = await labController(c);
+    if (!lc) return send(res, 403, 'Platform administrator with verified MFA required.', 'text/plain', { 'cache-control': 'no-store' });
+    if (!['GET', 'HEAD'].includes(req.method ?? '')) return send(res, 405, 'Method not allowed', 'text/plain', { allow: 'GET, HEAD' });
+    const files: Record<string, [string, string]> = {
+      '/app/platform/demo-agent': ['studio.html', 'text/html; charset=utf-8'],
+      '/app/platform/demo-agent/style.css': ['style.css', 'text/css; charset=utf-8'],
+      '/app/platform/demo-agent/runner.js': ['runner.js', 'text/javascript; charset=utf-8'],
+    };
+    const file = files[path];
+    if (!file) return send(res, 404, 'Not found', 'text/plain');
+    const content = await readFile(join(ROOT, 'src/http/demo_agent', file[0]), 'utf8');
+    res.setHeader('set-cookie', LAB.controllerCookie(lc.value, secure(req)));
+    return send(res, 200, content, file[1], { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' });
+  }
+
   // Controller routes precede staff authentication so the client portal can return here too.
   if (path === '/app/platform/personas' || path.startsWith('/app/platform/personas/')) {
     if (path === '/app/platform/personas/sign-out' && req.method === 'POST') {
