@@ -28,25 +28,80 @@ const litigation:PracticeDefinition={schema:1,key:'civil_litigation',name:'Civil
  relationships:[{key:'party_claims',label:'Party claims',from:'parties',to:'claims',maxFrom:100,maxTo:100},{key:'hearing_orders',label:'Hearing orders',from:'hearings',to:'orders',maxFrom:20,maxTo:1}],
  layouts:[{key:'case',label:'Case details',kind:'tab',fields:['plaintiff','defendant','case_filed','court','case_number']},{key:'strategy',label:'Litigation strategy',kind:'card',fields:['strategy_notes'],roles:['owner','lawyer']},{key:'case_records',label:'Case records',kind:'related_list',objects:['parties','claims','pleadings','discovery','hearings','orders']}],
  phases:[{key:'intake',label:'Intake',stage:'inquiry'},{key:'assessment',label:'Case assessment',stage:'engagement'},{key:'pleadings',label:'Pleadings',stage:'active',taskKeys:['collect_information','draft_work']},{key:'discovery',label:'Discovery',stage:'active',taskKeys:['lawyer_review']},{key:'hearings',label:'Hearings',stage:'active',taskKeys:['human_execution']},{key:'resolution',label:'Resolution',stage:'closing',taskKeys:['deliver_record']}],terminology:{client:'Litigation client',related_records:'Case records'},commercial:{reportingDimensions:['case_filed'],feeNote:'Illustrative hourly engagement; humans review recorded time, rates and every invoice.'}};
-function workflow(p:PracticeDefinition):WT.TemplateDefinition {
-  return {timezone:'America/Chicago',billing:p.key==='civil_litigation'?{type:'hourly'}:{type:'flat',flat_cents:150000},approvals:{invoice_owner_over_cents:500000},
+// The five expansion starters use the same governed core stages, but have distinct
+// fields, records, phase labels, task titles and evidence checklists.
+const restricted=(key:string,label:string)=>field(key,label,{type:'longtext',sensitivity:'restricted',readRoles:['owner','lawyer'],writeRoles:['owner','lawyer']});
+const privateNamed=(key:string,label:string,extra:PracticeField[]=[]):PracticeObject=>{
+  const roles:PracticeRole[]=['owner','lawyer','paralegal'];
+  const o=named(key,label,extra);
+  return {...o,readRoles:roles,writeRoles:roles,fields:o.fields.map(f=>({...f,sensitivity:'restricted',readRoles:roles,writeRoles:roles,portal:false,searchable:false}))};
+};
+const choice=(key:string,label:string,options:string[])=>field(key,label,{type:'enum',required:true,options,searchable:true,portal:true});
+const conditional=(key:string,label:string,depends:string,equals:string)=>field(key,label,{requiredWhen:{field:depends,equals},visibleWhen:{field:depends,equals}});
+type Specialty = { key:string; name:string; description:string; fields:PracticeField[]; objects:PracticeObject[]; relationship:PracticeDefinition['relationships'][number]; labels:[string,string,string,string,string]; dimension:string; feeNote:string; tasks:[string,string,string,string,string]; evidence:string; billing:WT.TemplateDefinition['billing'] };
+const specialties:Specialty[]=[
+  {key:'family_law',name:'Family Law',description:'Illustrative family matter structure. Counsel assesses safety, procedure, and all legal decisions.',
+   fields:[field('client_role','Client role',{required:true}),choice('matter_type','Family matter type',['divorce','custody','support','other']),conditional('custody_context','Custody issue / order reference','matter_type','custody'),restricted('family_strategy','Confidential family strategy')],
+   objects:[named('family_parties','Family parties',[field('relationship','Relationship')]),named('court_orders','Court orders',[field('entered_on','Order date',{type:'date'})]),privateNamed('disclosures','Financial disclosures',[field('received_on','Received on',{type:'date'})]),named('hearings','Hearings',[field('hearing_on','Lawyer-entered hearing date',{type:'date'})])],
+   relationship:{key:'party_orders',label:'Party and order links',from:'family_parties',to:'court_orders',maxFrom:100,maxTo:100},
+   labels:['Case assessment','Disclosure and evidence','Agreement or pleading preparation','Hearing or negotiated resolution','Final orders and closeout'],dimension:'matter_type',
+   feeNote:'Illustrative hourly billing only. Counsel confirms scope and pricing.',tasks:['Collect family matter records','Prepare proposed agreement or pleadings','Review proposed terms and evidence with counsel','Manage authorized hearing or resolution','Deliver approved final orders and closeout'],evidence:'Family matter disclosures and supporting records',billing:{type:'hourly'}},
+  {key:'criminal_defense',name:'Criminal Defense',description:'Illustrative defense case structure. Counsel reviews charges, evidence, procedural strategy and dates.',
+   fields:[field('accused','Client / accused',{required:true}),choice('case_status','Case status',['precharge','charged','other']),conditional('court_reference','Court or docket reference','case_status','charged'),restricted('defense_strategy','Privileged defense strategy')],
+   objects:[named('charges','Charge records',[field('charge_reference','Charge reference')]),privateNamed('case_evidence','Evidence records',[field('received_on','Received on',{type:'date'})]),named('court_events','Court events',[field('event_on','Lawyer-entered event date',{type:'date'})]),named('dispositions','Disposition records',[field('recorded_on','Recorded on',{type:'date'})])],
+   relationship:{key:'charge_evidence',label:'Charge evidence',from:'charges',to:'case_evidence',maxFrom:100,maxTo:100},
+   labels:['Defense assessment','Evidence and discovery','Defense preparation','Counsel-managed proceedings','Disposition and closeout'],dimension:'case_status',
+   feeNote:'Illustrative hourly billing only; engagement terms require human agreement.',tasks:['Collect charge records and discovery','Prepare defense case file','Counsel reviews evidence and defense plan','Manage counsel-authorized proceedings','Deliver reviewed disposition records and closeout'],evidence:'Charge and discovery source records',billing:{type:'hourly'}},
+  {key:'personal_injury',name:'Personal Injury',description:'Illustrative injury claim structure. Counsel reviews liability, evidence, settlement and all legal deadlines.',
+   fields:[field('claimant','Claimant',{required:true}),choice('claim_type','Claim type',['vehicle','premises','other']),conditional('incident_reference','Incident reference','claim_type','vehicle'),restricted('injury_strategy','Confidential injury and claim strategy')],
+   objects:[named('incidents','Incident records',[field('incident_on','Incident date',{type:'date'})]),privateNamed('medical_records','Medical record references',[field('received_on','Received on',{type:'date'})]),named('insurers','Insurance contacts',[field('claim_reference','Claim reference')]),named('claim_resolution','Resolution records',[field('recorded_on','Recorded on',{type:'date'})])],
+   relationship:{key:'incident_records',label:'Incident supporting records',from:'incidents',to:'medical_records',maxFrom:100,maxTo:100},
+   labels:['Claim assessment','Evidence and record collection','Claim preparation','Counsel-reviewed resolution','Resolution record and closeout'],dimension:'claim_type',
+   feeNote:'Hourly is a synthetic testing model, not a recommended fee. Contingency billing, lien allocation and settlement disbursement are not enabled by this starter.',tasks:['Collect incident and source record references','Prepare claim evidence summary','Counsel reviews liability and claim evidence','Manage human-authorized claim resolution','Deliver approved resolution records and closeout'],evidence:'Incident and claim supporting records',billing:{type:'hourly'}},
+  {key:'corporate',name:'Corporate',description:'Illustrative entity and transaction structure. Counsel approves governance, agreements and filing decisions.',
+   fields:[field('entity_name','Entity / proposed entity',{required:true}),choice('transaction_type','Matter type',['formation','governance','transaction','other']),conditional('formation_jurisdiction','Proposed formation jurisdiction','transaction_type','formation'),restricted('corporate_strategy','Confidential transaction strategy')],
+   objects:[named('entities','Entities and counterparties',[field('jurisdiction','Jurisdiction')]),named('governance_records','Governance records',[field('approved_on','Approval date',{type:'date'})]),named('agreements','Agreement records',[field('revision_reference','Revision reference')]),named('filings','Filing records',[field('filed_on','Filed date',{type:'date'})])],
+   relationship:{key:'entity_agreements',label:'Entity agreement links',from:'entities',to:'agreements',maxFrom:100,maxTo:100},
+   labels:['Scope and entity review','Diligence and records','Governance or agreement drafting','Authorized execution or filing','Corporate records and closeout'],dimension:'transaction_type',
+   feeNote:'Illustrative hourly billing; engagement terms and transaction fees require review.',tasks:['Collect entity and diligence records','Prepare governance or transaction documents','Counsel reviews agreement revisions and authority','Manage human-authorized execution or filing','Deliver reviewed corporate records and closeout'],evidence:'Entity, governance and diligence records',billing:{type:'hourly'}},
+  {key:'real_estate',name:'Real Estate',description:'Illustrative real estate matter structure. Counsel reviews title, agreements, execution and any funding instructions.',
+   fields:[field('property_reference','Property reference',{required:true}),choice('transaction_type','Matter type',['purchase','sale','lease','other']),conditional('counterparty','Counterparty reference','transaction_type','purchase'),restricted('transaction_strategy','Confidential property transaction strategy')],
+   objects:[named('properties','Properties',[field('parcel_reference','Parcel reference')]),named('title_records','Title and diligence records',[field('received_on','Received on',{type:'date'})]),named('contracts','Contract records',[field('revision_reference','Revision reference')]),named('closing_records','Closing records',[field('recorded_on','Recorded on',{type:'date'})])],
+   relationship:{key:'property_title',label:'Property title links',from:'properties',to:'title_records',maxFrom:100,maxTo:100},
+   labels:['Transaction assessment','Title and diligence','Contract preparation','Human-managed closing','Recorded documents and closeout'],dimension:'transaction_type',
+   feeNote:'Illustrative hourly billing; title, escrow and funds transfers are not automated by this starter.',tasks:['Collect property and title records','Prepare contract and closing documents','Counsel reviews title and agreement evidence','Manage human-authorized closing steps','Deliver approved transaction records and closeout'],evidence:'Property, title and diligence records',billing:{type:'hourly'}},
+];
+function specialtyPractice(s:Specialty):PracticeDefinition {
+  const secret=s.fields.at(-1)!;
+  return {schema:1,key:s.key,name:s.name,description:s.description,fields:s.fields,objects:s.objects,relationships:[s.relationship],
+    layouts:[{key:'details',label:s.name+' details',kind:'tab',fields:s.fields.slice(0,-1).map(f=>f.key)},{key:'private_notes',label:'Counsel notes',kind:'card',fields:[secret.key],roles:['owner','lawyer']},{key:'related_records',label:s.name+' records',kind:'related_list',objects:s.objects.map(o=>o.key)}],
+    phases:[{key:'intake',label:'Intake',stage:'inquiry'},{key:'assessment',label:s.labels[0],stage:'engagement'},{key:'collection',label:s.labels[1],stage:'active',taskKeys:['collect_information']},{key:'preparation',label:s.labels[2],stage:'active',taskKeys:['draft_work','lawyer_review']},{key:'execution',label:s.labels[3],stage:'active',taskKeys:['human_execution']},{key:'completion',label:s.labels[4],stage:'closing',taskKeys:['deliver_record']}],
+    terminology:{client:s.name+' client',related_records:s.name+' records'},commercial:{reportingDimensions:[s.dimension],feeNote:s.feeNote}};
+}
+export const PRACTICE_AREA_KEYS = {estate:'estate_flat_fee',imm:'immigration',lit:'civil_litigation',family:'family_law',crim:'criminal_defense',pi:'personal_injury',corp:'corporate',re:'real_estate'} as const;
+export type PracticeAreaKey=keyof typeof PRACTICE_AREA_KEYS;
+
+function workflow(p:PracticeDefinition,specialty?:Specialty):WT.TemplateDefinition {
+  return {timezone:'America/Chicago',billing:specialty?.billing??(p.key==='civil_litigation'?{type:'hourly'}:{type:'flat',flat_cents:150000}),approvals:{invoice_owner_over_cents:500000},
     ai_agents:AGENTS.map(a=>a.key),exceptions:[{key:'documented_exception',title:'Documented human-approved workflow exception',roles:['owner','lawyer']}],
     jurisdiction_policy:{legal_review:'not_reviewed',note:'Illustrative starter only. Jurisdiction rules and legal deadlines have not been reviewed by counsel.'},
     practice:{...p,agents:AGENTS.map(a=>({key:a.key,enabled:true,triggers:[...a.triggers],tools:[...a.tools],requireEvidence:a.key==='deadline',humanApproval:true}))},
     stages:[{stage:'engagement',documents:[{key:'engagement_letter',title:'Human-reviewed engagement letter',required:true}]},
-      {stage:'active',tasks:[{key:'collect_information',title:`Collect ${p.key==='immigration'?'petition evidence':p.key==='civil_litigation'?'case information':'planning information'}`,role:'paralegal',required:true},
-        {key:'draft_work',title:'Prepare draft for lawyer review',role:'responsible_lawyer',depends_on:['collect_information'],required:true},
-        {key:'lawyer_review',title:'Assigned lawyer reviews draft and evidence',role:'responsible_lawyer',depends_on:['draft_work'],required:true},
-        {key:'human_execution',title:p.key==='immigration'?'Human-authorized filing':p.key==='civil_litigation'?'Human-managed hearings and case steps':'Human-managed execution',role:'responsible_lawyer',depends_on:['lawyer_review'],required:true}],
-       documents:[{key:'source_evidence',title:'Source evidence and supporting documents',role:'paralegal',required:true}]},
-      {stage:'closing',tasks:[{key:'deliver_record',title:'Deliver final records and confirm closeout',role:'paralegal',required:true}]}]};
+      {stage:'active',tasks:[{key:'collect_information',title:specialty?.tasks[0]??`Collect ${p.key==='immigration'?'petition evidence':p.key==='civil_litigation'?'case information':'planning information'}`,role:'paralegal',required:true},
+        {key:'draft_work',title:specialty?.tasks[1]??'Prepare draft for lawyer review',role:'responsible_lawyer',depends_on:['collect_information'],required:true},
+        {key:'lawyer_review',title:specialty?.tasks[2]??'Assigned lawyer reviews draft and evidence',role:'responsible_lawyer',depends_on:['draft_work'],required:true},
+        {key:'human_execution',title:specialty?.tasks[3]??(p.key==='immigration'?'Human-authorized filing':p.key==='civil_litigation'?'Human-managed hearings and case steps':'Human-managed execution'),role:'responsible_lawyer',depends_on:['lawyer_review'],required:true}],
+       documents:[{key:'source_evidence',title:specialty?.evidence??'Source evidence and supporting documents',role:'paralegal',required:true}]},
+      {stage:'closing',tasks:[{key:'deliver_record',title:specialty?.tasks[4]??'Deliver final records and confirm closeout',role:'paralegal',required:true}]}]};
 }
-export const STARTERS:Record<string,WT.TemplateDefinition>={estate_flat_fee:workflow(estate),immigration:workflow(immigration),civil_litigation:workflow(litigation)};
-export async function installStarterDrafts(q:Q,a:Actor) {
+export const STARTERS:Record<string,WT.TemplateDefinition>={estate_flat_fee:workflow(estate),immigration:workflow(immigration),civil_litigation:workflow(litigation),...Object.fromEntries(specialties.map(s=>[s.key,workflow(specialtyPractice(s),s)]))};
+export async function installStarterDrafts(q:Q,a:Actor,areas:readonly PracticeAreaKey[]=Object.keys(PRACTICE_AREA_KEYS) as PracticeAreaKey[]) {
   if(!a.roles.some(r=>r==='owner'||r==='manager')) throw new Forbidden('Only a firm administrator installs starter drafts.');
   const rows:{id:string;key:string;version:number;hash:string}[]=[];
-  for(const [key,definition] of Object.entries(STARTERS)) {
-    const p=definition.practice!,area=key==='estate_flat_fee'?'estate':key==='immigration'?'imm':'lit';
+  for(const area of [...new Set(areas)]) {
+    const key=PRACTICE_AREA_KEYS[area],definition=STARTERS[key];
+    if(!definition) throw new Error('Unknown starter practice area.');
+    const p=definition.practice!;
     await q.query(`select pg_advisory_xact_lock(hashtextextended('fido:starter:'||app_firm()::text||':'||$1,0))`,[key]);
     await q.query(`insert into practice_catalog(firm_id,key,area_key,name,description) values(app_firm(),$1,$2,$3,$4) on conflict do nothing`,[key,area,p.name,p.description]);
     await q.query(`insert into firm_practice_areas(firm_id,key,enabled,set_by) values(app_firm(),$1,false,$2) on conflict do nothing`,[area,a.id]);

@@ -296,7 +296,7 @@ test('lab view labels impersonation and client acknowledgement without placing c
 
 test('persona lab browser: labelled controls, visible keyboard focus, role accents and phone layout', async () => {
   const { chromium } = createRequire(import.meta.url)('playwright');
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.FIDO_TEST_CHROMIUM_PATH ? { executablePath: process.env.FIDO_TEST_CHROMIUM_PATH } : {});
   const c = await controller(), verified = (await G.loadController(w.db, c))!;
   try {
     for (const width of [1280, 375]) {
@@ -402,4 +402,16 @@ test('B31 Demo Agent accessibility and protected destination continuity contract
   assert.doesNotMatch(studio, /Simulation only:<\/strong>/);
   assert.match(runner, /\.focus\(\{preventScroll:true\}\)/);
   assert.match(css, /prefers-reduced-motion: reduce/);
+});
+
+test('B32 internal demo agent remains dry-run only with all eight practice selectors', () => {
+  const studio = readFileSync(new URL('../src/http/demo_agent/studio.html', import.meta.url), 'utf8');
+  const runner = readFileSync(new URL('../src/http/demo_agent/runner.js', import.meta.url), 'utf8');
+  const practice = studio.match(/<select id="practice">([\s\S]*?)<\/select>/)?.[1] ?? '';
+  for (const key of ['estate','immigration','civil','family','crim','pi','corp','re']) {
+    assert.ok(practice.includes('value="' + key + '"'), key);
+    assert.ok(runner.includes(key + ":['"), key);
+  }
+  assert.equal((practice.match(/<option /g) ?? []).length, 8);
+  assert.doesNotMatch(runner, /\bfetch\s*\(|XMLHttpRequest|navigator\.sendBeacon/);
 });

@@ -9,13 +9,14 @@ import { deliver } from '../platform/email.ts';
 import type { Role } from '../domain/policy.ts';
 import { templates } from '../../fixtures/workspaces.ts';
 import * as Practice from '../practice/data.ts';
+import { STARTERS, PRACTICE_AREA_KEYS, installStarterDrafts, type PracticeAreaKey } from '../practice/starters.ts';
 
 export class Invalid extends Error { status = 400; }
 export class Conflict extends Error { status = 409; }
 const ALL_ROLES: Role[] = ['owner', 'manager', 'lawyer', 'intake', 'paralegal', 'finance'];
 /** Managers staff the practice; owners also govern money and ownership. */
 const MANAGER_MAY_INVITE: Role[] = ['lawyer', 'intake', 'paralegal'];
-export const AREA_KEYS = ['estate', 'imm', 'lit', 'family', 'crim', 'pi', 'corp', 're'] as const;
+export const AREA_KEYS = Object.keys(PRACTICE_AREA_KEYS) as PracticeAreaKey[];
 export const REVIEW_ACTIONS = ['conflict_clearance', 'engagement_approval', 'open_matter', 'deadline_confirmation', 'trust_disbursement'] as const;
 
 const isOwner = (a: Actor) => a.roles.includes('owner');
@@ -37,10 +38,14 @@ export async function overview(q: Q, a: Actor) {
   const invitations = await q.query(`select id, email, roles, expires_at, accepted_at, revoked_at, created_at from invitations order by created_at desc limit 50`);
   const offices = await q.query(`select id, name, jurisdiction, timezone, is_primary from offices where closed_at is null order by is_primary desc, name`);
   const areas = await q.query(`select key, enabled from firm_practice_areas`);
+  const templateStates = await q.query(`select c.area_key, bool_or(w.status='published') as published, bool_or(w.status='draft') as draft, bool_or(w.status='retired') as retired
+    from practice_catalog c join workflow_templates w on w.firm_id=c.firm_id and w.practice_area=c.key
+    where c.status='active' and w.definition ? 'practice' group by c.area_key`);
+  const practiceTemplates = Object.fromEntries(templateStates.map(r => [r.area_key, r.published ? 'published' : r.draft ? 'draft' : r.retired ? 'retired' : 'available']));
   const [policy] = await q.query(`select version, value, set_at from firm_policies where key = 'approvals' order by version desc limit 1`);
   const [access] = await q.query(`select version, value from firm_policies where key = 'access' order by version desc limit 1`);
   const [intake] = await q.query(`select version, value - 'token_hash' as value from firm_policies where key = 'intake' order by version desc limit 1`);
-  return { firm, members, invitations, offices, areas: Object.fromEntries(areas.map(r => [r.key, r.enabled])) as Record<string, boolean>, policy, access, intake, history: await policyHistory(q, a) };
+  return { firm, members, invitations, offices, areas: Object.fromEntries(areas.map(r => [r.key, r.enabled])) as Record<string, boolean>, practiceTemplates, policy, access, intake, history: await policyHistory(q, a) };
 }
 
 export async function updateFirm(q: Q, a: Actor, v: { name: string; timezone: string; jurisdiction: string }) {
@@ -67,18 +72,19 @@ export async function addOffice(q: Q, a: Actor, v: { name: string; jurisdiction:
 export async function setPracticeArea(q: Q, a: Actor, key: string, enabled: boolean) {
   requireOwner(a);
   if (!(AREA_KEYS as readonly string[]).includes(key)) throw new Invalid('Unknown practice area.');
-  const configured = ({ estate: ['estate_flat_fee', 'Estate Planning & Probate'], imm: ['immigration', 'Immigration'], lit: ['civil_litigation', 'Civil Litigation'] } as Record<string, string[]>)[key];
-  if (configured) {
-    await q.query(`insert into practice_catalog(firm_id,key,area_key,name,description) values(app_firm(),$1,$2,$3,$4) on conflict do nothing`, [configured[0], key, configured[1], `Configurable ${configured[1]} practice.`]);
-    await Practice.setEnabled(q, a, configured[0], enabled);
-  } else await q.query(`insert into firm_practice_areas(firm_id, key, enabled, set_by) values (app_firm(), $1, $2, $3)
-    on conflict (firm_id, key) do update set enabled = excluded.enabled, set_by = excluded.set_by, set_at = now()`, [key, enabled, a.id]);
+  const area = key as PracticeAreaKey;
+  const configured = PRACTICE_AREA_KEYS[area], p = STARTERS[configured].practice!;
   // The estate practice area brings the versioned pilot workflow template (flat fee).
   if (enabled && key === 'estate') {
     const t = templates.find(x => x.key === 'estate_flat_fee')!;
     await q.query(`insert into practice_templates(firm_id, key, version, name, status, definition) values (app_firm(), $1, $2, $3, 'pilot', $4) on conflict do nothing`,
       [t.key, t.version, t.name.replace(' (fictional)', ''), JSON.stringify(t.definition)]);
   }
+  // Saving a selection provisions its starter draft once, without publishing it.
+  // Existing published versions, retired versions and tenant customizations are untouched.
+  if (enabled) await installStarterDrafts(q, a, [area]);
+  await q.query(`insert into practice_catalog(firm_id,key,area_key,name,description) values(app_firm(),$1,$2,$3,$4) on conflict do nothing`, [configured,key,p.name,p.description]);
+  await Practice.setEnabled(q, a, configured, enabled);
   await audit(q, a, 'practice_area.set', 'practice_area', key, { enabled });
 }
 

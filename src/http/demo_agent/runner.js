@@ -39,7 +39,7 @@ const DEMO_AGENT_IDENTITIES=Object.freeze({
  migration:Object.freeze({id:'FIDO-AGT-MIG-001',key:'fido.migration.demo',version:'1.0.0-demo'}),
  audit:Object.freeze({id:'FIDO-AGT-AUD-001',key:'fido.audit.demo',version:'1.0.0-demo'}),
 });
-const PRACTICES={estate:['Estate Planning / Probate','fictional estate checklist'],immigration:['Immigration','fictional immigration packet'],civil:['Civil Litigation','fictional pleadings']};
+const PRACTICES={estate:['Estate Planning / Probate','fictional estate checklist'],immigration:['Immigration','fictional immigration packet'],civil:['Civil Litigation','fictional pleadings'],family:['Family Law','fictional disclosures and orders'],crim:['Criminal Defense','fictional charge and discovery records'],pi:['Personal Injury','fictional claim records'],corp:['Corporate','fictional governance records'],re:['Real Estate','fictional transaction records']};
 const $=id=>document.getElementById(id),role=$('role'),practice=$('practice'),feature=$('feature'),trigger=$('trigger');
 const fmap=new Map(FEATURES.map(f=>[f[0],f]));let step=0,timer=null;
 for(const r of ROLES){let o=document.createElement('option');o.value=r[0];o.textContent=r[1];role.append(o);

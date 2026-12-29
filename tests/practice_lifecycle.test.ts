@@ -1,4 +1,4 @@
-// Three synthetic specialty lifecycles through the application services and SSR
+// Eight synthetic specialty lifecycles through the application services and SSR
 // record routes. Local provider simulations are never hosted/provider evidence.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -58,6 +58,22 @@ const SCENARIOS: Scenario[] = [
       { objectKey: 'hearings', values: { name: 'Sample hearing', hearing_on: '2027-01-20' } },
       { objectKey: 'orders', values: { name: 'Sample order', entered_on: '2026-12-19' } },
     ], relationship: 'party_claims', endpoints: ['parties', 'claims'] },
+  { key: 'family_law', values: { client_role:'Sample parent', matter_type:'custody', custody_context:'Sample custody issue' }, conditional:'custody_context', secret:'family_strategy',
+    records:[{objectKey:'family_parties',values:{name:'Sample party',relationship:'Sample parent'}},{objectKey:'court_orders',values:{name:'Sample order',entered_on:'2026-12-19'}},{objectKey:'disclosures',values:{name:'Sample disclosure',received_on:'2026-12-19'}},{objectKey:'hearings',values:{name:'Sample hearing',hearing_on:'2027-01-20'}}],
+    relationship:'party_orders', endpoints:['family_parties','court_orders'] },
+  { key: 'criminal_defense', values: { accused:'Sample accused',case_status:'charged',court_reference:'Sample docket' }, conditional:'court_reference', secret:'defense_strategy',
+    records:[{objectKey:'charges',values:{name:'Sample charge',charge_reference:'SAMPLE'}},{objectKey:'case_evidence',values:{name:'Sample evidence',received_on:'2026-12-19'}},{objectKey:'court_events',values:{name:'Sample event',event_on:'2027-01-20'}},{objectKey:'dispositions',values:{name:'Sample disposition',recorded_on:'2026-12-19'}}],
+    relationship:'charge_evidence', endpoints:['charges','case_evidence'] },
+  { key: 'personal_injury', values: { claimant:'Sample claimant',claim_type:'vehicle',incident_reference:'Sample incident' }, conditional:'incident_reference', secret:'injury_strategy',
+    records:[{objectKey:'incidents',values:{name:'Sample incident',incident_on:'2026-12-19'}},{objectKey:'medical_records',values:{name:'Sample record reference',received_on:'2026-12-19'}},{objectKey:'insurers',values:{name:'Sample insurer',claim_reference:'SAMPLE'}},{objectKey:'claim_resolution',values:{name:'Sample resolution',recorded_on:'2026-12-19'}}],
+    relationship:'incident_records', endpoints:['incidents','medical_records'] },
+  { key: 'corporate', values: {entity_name:'Sample company',transaction_type:'formation',formation_jurisdiction:'US-TX'}, conditional:'formation_jurisdiction',secret:'corporate_strategy',
+    records:[{objectKey:'entities',values:{name:'Sample entity',jurisdiction:'US-TX'}},{objectKey:'governance_records',values:{name:'Sample resolution',approved_on:'2026-12-19'}},{objectKey:'agreements',values:{name:'Sample agreement',revision_reference:'SAMPLE'}},{objectKey:'filings',values:{name:'Sample filing',filed_on:'2026-12-19'}}],
+    relationship:'entity_agreements',endpoints:['entities','agreements'] },
+  { key: 'real_estate', values: {property_reference:'Sample property',transaction_type:'purchase',counterparty:'Sample counterparty'},conditional:'counterparty',secret:'transaction_strategy',
+    records:[{objectKey:'properties',values:{name:'Sample property',parcel_reference:'SAMPLE'}},{objectKey:'title_records',values:{name:'Sample title record',received_on:'2026-12-19'}},{objectKey:'contracts',values:{name:'Sample contract',revision_reference:'SAMPLE'}},{objectKey:'closing_records',values:{name:'Sample closing record',recorded_on:'2026-12-19'}}],
+    relationship:'property_title',endpoints:['properties','title_records'] },
+
 ];
 
 let w: World, server: Server, base: string;
@@ -192,12 +208,13 @@ for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — 
   await P.inPortal(w.db, portal, q => P.clientMessage(q, id, 'SAMPLE: received and reviewed the shared file.'));
   await runAs(w, 'ortega', (q, a) => P.markClientRead(q, a, id));
 
-  if (scenario.key === 'civil_litigation') {
-    await runAs(w, 'rosa', (q, a) => B.setRate(q, a, { rateCents: 30000, effectiveFrom: '2026-01-01' }));
+  const hourly = !['estate_flat_fee','immigration'].includes(scenario.key);
+  if (hourly) {
+    if (scenario.key === 'civil_litigation') await runAs(w, 'rosa', (q, a) => B.setRate(q, a, { rateCents: 30000, effectiveFrom: '2026-01-01' }));
     await runAs(w, 'ortega', (q, a) => B.recordTime(q, a, id, { workDate: '2026-12-19', minutes: 60, description: 'Synthetic case review' }));
   }
   const invoice = await runAs(w, 'rosa', (q, a) => B.draftInvoice(q, a, id, {}));
-  assert.equal(invoice.totalCents, scenario.key === 'civil_litigation' ? 30000 : 150000, 'billing uses this exact published specialty version');
+  assert.equal(invoice.totalCents, hourly ? 30000 : 150000, 'billing uses this exact published specialty version');
   await assert.rejects(runAs(w, 'rosa', (q, a) => B.approveInvoice(q, a, invoice.id, invoice.hash)), isStatus(403));
   await runAs(w, 'ortega', (q, a) => B.approveInvoice(q, a, invoice.id, invoice.hash));
   assert.match((await runAs(w, 'rosa', (q, a) => B.sendInvoice(q, a, invoice.id, '2027-02-01')))!.text, /mock email/);
@@ -230,12 +247,12 @@ for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — 
     verifiedSourceDeadlineCompleted: true, scopedPortalAndRevocation: true, invoiceStatus: 'paid_simulated', finalStage: 'retention', historicalDocumentPreserved: true });
 });
 
-test('practice recovery: shipped scripts preserve all three completed configurations, typed records, links, versions and encrypted documents', async t => {
+test('practice recovery: shipped scripts preserve all eight completed configurations, typed records, links, versions and encrypted documents', async t => {
   const admin = process.env.FIDO_TEST_PG_ADMIN_URL;
   if (!admin || spawnSync('pg_dump', ['--version']).status !== 0) { t.skip('requires the isolated real PostgreSQL harness and client tools'); return; }
   const bash = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git/bin/bash.exe') : 'bash';
   if (spawnSync(bash, ['--version']).status !== 0) { t.skip('requires Bash for the shipped recovery scripts'); return; }
-  assert.equal(evidence.length, 3, 'recovery includes three actually completed specialty lifecycles');
+  assert.equal(evidence.length, SCENARIOS.length, 'recovery includes eight actually completed specialty lifecycles');
   const checkpoint = mkdtempSync(join(tmpdir(), 'fido-practice-current-backup-'));
   const restoredStorage = mkdtempSync(join(tmpdir(), 'fido-practice-current-restore-'));
   let restored: Awaited<ReturnType<typeof openPg>> | undefined;
@@ -267,7 +284,7 @@ test('practice recovery: shipped scripts preserve all three completed configurat
     }
     writePracticeEvidence('current-practice-recovery-pg', {
       scope: 'local synthetic shipped-script recovery; no hosted RTO/RPO claim', practicesRestored: SCENARIOS.map(s => s.key),
-      typedRelatedRecordsRestored: SCENARIOS.reduce((n, s) => n + s.records.length, 0), relationshipsRestored: 3,
+      typedRelatedRecordsRestored: SCENARIOS.reduce((n, s) => n + s.records.length, 0), relationshipsRestored: SCENARIOS.length,
       documentRevisionsChecked: report.documents_checked, publishedVersionBindingsPreserved: true, platformMatterDenialPreserved: true,
       restoreAndComparisonSeconds: Number(((performance.now() - started) / 1000).toFixed(3)),
     });

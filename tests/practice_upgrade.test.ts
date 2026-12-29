@@ -22,6 +22,9 @@ test('practice upgrade: 001–034 records, versions, stage runs, audit and docum
     assert.ok(before.documents.length, 'the baseline contains encrypted historical documents');
     const applied = await migrate(w.db);
     assert.ok(applied.some(name => name.startsWith('035_')), 'the practice migration was exercised from the actual old schema');
+    assert.ok(applied.some(name=>name.startsWith('037_')), 'the expanded practice catalog migrates from the historic schema');
+    assert.equal(Number((await one(w.db,'select count(distinct area_key) n from practice_catalog')).n),8);
+
     await assertLegacyPreserved(w.db, w.blobs, before);
     assert.deepEqual(await migrate(w.db), [], 'restarting the upgraded application is deterministic');
     await assertLegacyPreserved(w.db, w.blobs, before);

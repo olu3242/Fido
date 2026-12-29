@@ -30,7 +30,10 @@ async function configured(key:string,change:(d:WT.TemplateDefinition)=>void=()=>
  await runAs(w,'dana',async(q,a)=>{await WT.review(q,a,d.id,d.hash);await WT.publish(q,a,d.id,d.hash);await PD.setEnabled(q,a,key,true);});return d;
 }
 async function inquiry(key='estate_flat_fee',d=installed.get(key)!) {
- const practiceValues=key==='estate_flat_fee'?{testator:'Synthetic Testator',planning_goal:'estate_plan'}:key==='immigration'?{petitioner:'Synthetic Petitioner',beneficiary:'Synthetic Beneficiary',petition_type:'family'}:{plaintiff:'Synthetic Plaintiff',defendant:'Synthetic Defendant',case_filed:false};
+ const samples:Record<string,Record<string,unknown>>={
+   estate_flat_fee:{testator:'Synthetic Testator',planning_goal:'estate_plan'},immigration:{petitioner:'Synthetic Petitioner',beneficiary:'Synthetic Beneficiary',petition_type:'family'},civil_litigation:{plaintiff:'Synthetic Plaintiff',defendant:'Synthetic Defendant',case_filed:false},
+   family_law:{client_role:'Synthetic client',matter_type:'divorce'},criminal_defense:{accused:'Synthetic client',case_status:'precharge'},personal_injury:{claimant:'Synthetic claimant',claim_type:'premises'},corporate:{entity_name:'Synthetic entity',transaction_type:'governance'},real_estate:{property_reference:'Synthetic property',transaction_type:'lease'}};
+ const practiceValues=samples[key];
  return (await runAs(w,'jordan',(q,a)=>W.createInquiry(q,w.blobs,a,{workflowTemplateId:d.id,expectedTemplateHash:d.hash,practiceValues,requestKey:`practice-agent-${++n}`,clientName:'Synthetic Agent Client',parties:[],adverse:[],notes:'Synthetic practice agent inquiry.'}))).matterId;
 }
 async function leased(agent:string,id:string|null,subjectId:string,topic:string) {
@@ -47,7 +50,7 @@ const proposalCount=async(job:any)=>Number((await one(w.db,`select count(*)::int
 function blockedModel(){let started!:()=>void,release!:()=>void;const began=new Promise<void>(r=>started=r),wait=new Promise<void>(r=>release=r);const model:Model={...mockModel,async complete(task,data){started();await wait;return mockModel.complete(task,data);}};return {model,began,release};}
 async function boundary(b:ReturnType<typeof blockedModel>,running:Promise<unknown>){await Promise.race([b.began,running.then(()=>{throw new Error('Model boundary was not reached');})]);}
 
-test('all thirteen agents inherit only their bound published registry capabilities across three practices',async()=>{
+test('all thirteen agents inherit only their bound published registry capabilities across eight practices',async()=>{
  assert.equal(AGENTS.length,13);
  for(const key of Object.keys(STARTERS)) {
    const id=await inquiry(key);

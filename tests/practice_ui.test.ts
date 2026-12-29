@@ -71,7 +71,7 @@ test('readonly conditional controllers survive progressive enhancement; inactive
   const active = practiceFields(fields, { case_filed: true, court: 'Synthetic read-only court' }, { roles: ['intake'] }).__html;
   const inactive = practiceFields(fields, { case_filed: false, court: 'Synthetic inactive court' }, { roles: ['intake'] }).__html;
   assert.doesNotMatch(inactive, /Synthetic inactive court/);
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.FIDO_TEST_CHROMIUM_PATH ? { executablePath: process.env.FIDO_TEST_CHROMIUM_PATH } : {});
   try {
     const page = await browser.newPage(); await page.setContent('<main>' + active + '</main>');
     await page.addScriptTag({ content: readFileSync(join(import.meta.dirname, '../app/practice.js'), 'utf8') });
@@ -137,7 +137,7 @@ test('visual administrator field edit uses exact-hash CAS, validates, and marks 
 
 for (const [label, viewport] of [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test(`dynamic selector, conditions, preserved values and responsive forms (${label})`, async () => {
-    const browser = await chromium.launch();
+    const browser = await chromium.launch(process.env.FIDO_TEST_CHROMIUM_PATH ? { executablePath: process.env.FIDO_TEST_CHROMIUM_PATH } : {});
     try {
       const [name, value] = (await signIn('jordan')).split('=');
       const context = await browser.newContext({ viewport }); await context.addCookies([{ name, value, url: base }]);
@@ -156,6 +156,15 @@ for (const [label, viewport] of [['desktop', { width: 1360, height: 900 }], ['ph
       await page.locator('[name="practice.case_filed"]').selectOption('true');
       assert.equal(await page.locator('[name="practice.court"]').isVisible(), true);
       assert.equal(await page.locator('[name="practice.court"]').getAttribute('required'), '');
+      for (const key of ['family_law','criminal_defense','personal_injury','corporate','real_estate']) {
+        await page.locator('[data-practice-select]').selectOption(row(key).id);
+        const fields = STARTERS[key].practice!.fields;
+        await page.locator('[name="practice.' + fields[0].key + '"]').waitFor();
+        assert.equal(await page.locator('[name="practice.' + fields[0].key + '"]').isVisible(), true);
+        await page.locator('[name="practice.' + fields[1].key + '"]').selectOption(String((fields[2].requiredWhen as {equals:string}).equals));
+        assert.equal(await page.locator('[name="practice.' + fields[2].key + '"]').isVisible(), true);
+        assert.equal(await page.locator('[name="practice.' + fields[2].key + '"]').getAttribute('required'), '');
+      }
       await page.locator('[data-practice-select]').selectOption(row('estate_flat_fee').id);
       await page.locator('[name="practice.testator"]').waitFor();
       assert.equal(await page.locator('[name="practice.testator"]').inputValue(), 'Browser synthetic testator');
