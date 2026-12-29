@@ -25,6 +25,8 @@ import { mockIdentity, mockProviderAllowed, oidcConfig, oidcFinish, oidcStart, t
 import { otpauthUri } from '../auth/totp.ts';
 import { checkFormToken, formToken, hashToken, hmac, safeEqual, seal, unseal } from '../core/secrets.ts';
 import * as R from '../workspaces/read.ts';
+import * as OA from '../workspaces/owner_analytics.ts';
+import { ownerAnalyticsView } from './views_owner_analytics.ts';
 import { canUseCommand } from '../workspaces/command.ts';
 import * as V from './views.ts';
 import * as VA from './views_admin.ts';
@@ -799,13 +801,24 @@ async function getRoutes(c: Ctx, auth: Auth) {
     const s = await R.inSession(c.db, session, q => CM.subscriptionState(q, actor));
     return view('Plan and data', VC.subscriptionView(s, actor.roles.includes('owner'), auth.csrf, msg, err), 'plan');
   }
+  if (path === '/app/w/owner' || path === '/app/w/owner/export.csv') {
+    if (!actor.roles.includes('owner')) return view('Not available', V.forbiddenView('Only a firm owner can view owner analytics.'), undefined, 403);
+    let filters: OA.Filters;
+    try { filters = OA.filters(url.searchParams); } catch (e) { if (e instanceof F.Invalid) return view('Invalid filters', html`<p role="alert">${e.message}</p><a href="/app/w/owner">Reset filters</a>`, 'owner', 400); throw e; }
+    if (path.endsWith('.csv')) {
+      const csv = await R.inSession(c.db, session, q => OA.analyticsCsv(q, actor, filters));
+      return send(res, 200, csv, 'text/csv; charset=utf-8', { 'content-disposition': 'attachment; filename="fido-owner-dashboard.csv"', 'cache-control': 'no-store' });
+    }
+    const data = await R.inSession(c.db, session, async q => ({ analytics: await OA.ownerAnalytics(q, actor, filters), preference: await OA.preference(q, actor) }));
+    return view('Owner dashboard', ownerAnalyticsView(data.analytics, data.preference, auth.csrf, msg, err), 'owner');
+  }
   const w = path.match(/^\/app\/w\/(\w+)$/);
   if (w) {
     const ws = w[1] as Workspace;
     if (!(ws in WORKSPACES) || !actor.workspaces.includes(ws)) return view('Not available', V.forbiddenView('Your roles do not include this workspace.'), undefined, 403);
     const body = await R.inSession(c.db, session, async q => {
       switch (ws) {
-        case 'owner': return V.ownerView({ ...(await R.ownerDashboard(q, actor)), agentsPaused: actor.agentsPaused });
+        case 'owner': return html`<a href="/app/w/owner">Owner dashboard</a>`; // exact route handled above
         case 'manager': return V.managerView(await R.managerDashboard(q, actor));
         case 'lawyer': return V.lawyerView(await R.lawyerWorkspace(q, actor));
         case 'intake': return V.intakeView(await R.intakeQueue(q, actor));
@@ -886,6 +899,18 @@ async function postRoutes(c: Ctx, auth: Auth, f: URLSearchParams) {
       const m = (e as Error).message.match(/(?:waitlist|platform): (.*)/);
       return back(to, m ? Object.assign(new Error(m[1]), { status: 409 }) : e);
     }
+  }
+  if (path === '/app/w/owner/layout') {
+    if (!actor.roles.includes('owner')) return send(res, 403, 'Only a firm owner can customize this dashboard.', 'text/plain');
+    let filters: OA.Filters, layout: unknown, revision: number;
+    try {
+      filters = OA.filters(f);
+      const encoded = f.get('layout') ?? '', version = f.get('revision') ?? '';
+      if (f.getAll('layout').length !== 1 || f.getAll('revision').length !== 1 || encoded.length > 6000 || !/^(0|[1-9][0-9]{0,9})$/.test(version)) throw new F.Invalid('Invalid layout or revision.');
+      try { layout = JSON.parse(encoded); } catch { throw new F.Invalid('Invalid layout JSON.'); }
+      revision = Number(version);
+    } catch (e) { return back('/app/w/owner', e); }
+    return run(OA.dashboardUrl(filters), 'Personal layout saved and synced.', q => OA.savePreference(q, actor, layout, revision));
   }
   const A = '/app/admin';
   switch (path) {

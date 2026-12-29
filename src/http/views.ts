@@ -39,6 +39,7 @@ export function layout(o: { title: string; actor?: Actor; active?: string; body:
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Text&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/app/static/app.css">
 ${o.active === 'command' ? html`<link rel="stylesheet" href="/app/static/command.css"><script defer src="/app/static/command.js"></script>` : ''}
+${o.active === 'owner' ? html`<link rel="stylesheet" href="/app/static/owner-analytics.css"><script defer src="/app/static/owner-analytics.js"></script>` : ''}
 </head><body class="${a ? 'app' : 'bare'}${theme ? ` ws r-${theme}` : ''}" ${ws ? raw(`data-ws="${ws}"`) : ''}>
 <a class="skip" href="#main">Skip to content</a>
 ${a ? html`<aside class="side" aria-label="Workspace navigation">
@@ -47,6 +48,7 @@ ${a ? html`<aside class="side" aria-label="Workspace navigation">
     <div class="chips">${a.roles.length ? a.roles.map(r => roleChip(r)) : roleChip('platform')}</div>
     <span class="demo">${o.badge ?? 'Private demo session'}</span></div>
   ${o.active === 'command' ? html`<button type="button" class="cc-menu" aria-controls="workspace-nav workspace-exit" aria-expanded="true" hidden>Workspace menu</button>` : ''}
+  ${o.active === 'owner' ? html`<button type="button" class="oa-menu" aria-controls="workspace-nav workspace-exit" aria-expanded="true" hidden>Workspace menu</button>` : ''}
   <nav id="workspace-nav"><ul>
     ${o.nav?.filter(n => n.key === 'command').map(n => html`<li><a href="${n.href}" ${o.active === n.key ? raw('aria-current="page"') : ''}>${n.label}</a></li>`)}
     ${a.workspaces.map((w: Workspace) => html`<li><a class="wsl r-${w}" href="/app/w/${w}" ${o.active === w ? raw('aria-current="page"') : ''}><i aria-hidden="true"></i>${WORKSPACES[w].label}</a></li>`)}
