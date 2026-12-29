@@ -6,6 +6,7 @@
 // labelled as simulated. See docs/PORTAL_DESIGN.md for the screen → scope → data → check map.
 import { html, raw, type Html } from './html.ts';
 import { head, tag, type Tone } from './ui.ts';
+import { processChevrons } from './process_chevrons.ts';
 import { CLIENT_STAGE, CLIENT_STEPS, STEP_INDEX, type Need } from '../portal/portal.ts';
 import { practicePanel } from './views_practice.ts';
 
@@ -51,7 +52,10 @@ function stepper(stage: string | null, declined: boolean) {
   if (!stage) return '';
   if (declined) return html`<p class="pa-meta">${tag('Closed', 'mute')}<span>Your firm is not taking this matter forward.</span></p>`;
   const at = STEP_INDEX(stage);
-  return html`<ol class="pt-steps" aria-label="Progress">${CLIENT_STEPS.map((x, i) => html`<li class="${i < at ? 'done' : i === at ? 'now' : ''}" ${i === at ? raw('aria-current="step"') : ''}><i aria-hidden="true"></i><span>${x}</span>${i < at ? html`<span class="sr"> (done)</span>` : ''}</li>`)}</ol>`;
+  return processChevrons('Client matter progress', CLIENT_STEPS.map((label, i) => ({
+    label, state: i === at ? 'current' : i < at ? 'earlier' : 'upcoming',
+    status: i === at ? 'Current' : i < at ? 'Earlier' : undefined
+  })));
 }
 
 export function clientHome(d: { me: any; firm: string | null; matters: any[]; needs: Need[]; consent: boolean }, _form: Form, msg: Html) {

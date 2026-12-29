@@ -101,6 +101,9 @@ async function enroll(email: string, persona = 'owner') {
   assert.ok(new URL(gate.location!, base).searchParams.get('continue'));
   const mfa = await request('/app/mfa', jar);
   assert.match(mfa.text, /Set up multi-factor authentication/);
+  assert.match(mfa.text, /aria-label="Authenticator setup QR code"/);
+  assert.equal(mfa.headers.get('cache-control'), 'no-store');
+  assert.doesNotMatch(mfa.text, /otpauth:\/\/|Setup URI/);
   const secret = await S.pendingSecret(w.db, session.person_id); assert.ok(secret);
   const enrolled = await request('/app/mfa/enroll', jar, { _csrf: csrfFor(pendingId), code: totp(secret, stepAt()) });
   assert.equal(enrolled.status, 200); assert.match(enrolled.text, /Save your recovery codes/);

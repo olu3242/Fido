@@ -1,5 +1,7 @@
 // Views for B01: MFA, invitations, firm administration, platform waitlist, early-access pages.
 import { jurisdictionPicklist, timezonePicklist } from './reference_fields.ts';
+import { processChevrons } from './process_chevrons.ts';
+import { authenticatorQr } from './mfa_qr.ts';
 import { jurisdictionLabel } from '../domain/reference_data.ts';
 import { html, raw, type Html } from './html.ts';
 import { AREAS, INTERESTS, PLATFORMS, ROLES as LEAD_ROLES, SIZES, DEMO_BOTTLENECKS, DEMO_PERSONAS, ADMIN_TRANSITIONS, STATUSES, MATTERS_EST, DOCS_EST, DATA_KINDS, EXPORT, WINDOWS, qualify } from '../platform/waitlist.ts';
@@ -43,8 +45,10 @@ export function invitePage(i: { firm: string; email: string; roles: string[]; en
     <p class="note">Next you will set up multi-factor authentication. Staff workspaces stay closed until it is verified.</p>`);
 }
 export function mfaEnrollPage(secret: string, uri: string, csrf: string, error?: string, continuation?: string) {
-  return publicPage('Set up multi-factor authentication', html`<p>Add this key to an authenticator app (TOTP, 6 digits, 30 seconds), then enter the current code.</p>
-    <p><code class="secret">${secret.replace(/(.{4})/g, '$1 ').trim()}</code></p><p class="note">Setup URI: <code>${uri}</code></p>
+  const qr = authenticatorQr(uri);
+  return publicPage('Set up multi-factor authentication', html`<p>${qr ? 'Scan this QR code with your authenticator app, then enter its current six-digit code.' : 'Add this key to your authenticator app (TOTP, 6 digits, 30 seconds), then enter the current code.'}</p>
+    ${qr ? html`<div class="mfa-qr-frame">${qr}</div>` : ''}
+    <details class="mfa-manual" ${qr ? '' : raw('open')}><summary>Cannot scan? Enter the setup key manually</summary><p>Use a time-based account (Fido, 6 digits, 30 seconds).</p><p><code class="secret">${secret.replace(/(.{4})/g, '$1 ').trim()}</code></p></details>
     ${error ? html`<p class="err" role="alert">${error}</p>` : ''}
     <form method="post" action="/app/mfa/enroll" class="stack">${k(csrf)}${continuationField(continuation)}<label>Code <input name="code" inputmode="numeric" pattern="\\d{6}" autocomplete="one-time-code" required></label><button class="btn">Verify and continue</button></form>${cancelSignIn(continuation)}`);
 }
@@ -61,8 +65,7 @@ export const firmChooser = (firms: { id: string; name: string }[], csrf: string,
 function setupChecklist(o: any, owner: boolean, csrf: string) {
   const steps = onboardingSteps(o), req = steps.filter(x => x.required), done = req.filter(x => x.done).length, ready = done === req.length;
   return html`<section class="card setup">${head('Firm setup', html`<span class="hint">${done} of ${req.length} required steps done</span>`)}
-    <div class="m-b setup-bar" role="img" aria-label="${done} of ${req.length} required setup steps done"><i style="width:${Math.round(100 * done / req.length)}%"></i></div>
-    <ol class="setup-steps">${steps.map(x => html`<li class="${x.done ? 'done' : ''}">${tag(x.done ? 'Done' : x.required ? 'To do' : 'Optional', x.done ? 'ok' : x.required ? 'warn' : 'mute')}<a href="#${x.anchor}">${x.label}</a></li>`)}</ol>
+    ${processChevrons('Firm setup checklist', steps.map(x => ({ label: x.label, href: '#' + x.anchor, state: x.done ? 'recorded' : x.required ? 'attention' : 'optional', status: x.done ? 'Done' : x.required ? 'Required' : 'Optional' })))}
     ${owner ? html`<form method="post" action="/app/admin/complete" class="setup-go">${k(csrf)}<button class="btn" ${ready ? '' : raw('aria-describedby="setup-why"')}>Complete onboarding and activate the firm</button>
       ${ready ? '' : html`<span id="setup-why" class="hint">Finish the required steps first; the server re-checks them.</span>`}</form>`
       : html`<p class="hint">Only the firm owner can complete onboarding.</p>`}
@@ -165,8 +168,21 @@ export function waitlistLead(d: any, csrf: string, err?: string, ops?: { demos: 
   const fit = qualify(r);
   const next = ADMIN_TRANSITIONS[r.status] ?? [];
   const fitTone: Tone = fit.score >= 70 ? 'ok' : fit.score >= 40 ? 'warn' : 'bad';
+  // Leads may skip optional stages or exit the pipeline. Only observed history is marked reached.
+  const reached = new Set<string>([r.status, ...(d.events ?? []).flatMap((e: any) => [e.from_status, e.to_status].filter(Boolean))]);
+  const leadSteps = [
+    { label: 'Registered', keys: ['registered'] },
+    { label: 'Email verified', keys: ['email_verified'] },
+    { label: 'Qualified', keys: ['qualified'] },
+    { label: 'Demo', keys: ['demo_scheduled','demo_completed'] },
+    { label: 'Migration assessment', keys: ['migration_assessment'] },
+    { label: 'Pilot approved', keys: ['pilot_approved'] },
+    { label: 'Invitation & setup', keys: ['invited','onboarding'] },
+    { label: 'Activated', keys: ['activated'] },
+  ];
   return html`<header class="ph"><p class="crumb"><a href="/app/platform/waitlist">Early-access pipeline</a></p><h1 class="pa-title">${r.firm_name || 'Demo request · firm name not provided'}</h1>
     <p class="pa-meta">${statusTag(r.status)}<span>${r.full_name}</span><span class="pa-mail">${r.email}</span>${r.contact_consent_at ? tag('Contact consent', 'ok') : tag('Consent withdrawn', 'bad')}</p></header>${flash(err, 'err')}
+  <section class="card process-card"><h2>Lead lifecycle</h2>${processChevrons('Lead lifecycle', leadSteps.map(step => ({ label: step.label, state: step.keys.includes(r.status) ? 'current' : step.keys.some(key => reached.has(key)) ? 'recorded' : 'neutral', status: step.keys.includes(r.status) ? STATUS[r.status] : step.keys.some(key => reached.has(key)) ? 'Reached' : undefined })))}<p class="hint">Only recorded stages are marked as reached; demo and migration assessment can be skipped.</p></section>
   <div class="pa-grid">
     <section class="card">${head('Qualification')}
       ${facts([['Firm size', (SIZES as any)[r.firm_size]], ['Role', (LEAD_ROLES as any)[r.role]], ['Current software', (PLATFORMS as any)[r.current_platform]],

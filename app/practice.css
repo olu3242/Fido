@@ -12,3 +12,19 @@
 .practice-definition-item pre,.card>details>pre{white-space:pre-wrap;overflow-wrap:anywhere}
 /* Keep configuration columns readable inside the existing scroll wrapper. */
 @media(max-width:640px){.tw:has(+.practice-form)>.tbl{display:table;min-width:30rem}}
+
+/* Configuration actions stay in their existing server-authorized forms. */
+.practice-evidence{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:var(--fido-text-label,14px);margin:14px 0 6px}
+.practice-evidence>span{min-width:0;overflow-wrap:anywhere}
+.practice-actions{display:flex;align-items:stretch;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line,#dfe3ea);padding-top:14px}
+.practice-actions form.inl{margin:0;display:flex}
+.practice-actions form.inl .btn{flex:1}
+.practice-actions .btn{margin:0;padding:10px 12px;white-space:normal;text-align:center;min-height:44px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;line-height:1.35;background:#fff;color:var(--navy,#13233f);border:1px solid var(--line,#dfe3ea);box-shadow:none}
+.practice-actions .btn:hover{background:#f1f2f5;color:var(--navy,#13233f)}
+.practice-actions>a:first-child{background:var(--navy,#13233f);color:#fff;border-color:var(--navy,#13233f)}
+.practice-actions>a:first-child:hover{background:var(--navy2,#1a2d5c);color:#fff}
+.practice-actions .btn:focus-visible{outline:3px solid var(--amber,#e9ad49);outline-offset:2px}
+.process-return{margin:12px 0 0}
+.practice-workplan .practice-phase{border:1px solid var(--line,#dfe3ea);border-radius:8px;padding:0 10px;margin:6px 0}
+.practice-workplan .practice-phase>ul{margin:0 0 12px;padding-left:24px}
+@media(max-width:640px){.practice-actions>*{flex:1 1 min(100%,10rem)}.practice-actions form .btn{width:100%}.practice-evidence{display:grid;gap:5px}}

@@ -1,5 +1,6 @@
 // Server-rendered workspace views. No client JS required; all data is already authorized.
 import { html, raw, type Html } from './html.ts';
+import { matterProcess } from './process_chevrons.ts';
 import { WORKSPACES, type Workspace } from '../domain/policy.ts';
 import { waitingText, waitingTotal, type Actor, type Blocker, type MatterSummary } from '../workspaces/read.ts';
 import { head, kpi, kpiRow, meters, tag } from './ui.ts';
@@ -230,6 +231,7 @@ export function matterView(w: any, panel?: Html) {
   }
   const blocks = s.blockers;
   return html`${head}
+  <section class="card process-card" aria-label="Matter lifecycle"><h2>Matter lifecycle</h2>${matterProcess(s.stage)}</section>
   <section class="four" aria-label="Four answers">
     <div class="ans"><span>Who owns it?</span><b>${s.owner ? s.owner.name : 'No owner'}</b><small>${s.owner ? (s.owner.kind === 'intake' ? 'Intake owner until routed' : 'Responsible lawyer') : 'Needs a responsible lawyer'}</small></div>
     <div class="ans"><span>What happens next?</span><b>${s.next?.title ?? 'No next action'}</b><small class="${s.next?.overdue ? 'late' : ''}">${s.next ? `${s.next.assignee ?? ''}${s.next.due_on ? ' · due ' + s.next.due_on : ''}` : ''}</small></div>
