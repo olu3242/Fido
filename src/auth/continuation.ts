@@ -15,7 +15,7 @@ const PRACTICES = '/app/admin/practices';
 // Enumerate existing GET destinations. Auth, MFA, logout and command endpoints cannot become loops.
 const FIXED = new Set(['/app', '/app/command', '/app/tasks', '/app/notifications', '/app/matters', '/app/search',
   '/app/admin', PRACTICES, '/app/admin/workflows', '/app/admin/plan', '/app/admin/policies', '/app/admin/clauses',
-  '/app/platform/personas', '/app/platform/waitlist', '/app/platform/ops', '/app/platform/readiness',
+  '/app/platform/personas', '/app/platform/demo-agent', '/app/platform/waitlist', '/app/platform/ops', '/app/platform/readiness',
   '/app/platform/tenants', '/app/portal', '/app/trust', '/app/trust/export.csv', '/app/billing',
   '/app/agents', '/app/migrate', '/app/workload', '/app/calendar.ics', '/app/documents',
   '/app/intake', '/app/intake/new', '/app/intake/public', '/app/reports', '/app/reports/export.csv']);
