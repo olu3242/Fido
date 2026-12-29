@@ -438,7 +438,7 @@ async function route(c: Ctx) {
       // Never redirect assets or authenticated-but-ineligible accounts into a login loop.
       if (path === '/app/platform/demo-agent' && req.method === 'GET') {
         const session = await S.loadSession(c.db, S.readCookie(req.headers.cookie));
-        if (!session || S.needsMfa(session)) return requestSignIn(c, session ? '/app/mfa' : '/app/sign-in');
+        if (!session && !S.readCookie(req.headers.cookie)) return requestSignIn(c, '/app/sign-in');
       }
       return send(res, 403, 'Platform administrator with verified MFA required.', 'text/plain', { 'cache-control': 'no-store' });
     }
