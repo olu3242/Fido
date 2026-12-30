@@ -11,18 +11,28 @@ import { migrate, openPg } from '../src/db/client.ts';
 import { localEncryptedStore } from '../src/storage/blob.ts';
 import { createApp } from '../src/http/server.ts';
 import * as R from '../src/workspaces/read.ts';
+import * as O from '../src/workflow/ops.ts';
 import { doc, firm, freshUrl, matter, person, sess } from './helpers.ts';
 import { assertLegacyPreserved, legacyWorldAt034, one, removeTemporaryDirectory, snapshotLegacy, writePracticeEvidence } from './practice_test_helpers.ts';
 
 test('practice upgrade: 001–034 records, versions, stage runs, audit and document bytes survive additive migration and replay', async () => {
   const w = await legacyWorldAt034();
   try {
+    await w.db.admin.query("insert into document_clauses(firm_id,key,version,title,body,status,created_by) values($1,'legacy_clause',1,'Legacy sample','Historical text (sample).','active',$2)",[firm('juniper'),person('priya')]);
+    const oldClause=await one(w.db,"select * from document_clauses where key='legacy_clause'");
     const before = await snapshotLegacy(w.db, w.blobs);
     assert.ok(before.tables.workflow_stage_runs.rows.length, 'the baseline contains a real historical stage run');
     assert.ok(before.documents.length, 'the baseline contains encrypted historical documents');
     const applied = await migrate(w.db);
     assert.ok(applied.some(name => name.startsWith('035_')), 'the practice migration was exercised from the actual old schema');
     assert.ok(applied.some(name=>name.startsWith('037_')), 'the expanded practice catalog migrates from the historic schema');
+    assert.ok(applied.some(name=>name.startsWith('041_')));
+    const migratedClause=await one(w.db,"select * from document_clauses where key='legacy_clause'");
+    for(const k of Object.keys(oldClause))assert.deepEqual(migratedClause[k],oldClause[k],'legacy clause body/version/status preserved');
+    assert.match(migratedClause.content_hash,/^[a-f0-9]{64}$/);
+    assert.equal(migratedClause.reviewed_by,null);
+    const allowed=await w.db.tx(sess('lee'),async q=>O.applicableClauses(q,(await R.loadActor(q,person('lee')))! ,matter('m1004')));
+    assert.ok(!allowed.rows.some(c=>c.key==='legacy_clause'),'no implicit legal review on upgrade');
     assert.equal(Number((await one(w.db,'select count(distinct area_key) n from practice_catalog')).n),8);
 
     await assertLegacyPreserved(w.db, w.blobs, before);

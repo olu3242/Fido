@@ -140,24 +140,51 @@ test('G21 clause assembly: versioned clauses, conditions from matter data, prove
   await assert.rejects(run('lee', (q, a) => O.saveClause(q, a, { key: 'scope', title: 'Scope', body: 'x' })), status(403));
   await assert.rejects(run('priya', (q, a) => O.saveClause(q, a, { key: 'scope', title: 'Scope', body: 'Hi {{client.ssn}}' })), status(400));
   await assert.rejects(run('priya', (q, a) => O.saveClause(q, a, { key: 'scope', title: 'Scope', body: 'x', condition: { eval: 'true' } })), status(400));
-  await run('priya', (q, a) => O.saveClause(q, a, { key: 'scope', title: 'Scope of work', body: 'Old scope for {{client.name}}.' }));
-  assert.equal(await run('priya', (q, a) => O.saveClause(q, a, { key: 'scope', title: 'Scope of work', body: 'Scope for {{client.name}} on {{matter.number}} (sample).', condition: { practice_area: 'estate_flat_fee' } })), 2);
-  await run('priya', (q, a) => O.saveClause(q, a, { key: 'adverse_notice', title: 'Adverse party notice', body: 'Notice (sample).', condition: { has_adverse_parties: true } }));
-  await run('priya', (q, a) => O.saveClause(q, a, { key: 'immigration_only', title: 'Immigration terms', body: 'Terms (sample).', condition: { practice_area: 'imm' } }));
-  await assert.rejects(run('lee', (q, a) => O.assembleDocument(q, w.blobs, a, matter('m1005'), { title: 'Engagement terms', keys: ['scope'] })), (e: any) => [403, 404].includes(e.status));
-  // A read-only grantee sees the matter but is not on the team: no drafting.
+  const make=async (key:string,body:string,condition?:unknown)=>{
+    const version=await run('priya',(q,a)=>O.saveClause(q,a,{key,title:'Sample '+key,body,condition}));
+    const row=await one('select * from document_clauses where firm_id=$1 and key=$2 and version=$3',[firm('juniper'),key,version]);
+    await assert.rejects(run('priya',(q,a)=>O.publishClause(q,a,key,version,row.content_hash)),status(409));
+    await assert.rejects(run('priya',(q,a)=>O.reviewClause(q,a,key,version,row.content_hash)),status(403));
+    await run('ortega',(q,a)=>O.reviewClause(q,a,key,version,row.content_hash));
+    await run('priya',(q,a)=>O.publishClause(q,a,key,version,row.content_hash));
+    return O.clauseRef({key:row.key,version:row.version,content_hash:row.content_hash});
+  };
+  const old=await make('scope','Old scope for {{client.name}}.');
+  const scope=await make('scope','Scope for {{client.name}} on {{matter.number}} (sample).',{practice_area:'estate_flat_fee'});
+  const adverse=await make('adverse_notice','Notice (sample).',{has_adverse_parties:true});
+  const immigration=await make('immigration_only','Terms (sample).',{practice_area:'immigration'});
+  const state=await make('texas_only','Sample state clause.',{jurisdiction:'US-TX'});
+  assert.equal((await one("select status from document_clauses where key='scope' and version=1")).status,'retired');
+  assert.deepEqual((await run('ortega',(q,a)=>O.applicableClauses(q,a,matter('m1005')))).rows.map(r=>O.clauseRef({key:r.key,version:r.version,content_hash:r.content_hash})),[scope]);
+  await assert.rejects(run('lee', (q, a) => O.assembleDocument(q, w.blobs, a, matter('m1005'), { title: 'Engagement terms', selections: [scope] })), (e: any) => [403, 404].includes(e.status));
   await run('ortega', (q, a) => F.grantAccess(q, a, matter('m1005'), person('lee'), 'Second opinion (sample)'));
-  await assert.rejects(run('lee', (q, a) => O.assembleDocument(q, w.blobs, a, matter('m1005'), { title: 'Engagement terms', keys: ['scope'] })), (e: any) => e.status === 403 && /matter team/.test(e.message));
+  await assert.rejects(run('lee', (q, a) => O.assembleDocument(q, w.blobs, a, matter('m1005'), { title: 'Engagement terms', selections: [scope] })), (e: any) => e.status === 403 && /matter team/.test(e.message));
   await run('ortega', (q, a) => F.revokeAccess(q, a, matter('m1005'), person('lee')));
-  await assert.rejects(run('ortega', (q, a) => O.assembleDocument(q, w.blobs, a, matter('m1005'), { title: 'Engagement terms', keys: ['nope'] })), status(400));
-  const r = await run('ortega', (q, a) => O.assembleDocument(q, w.blobs, a, matter('m1005'), { title: 'Engagement terms', keys: ['scope', 'adverse_notice', 'immigration_only'] }));
-  assert.deepEqual([r.included, r.skipped], [['scope v2'], ['adverse_notice v1', 'immigration_only v1']]);
+  await assert.rejects(run('ortega', (q, a) => O.assembleDocument(q, w.blobs, a, matter('m1005'), { title: 'Engagement terms', selections: ['nope'] })), status(400));
+  for (const invalid of [old,adverse,immigration,state]) await assert.rejects(run('ortega',(q,a)=>O.assembleDocument(q,w.blobs,a,matter('m1005'),{title:'Engagement terms',selections:[invalid]})),status(409));
+  const r = await run('ortega', (q, a) => O.assembleDocument(q, w.blobs, a, matter('m1005'), { title: 'Engagement terms', selections: [scope] }));
+  assert.deepEqual(r.included,['scope v2']);
   const d = await one(`select d.title, d.kind, v.storage_key from documents d join document_revisions v on v.document_id = d.id and v.revision = d.current_revision where d.id = $1`, [r.documentId]);
   assert.equal(d.kind, 'draft');
   const text = (await w.blobs.get(firm('juniper'), d.storage_key)).toString('utf8');
   assert.match(text, /Scope for .* on M-1005 \(sample\)\./);
-  assert.match(text, /Assembled from clauses: scope v2\. Not applicable: adverse_notice v1, immigration_only v1/);
+  assert.match(text, /Assembled from clauses: scope v2\. Draft for lawyer review/);
   assert.doesNotMatch(text, /Old scope/);
+  const ev=await one("select data from audit_events where subject_id=$1 and action='document.assembled'",[r.documentId]);
+  assert.equal(ev.data.provenance[0].hash,scope.split(':')[2]);
+  assert.equal(ev.data.provenance[0].reviewedBy,person('ortega'));
+  // The raw request role cannot bypass the catalogue transition guard.
+  const draftVersion=await run('dana',(q,a)=>O.saveClause(q,a,{key:'self_review',title:'Synthetic self-review test',body:'Sample only.'}));
+  const draft=await one("select content_hash from document_clauses where key='self_review'");
+  await assert.rejects(run('dana',(q,a)=>O.reviewClause(q,a,'self_review',draftVersion,draft.content_hash)),status(403));
+  await assert.rejects(run('dana',q=>q.query("update document_clauses set status='active',published_by=app_person(),published_at=now() where key='self_review'")),/independent attorney review/);
+  await assert.rejects(run('priya',q=>q.query("update document_clauses set body='Changed' where key='scope'")),/permission denied/);
+  assert.equal((await run('rosa',q=>q.query('select key from document_clauses'))).length,0);
+  assert.equal((await run('hank',q=>q.query('select key from document_clauses'),'cedar')).length,0);
+  assert.equal((await w.db.tx({firmId:firm('juniper'),system:true},q=>q.query('select key from document_clauses'))).length,0);
+  await run('priya',(q,a)=>O.retireClause(q,a,'scope',2,scope.split(':')[2]));
+  assert.equal((await w.blobs.get(firm('juniper'),d.storage_key)).toString('utf8'),text);
+
 });
 
 test('G29 policy editor: firm-wide invoice owner threshold, versioned, owner-only; workflow versions can override', async () => {

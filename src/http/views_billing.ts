@@ -12,7 +12,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 export function billingView(s: any, me: { id: string; roles: string[] }, csrf: string, msg?: string | null, err?: string | null): Html {
   const status = html`${msg ? html`<p class="okmsg" role="status">${msg}</p>` : ''}${err ? html`<p class="err" role="alert">${err}</p>` : ''}`;
   const head = html`<header class="ph"><h1>Billing</h1><p class="hint">Operating-account billing. Client trust funds stay in the trust ledger and reach operating only through an approved earned-fee transfer. Payments run on the <b>mock provider</b>: nothing here is real money or provider confirmation.</p></header>${status}`;
-  const matterOpts = s.matters.map((m: any) => html`<option value="${m.id}">${m.number} · ${m.title}</option>`);
+  const matterOpts = s.matters.map((m: any) => html`<option value="${m.id}">${m.number} · ${m.title}${m.configured?' · '+(m.billing?.type==='flat'?'Flat fee':'Hourly'):''}</option>`);
   const work = html`<section class="card" id="time"><h2>Time and expenses</h2>
     ${f('/app/billing/time', csrf, html`<label>Matter <select name="matter" required>${matterOpts}</select></label><label>Date <input type="date" name="date" required value="${today()}"></label>
       <label>Minutes <input type="number" name="minutes" min="1" max="1440" required></label><label>Description <input name="description" required minlength="3" maxlength="1000"></label>
@@ -24,9 +24,9 @@ export function billingView(s: any, me: { id: string; roles: string[] }, csrf: s
   </section>`;
   const draft = html`<section class="card"><h2>Draft an invoice</h2>
     ${f('/app/billing/draft', csrf, html`<label>Matter <select name="matter" required>${matterOpts}</select></label>
-      <fieldset><legend>Billing</legend><label><input type="radio" name="type" value="hourly" checked> Hourly (unbilled time and expenses)</label><label><input type="radio" name="type" value="flat"> Flat fee (plus unbilled expenses)</label></fieldset>
-      <label>Flat fee (USD, flat only) <input name="flat" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{1,2})?"></label><label>Description <input name="description" maxlength="200"></label>`, 'Create draft', 'stack')}
-    <p class="hint">The responsible lawyer or an owner approves the exact version; the person who drafted cannot approve it.</p></section>`;
+      <fieldset><legend>Billing</legend><label><input type="radio" name="type" value="workflow" checked> Use published workflow fee model</label><label><input type="radio" name="type" value="hourly"> Hourly (legacy or matching published fee model)</label><label><input type="radio" name="type" value="flat"> Flat fee (plus unbilled expenses)</label></fieldset>
+      <label>Flat fee (USD, legacy only; published amounts are fixed) <input name="flat" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{1,2})?"></label><label>Description <input name="description" maxlength="200"></label>`, 'Create draft', 'stack')}
+    <p class="hint">For configured matters, the published fee model and amount are enforced. The responsible lawyer or an owner approves the exact version; the person who drafted cannot approve it.</p></section>`;
   const actions = (i: any) => {
     const out: Html[] = [];
     if (i.status === 'draft' && i.created_by !== me.id && (i.responsible === me.id || me.roles.includes('owner')))

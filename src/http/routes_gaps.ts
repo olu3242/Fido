@@ -58,14 +58,15 @@ export const gapRoutes = {
     }
     if (path === '/app/admin/clauses') {
       if (!a.roles.some(r => ['owner', 'manager', 'lawyer', 'paralegal'].includes(r))) { forbidden(view, 'The clause library is for legal staff.'); return true; }
-      view('Clause library', VG.clausesView(await R.inSession(c.db, auth.session, q => O.clauses(q)), staff(a.roles), auth.csrf, msg, err), 'clauses');
+      view('Clause library', VG.clausesView(await R.inSession(c.db, auth.session, q => O.clauses(q,a)), a, auth.csrf, msg, err,sp.get('status'),sp.get('practice')), 'clauses');
       return true;
     }
     const m = path.match(/^\/app\/matters\/([0-9a-f-]{36})\/assemble$/);
     if (m && UUID.test(m[1])) {
-      const d = await R.inSession(c.db, auth.session, async q => ({ matter: (await q.query(`select id, number from matters where id = $1`, [m[1]]))[0], rows: await O.clauses(q) }));
-      if (!d.matter) return false;
-      view('Assemble a draft', VG.assembleView(d.matter, d.rows, auth.csrf, err), 'matters');
+      try {
+        const d=await R.inSession(c.db,auth.session,q=>O.applicableClauses(q,a,m[1]));
+        view('Assemble a draft',VG.assembleView(d.matter,d.rows,auth.csrf,err),'matters');
+      }catch(e){if(!(e as any).status)throw e;view('Draft assembly unavailable',html`<header class="ph"><h1>Draft assembly unavailable</h1><p>${(e as Error).message}</p></header>`,'matters',(e as any).status);}
       return true;
     }
     return false;
@@ -102,17 +103,21 @@ export const gapRoutes = {
       case '/app/admin/policies/escalation': return go(P, 'Escalation policy added.', 'escalation.add', q => ESC.add(q, a, { trigger: f.get('trigger') ?? '', afterHours: Number(f.get('hours')), notify: f.get('notify') ?? '' }));
       case '/app/admin/policies/escalation-toggle': return go(P, 'Saved.', 'escalation.toggle', q => ESC.setActive(q, a, f.get('id') ?? '', f.get('on') === '1'));
       case '/app/reports/save': return go('/app/reports', 'Report saved.', 'report.save', q => REP.save(q, a, f.get('name') ?? '', defFrom(f)));
-      case '/app/admin/clauses/save': return go('/app/admin/clauses', 'Clause saved as a new version.', 'clause.save', q => {
+      case '/app/admin/clauses/save': return go('/app/admin/clauses', 'Draft version saved. Independent attorney review is required.', 'clause.save', q => {
         const cond: Record<string, unknown> = {};
         if (f.get('practice_area')) cond.practice_area = f.get('practice_area');
-        if (f.get('adverse')) cond.has_adverse_parties = f.get('adverse') === 'true';
+        if(f.get('jurisdiction'))cond.jurisdiction=f.get('jurisdiction');
+        if(f.get('adverse')){if(!['true','false'].includes(f.get('adverse')!))throw new W.Invalid('Choose a valid adverse party condition.');cond.has_adverse_parties=f.get('adverse')==='true';}
         return O.saveClause(q, a, { key: f.get('key') ?? '', title: f.get('title') ?? '', body: f.get('body') ?? '', condition: cond });
       });
+      case '/app/admin/clauses/review':return go('/app/admin/clauses','Attorney review recorded for the exact version.','clause.review',q=>{if(f.get('confirm')!=='1')throw new W.Invalid('Confirm independent review of this exact text.');return O.reviewClause(q,a,f.get('key')??'',Number(f.get('version')),f.get('hash')??'');});
+      case '/app/admin/clauses/publish':return go('/app/admin/clauses','Reviewed clause published. Prior published version retired.','clause.publish',q=>O.publishClause(q,a,f.get('key')??'',Number(f.get('version')),f.get('hash')??''));
+      case '/app/admin/clauses/retire':return go('/app/admin/clauses','Clause version retired. Existing documents unchanged.','clause.retire',q=>O.retireClause(q,a,f.get('key')??'',Number(f.get('version')),f.get('hash')??''));
     }
     const m = path.match(/^\/app\/matters\/([0-9a-f-]{36})\/assemble$/);
     if (m && UUID.test(m[1])) {
       try {
-        const r = await W.inCommand(c.db, auth.session, q => O.assembleDocument(q, c.blobs, a, m[1], { title: f.get('title') ?? '', keys: f.getAll('clause') }));
+        const r = await W.inCommand(c.db, auth.session, q => O.assembleDocument(q, c.blobs, a, m[1], { title: f.get('title') ?? '', selections: f.getAll('clause') }));
         back(`/app/matters/${m[1]}`, undefined, `Draft assembled: ${r.included.length} clause(s)${r.skipped.length ? `, ${r.skipped.length} not applicable` : ''}.`);
       } catch (e) { back(`/app/matters/${m[1]}/assemble`, e); }
       return true;

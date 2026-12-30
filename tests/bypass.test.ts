@@ -44,6 +44,22 @@ test('request role cannot switch off RLS, change owners\' objects, rewrite audit
   for (const [sql, re] of attempts) await assert.rejects(w.db.tx(juniper, async q => { for (const part of sql.split('; ')) await q.query(part); }), re, sql);
 });
 
+test('privileged database authorization ignores request-scoped shadow relations', async () => {
+  const ctx = { firmId: firm('juniper'), personId: person('lee') };
+  await w.db.tx(ctx, async q => {
+    const [{ allowed }] = await q.query('select is_platform_admin() allowed');
+    assert.equal(allowed, false);
+    const [{ path }] = await q.query("select current_setting('search_path') path");
+    assert.equal(path, 'pg_catalog, public, pg_temp');
+    // Fictional local regression: relation names from pg_temp must not affect
+    // the SECURITY DEFINER's authoritative platform permission check.
+    await q.query('create temp table platform_staff(person_id uuid, revoked_at timestamptz) on commit drop');
+    await q.query('insert into pg_temp.platform_staff(person_id) values($1)', [ctx.personId]);
+    const [{ allowed: after }] = await q.query('select public.is_platform_admin() allowed');
+    assert.equal(after, false, 'only the authoritative platform grant may authorize access');
+  });
+});
+
 test('services refuse another firm\'s IDs even when called directly', async () => {
   const other = await cedarMatter();
   await assert.rejects(R.inSession(w.db, juniper, async q => {

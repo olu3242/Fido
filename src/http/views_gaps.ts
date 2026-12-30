@@ -5,6 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { head, tag } from './ui.ts';
 import { DATASETS } from '../ops/reports.ts';
 import { TRIGGERS, NOTIFY } from '../ops/escalations.ts';
+import { CLAUSE_PRACTICES,clauseRef } from '../workflow/ops.ts';
+import { US_JURISDICTIONS,jurisdictionLabel } from '../domain/reference_data.ts';
+import { processChevrons } from './process_chevrons.ts';
 
 const k = (csrf: string) => html`<input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="_idem" value="${randomUUID()}">`;
 const f = (action: string, csrf: string, body: Html, button: string, cls = 'inl') => html`<form method="post" action="${action}" class="${cls}">${k(csrf)}${body}<button class="btn">${button}</button></form>`;
@@ -79,18 +82,33 @@ export function reportsView(o: { roles: string[]; saved: any[]; result?: any; de
   <section class="card"><h2>Saved reports</h2>${o.saved.length ? html`<ul class="plain">${o.saved.map(s => html`<li><a href="/app/reports?${qs({ dataset: s.dataset, columns: s.columns, filters: s.filters })}">${s.name}</a><small>${s.dataset} · ${s.created_by ?? ''}</small></li>`)}</ul>` : html`<p class="empty">None yet.</p>`}</section>`;
 }
 
-// ---------- G21 clauses ----------
-export function clausesView(rows: any[], canEdit: boolean, csrf: string, msg?: string | null, err?: string | null): Html {
-  return html`<header class="ph"><h1>Clause library</h1><p class="hint">Versioned clauses for assembling draft documents on a matter. A condition decides whether a clause applies (practice area, adverse parties present). Merge fields: {{client.name}}, {{matter.number}}, {{matter.title}}, {{matter.parties}}, {{firm.name}}, {{today}}. Sample text only; a lawyer reviews every assembled draft.</p></header>${flash(msg, err)}
-  <section class="card">${rows.length ? html`<table class="tbl"><thead><tr><th>Clause</th><th>Version</th><th>Applies when</th></tr></thead><tbody>${rows.map(r => html`<tr><td>${r.title}<small>${r.key}</small></td><td>v${r.version}</td><td>${r.condition ? JSON.stringify(r.condition) : 'always'}</td></tr>`)}</tbody></table>` : html`<p class="empty">No clauses yet.</p>`}</section>
-  ${canEdit ? html`<section class="card"><h2>Add or revise a clause</h2>${f('/app/admin/clauses/save', csrf, html`<label>Key <input name="key" required pattern="[a-z0-9_]{3,40}"></label><label>Title <input name="title" required minlength="3" maxlength="160"></label>
-    <label>Text <textarea name="body" rows="6" required></textarea></label><label>Practice area condition (optional) <input name="practice_area" pattern="[a-z0-9_]{2,40}"></label>
-    <label>Adverse parties <select name="adverse" aria-label="Adverse parties condition"><option value="">Any</option><option value="true">Only when present</option><option value="false">Only when none</option></select></label>`, 'Save new version', 'stack')}</section>` : ''}`;
+// ---------- B37: governed clauses ----------
+const practiceName=(key:string)=>Object.hasOwn(CLAUSE_PRACTICES,key)?CLAUSE_PRACTICES[key as keyof typeof CLAUSE_PRACTICES]:'Legacy / unknown practice';
+const practiceOptions=(value:string|null=null,all='All practices')=>html`<option value="">${all}</option>${Object.entries(CLAUSE_PRACTICES).map(([key,name])=>html`<option value="${key}" ${key===value?raw('selected'):''}>${name}</option>`)}`;
+const conditionText=(r:any)=>[r.condition?.practice_area?practiceName(r.condition.practice_area):'All practices',r.condition?.jurisdiction?jurisdictionLabel(r.condition.jurisdiction):'Any jurisdiction',r.condition?.has_adverse_parties===true?'Adverse parties present':r.condition?.has_adverse_parties===false?'No adverse parties':'Any party condition'].join(' · ');
+const clauseStatus=(r:any)=>r.status==='retired'?'Retired':r.status==='active'?(r.published_by&&r.reviewed_hash===r.content_hash?'Published':'Legacy · review required'):r.reviewed_by?'Attorney reviewed':'Draft · review required';
+const clauseFields=(r:any)=>html`<input type="hidden" name="key" value="${r.key}"><input type="hidden" name="version" value="${r.version}"><input type="hidden" name="hash" value="${r.content_hash}">`;
+export function clausesView(rows:any[],a:{id:string;roles:string[]},csrf:string,msg?:string|null,err?:string|null,status?:string|null,practice?:string|null):Html{
+  const edit=a.roles.some(r=>r==='owner'||r==='manager');
+  const allowed=['draft','active','retired'];const st=allowed.includes(status??'')?status:null;
+  const pr=practice&&Object.hasOwn(CLAUSE_PRACTICES,practice)?practice:null;
+  const visible=rows.filter(r=>(!st||r.status===st)&&(!pr||!r.condition?.practice_area||r.condition.practice_area===pr));
+  const latest=new Map<string,number>();for(const r of rows)if(!latest.has(r.key))latest.set(r.key,r.version);
+  return html`<header class="ph"><h1>Clause library</h1><p>Review and publish reusable firm clauses for the selected practice and jurisdiction. Assembled documents remain drafts until counsel reviews them.</p></header>${flash(msg,err)}
+    <section class="card process-card" aria-label="Clause governance"><h2>Clause lifecycle</h2>${processChevrons('Clause governance',[{label:'Draft'},{label:'Attorney review'},{label:'Publish'},{label:'Use in matter'},{label:'Retire'}])}<p class="hint">A new version never edits an existing document. Legacy versions without a recorded independent review cannot be used in new assembly.</p></section>
+    <form class="card row" action="/app/admin/clauses" method="get"><label>Practice area<select name="practice">${practiceOptions(pr)}</select></label><label>Status<select name="status"><option value="">All statuses</option>${allowed.map(x=>html`<option value="${x}" ${st===x?raw('selected'):''}>${x==='active'?'Published / legacy':x==='draft'?'Draft / reviewed':'Retired'}</option>`)}</select></label><button class="btn">Filter</button><a href="/app/admin/clauses">Clear</a></form>
+    <section class="card"><h2>Clause versions · ${visible.length}</h2>${visible.length?visible.map(r=>html`<details class="practice-phase"><summary><strong>${r.title}</strong> · v${r.version} <span class="pill">${clauseStatus(r)}</span><small>${conditionText(r)}</small></summary><p class="hint">${r.key} · exact version hash <code style="overflow-wrap:anywhere">${r.content_hash}</code></p><div style="white-space:pre-wrap;overflow-wrap:anywhere">${r.body}</div>
+      <div class="row">${r.status==='draft'&&!r.reviewed_by&&a.roles.includes('lawyer')&&r.created_by!==a.id?f('/app/admin/clauses/review',csrf,html`${clauseFields(r)}<label class="check"><input type="checkbox" name="confirm" value="1" required> I independently reviewed this exact text and scope.</label>`,'Record attorney review','stack'):''}
+      ${edit&&r.status==='draft'&&r.reviewed_by&&latest.get(r.key)===r.version?f('/app/admin/clauses/publish',csrf,clauseFields(r),'Publish reviewed version'):''}
+      ${edit&&r.status!=='retired'?f('/app/admin/clauses/retire',csrf,clauseFields(r),'Retire version'):''}</div>
+      ${r.status==='draft'&&r.created_by===a.id&&!r.reviewed_by?html`<p class="hint">A different attorney must review your draft.</p>`:''}
+      ${r.reviewed_by?html`<p class="hint">Attorney review recorded ${day(r.reviewed_at)}</p>`:''}
+      </details>`):html`<p class="empty">No clause versions match this selection.</p>`}</section>
+    ${edit?html`<section class="card"><h2>Create a new clause version</h2>${f('/app/admin/clauses/save',csrf,html`<label>Stable clause key<input name="key" required pattern="[a-z0-9_]{3,40}" maxlength="40"></label><label>Title<input name="title" required minlength="3" maxlength="160"></label><label>Clause text<textarea name="body" rows="7" maxlength="20000" required></textarea></label><p class="hint">Allowed merge fields: {{client.name}}, {{matter.number}}, {{matter.title}}, {{matter.parties}}, {{firm.name}}, {{today}}. No executable expressions.</p><label>Practice area<select name="practice_area">${practiceOptions(null,'Any practice')}</select></label><label>Jurisdiction<select name="jurisdiction"><option value="">Any jurisdiction</option><option value="US">United States (nationwide)</option>${Object.entries(US_JURISDICTIONS).map(([k,v])=>html`<option value="${k}">${v}</option>`)}</select></label><label>Adverse parties<select name="adverse"><option value="">Any</option><option value="true">Only when present</option><option value="false">Only when none</option></select></label>`,'Save draft','stack')}</section>`:''}`;
 }
-export function assembleView(matter: any, rows: any[], csrf: string, err?: string | null): Html {
-  return html`<header class="ph"><h1>Assemble a draft · ${matter.number}</h1><p class="hint">Clauses whose condition does not hold for this matter are skipped and listed in the draft's provenance.</p></header>${flash(null, err)}
-  <section class="card">${rows.length ? f(`/app/matters/${matter.id}/assemble`, csrf, html`<label>Document title <input name="title" required minlength="3" maxlength="160" value="Engagement terms"></label>
-    <fieldset><legend>Clauses, in order</legend>${rows.map(r => html`<label class="check"><input type="checkbox" name="clause" value="${r.key}"> ${r.title} <small>v${r.version}${r.condition ? ' · ' + JSON.stringify(r.condition) : ''}</small></label>`)}</fieldset>`, 'Assemble draft', 'stack') : html`<p class="empty">The clause library is empty.</p>`}</section>`;
+export function assembleView(matter:any,rows:any[],csrf:string,err?:string|null):Html{
+  return html`<header class="ph"><h1>Assemble a draft · ${matter.number}</h1><p>${practiceName(matter.practice)} · ${jurisdictionLabel(matter.jurisdiction)}. Only published and independently reviewed clauses applicable to this matter are listed.</p></header>${flash(null,err)}
+  <section class="card"><p><a href="/app/matters/${matter.id}">Return to matter</a> · <a href="/app/admin/clauses">Clause library</a></p>${rows.length?f(`/app/matters/${matter.id}/assemble`,csrf,html`<label>Draft document title<input name="title" required minlength="3" maxlength="160" value="Matter document"></label><fieldset><legend>Select clauses in displayed order</legend>${rows.map(r=>html`<div class="practice-phase"><label class="check"><input type="checkbox" name="clause" value="${clauseRef({key:r.key,version:r.version,content_hash:r.content_hash})}"> ${r.title} · v${r.version}</label><details><summary>Review approved clause text</summary><p class="hint">${conditionText(r)}</p><div style="white-space:pre-wrap;overflow-wrap:anywhere">${r.body}</div></details></div>`)}</fieldset><p class="hint">The assembled text and exact version provenance are saved to this matter as a draft. A change to a selected version requires you to refresh.</p>`,'Assemble draft','stack'):html`<p class="empty">No published, reviewed clauses apply to this matter. A maintainer can prepare a clause and request independent attorney review.</p>`}</section>`;
 }
 
 // ---------- G39 alerts (platform ops page) ----------

@@ -151,11 +151,7 @@ function toolImpls(db: Db, blobs: BlobStore, firmId: string, job: any): Record<s
       const text = /^text\//.test(d.content_type) ? (await blobs.get(firmId, d.storage_key)).toString('utf8').slice(0, 20000) : null;  // no PDF/DOCX extraction yet
       return { id: d.id, matter_id: d.matter_id, title: d.title, revision: d.revision, text };
     }),
-    'billing.unbilled': (id: string) => t('billing.unbilled',async q => (await q.query(`select (coalesce((select sum(amount_cents) from time_entries where matter_id = $1 and status = 'unbilled' and billable), 0)
-        + coalesce((select sum(amount_cents) from expenses where matter_id = $1 and status = 'unbilled'), 0))::bigint::int cents,
-      ((select count(*) from time_entries where matter_id = $1 and status = 'unbilled') + (select count(*) from expenses where matter_id = $1 and status = 'unbilled'))::int entries,
-      exists (select 1 from invoices where matter_id = $1 and status = 'draft') open_draft
-      where exists(select 1 from matters where id=$1 and not restricted)`, [id]))[0]),
+    'billing.unbilled': (id: string) => t('billing.unbilled',async q => id===job.matter_id?B.billingSnapshot(q,id):null),
     'invoice.read': (id: string) => t('invoice.read',async q => { const [i] = await q.query(`select i.id, i.matter_id from invoices i join matters m on m.id = i.matter_id where i.id = $1 and m.id=$2 and not m.restricted`, [id,job.matter_id]); return i ? { ...i, due_cents: (await B.balance(q, id)).dueCents } : null; }),
     'trust.balance': (matterId: string) => t('trust.balance',async q => (await q.query(`select a.bank_account_id, (-coalesce(sum(l.amount_cents), 0))::bigint::int balance_cents from trust_ledger_accounts a
         join trust_bank_accounts b on b.id = a.bank_account_id and b.authority = 'native' join matters m on m.id=a.matter_id and not m.restricted left join trust_journal_lines l on l.account_id = a.id
@@ -419,6 +415,7 @@ export async function proposalIssue(q: Q, p: Awaited<ReturnType<typeof reviewQue
     const [m] = await q.query(`select restricted from matters where id = $1${lock ? ' for update' : ''}`, [p.matter_id]);
     if (!m || m.restricted) return 'the matter is no longer available to agents';
   }
+  if(p.kind==='draft_invoice'){const snap=await B.billingSnapshot(q,p.matter_id,lock);if(!snap||snap.type!=='hourly'||snap.open_draft||snap.snapshotHash!==p.payload.snapshotHash)return 'billable work or fee model changed';}
   for (const e of p.evidence as { document_id: string; revision: number }[]) {
     const [d] = await q.query(`select matter_id,current_revision, purged_at from documents where id = $1${lock ? ' for share' : ''}`, [e.document_id]);
     if (!d || d.matter_id!==p.matter_id || d.purged_at || d.current_revision !== e.revision) return 'its source document is outside the matter, unavailable or has a newer revision';
@@ -436,6 +433,7 @@ export async function decide(q: Q, a: Actor, blobs: BlobStore, proposalId: strin
   // while the approving person's command awaits database/storage work.
   const [f] = await q.query(`select agents_paused_at from firms where id = app_firm() for share`);
   const [fa] = await q.query(`select revoked_at, enabled from firm_agents where agent_key = $1 for share`, [candidate.agent_key]);
+  if(candidate.kind==='draft_invoice'&&candidate.matter_id)await B.lockBilling(q,candidate.matter_id);
   if (candidate.matter_id) await q.query(`select id from matters where id=$1 for no key update`, [candidate.matter_id]);
   const [p] = await q.query(`select * from agent_proposals where id = $1 for update`, [proposalId]);
   if (!p) throw new Forbidden('Proposal not available.');
@@ -474,7 +472,7 @@ export async function decide(q: Q, a: Actor, blobs: BlobStore, proposalId: strin
       } receipt = { tasks: ids,existing }; break;
     }
     case 'candidate_deadline': receipt = { deadline: await O.proposeDeadline(q, a, p.matter_id, { title: x.title, dueOn: x.dueOn, documentId: x.documentId, revision: x.revision, location: x.location, excerpt: x.excerpt }), status: 'candidate' }; break;
-    case 'draft_invoice': receipt = { invoice: (await B.draftInvoice(q, a, p.matter_id, { type: 'hourly' })).id, status: 'draft' }; break;
+    case 'draft_invoice': receipt = { invoice: (await B.draftInvoice(q, a, p.matter_id, { type: 'hourly',expectedSnapshot:x.snapshotHash })).id, status: 'draft' }; break;
     case 'earned_fee_transfer': {
       const t = await T.propose(q, { agent: p.agent_key, acceptedBy: a }, { bankAccountId: x.bankAccountId, kind: 'earned_fee_transfer', matterId: p.matter_id, amountCents: x.amountCents, effectiveOn: new Date().toISOString().slice(0, 10),
         memo: `Earned fee for invoice (proposed by Trust agent, accepted by staff)`, invoiceId: x.invoiceId, idempotencyKey: `agent:${proposalId}` });

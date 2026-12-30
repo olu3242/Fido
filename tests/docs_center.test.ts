@@ -302,7 +302,10 @@ test('documentation pages lay out without overlap at 1360 and 390, and reduced m
 
 test('brand lock: the documentation styles add no new colours and the views carry no inline colour', () => {
   const css = readFileSync(join(ROOT, 'app/app.css'), 'utf8');
-  const docs = css.slice(css.indexOf('/* documentation center'));
+  const begin = css.indexOf('/* documentation center');
+  const end = css.indexOf('/* Task overview (/app/tasks) */', begin);
+  assert.ok(begin >= 0 && end > begin, 'documentation CSS has explicit component boundaries');
+  const docs = css.slice(begin, end);
   assert.ok(docs.length > 200);
   const hex = new Set((docs.match(/#[0-9a-f]{3,8}\b/gi) ?? []).map(h => h.toLowerCase()));
   assert.deepEqual([...hex].sort(), ['#13233f1a', '#fff'], 'only white and a navy tint; everything else uses var() tokens');

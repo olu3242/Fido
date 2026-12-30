@@ -4,6 +4,9 @@
 // key has a covering index. A new table or key that breaks a rule fails here, not in production.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { migrate, type Db } from '../src/db/client.ts';
 import { freshDb } from './helpers.ts';
 
@@ -72,4 +75,37 @@ test('every foreign key has an index whose leading columns are the key', async (
     and not exists (select 1 from pg_index i where i.indrelid = c.conrelid
       and (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] = c.conkey) order by 1`);
   assert.deepEqual(uncovered.map(r => r.k), [], 'add an index for the new foreign key');
+});
+
+test('every Fido application function uses fixed trusted name resolution', async () => {
+  const rows = await db.admin.query<{ signature: string; config: string[] | null }>(`select p.oid::regprocedure::text signature, p.proconfig config
+    from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='public' and p.prokind='f'
+      and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e')`);
+  assert.ok(rows.length >= 113, 'the application function inventory must be exercised');
+  assert.deepEqual(rows.filter(r => !r.config?.includes('search_path=pg_catalog, public, pg_temp')).map(r => r.signature), []);
+});
+
+
+test('042 preserves application function identity, bodies, ownership, grants and modes on upgrade', async () => {
+  const old = await freshDb();
+  const dir = mkdtempSync(join(tmpdir(), 'fido-041-catalog-'));
+  const migrations = join(import.meta.dirname, '../db/migrations');
+  try {
+    for (const file of readdirSync(migrations).filter(f => /^0(?:[0-3][0-9]|4[01])_.*[.]sql$/.test(f))) {
+      copyFileSync(join(migrations, file), join(dir, file));
+    }
+    assert.equal((await migrate(old, dir)).length, 41);
+    const inventory = () => old.admin.query(`select p.oid, p.oid::regprocedure::text signature, p.prosrc body,
+      pg_get_userbyid(p.proowner) owner, p.proacl::text grants, p.prosecdef definer, p.provolatile volatility
+      from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='public' and p.prokind='f'
+        and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e')
+      order by p.oid`);
+    const baseline = await inventory();
+    assert.ok(baseline.length >= 113);
+    assert.deepEqual(await migrate(old), ['042_function_name_resolution.sql']);
+    assert.deepEqual(await inventory(), baseline);
+    assert.deepEqual(await migrate(old), []);
+  } finally { await old.close(); rmSync(dir, { recursive: true, force: true }); }
 });

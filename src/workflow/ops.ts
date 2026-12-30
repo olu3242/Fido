@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto';
 import type { Q } from '../db/client.ts';
 import type { BlobStore } from '../storage/blob.ts';
 import { Forbidden, type Actor } from '../workspaces/read.ts';
-import { Conflict, Invalid, audit, assignments, invalidateFor, matterRow } from './commands.ts';
+import { Conflict, Invalid, Stale, audit, assignments, invalidateFor, matterRow, roleMap } from './commands.ts';
+
+import { isWorkflowJurisdiction } from '../domain/reference_data.ts';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const has = (a: Actor, r: string) => a.roles.includes(r as any);
@@ -101,61 +103,113 @@ async function mergeValues(q: Q, a: Actor, m: any): Promise<Record<string, strin
 }
 const merge = (body: string, values: Record<string, string>) => body.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, f) => values[f] ?? '');
 
-// ---------- B12 (G21): clause library and assembly ----------
-// Clauses are versioned; a condition (practice area, adverse parties present) decides inclusion from the
-// matter's own data. Assembly never evaluates text: merge fields are plain substitutions. The output is a
-// draft document with its provenance (clause keys and versions, included and skipped).
-export type ClauseCondition = { practice_area?: string; has_adverse_parties?: boolean };
-function checkCondition(c: unknown): ClauseCondition | null {
-  if (c == null || (typeof c === 'object' && !Object.keys(c as object).length)) return null;
-  if (typeof c !== 'object' || Array.isArray(c)) throw new Invalid('Condition must be an object.');
-  const o = c as Record<string, unknown>;
-  for (const k of Object.keys(o)) if (!['practice_area', 'has_adverse_parties'].includes(k)) throw new Invalid(`Unknown condition ${k}. Allowed: practice_area, has_adverse_parties.`);
-  if ('practice_area' in o && (typeof o.practice_area !== 'string' || !/^[a-z0-9_]{2,40}$/.test(o.practice_area))) throw new Invalid('practice_area is a practice template key.');
-  if ('has_adverse_parties' in o && typeof o.has_adverse_parties !== 'boolean') throw new Invalid('has_adverse_parties is true or false.');
+// ---------- B37: governed, version-pinned reusable clauses ----------
+export const CLAUSE_PRACTICES={estate_flat_fee:'Estate planning & probate',immigration:'Immigration',civil_litigation:'Civil litigation',family_law:'Family law',criminal_defense:'Criminal defense',personal_injury:'Personal injury',corporate:'Corporate',real_estate:'Real estate'} as const;
+export type ClauseCondition={practice_area?:string;has_adverse_parties?:boolean;jurisdiction?:string};
+type ClauseRef={key:string;version:number;hash:string};
+const KEY=/^[a-z0-9_]{3,40}$/;
+const HASH=/^[a-f0-9]{64}$/;
+const staff=(a:Actor)=>a.roles.some(r=>['owner','manager','lawyer','paralegal'].includes(r));
+const maintainer=(a:Actor)=>has(a,'owner')||has(a,'manager');
+const authorize=(a:Actor)=>{if(!staff(a))throw new Forbidden('The clause library is for legal staff.');};
+const manage=(a:Actor)=>{if(!maintainer(a))throw new Forbidden('Owners and managers maintain the clause library.');};
+function checkCondition(c:unknown):ClauseCondition|null {
+  if(c==null)return null;
+  if(typeof c!=='object'||Array.isArray(c))throw new Invalid('Condition must be an object.');
+  const o=c as Record<string,unknown>;if(!Object.keys(o).length)return null;
+  if(Object.keys(o).some(k=>!['practice_area','has_adverse_parties','jurisdiction'].includes(k)))throw new Invalid('Choose supported practice, jurisdiction and adverse-party conditions.');
+  if('practice_area' in o&&(typeof o.practice_area!=='string'||!Object.hasOwn(CLAUSE_PRACTICES,o.practice_area)))throw new Invalid('Choose a standard practice area.');
+  if('has_adverse_parties' in o&&typeof o.has_adverse_parties!=='boolean')throw new Invalid('Adverse parties must be true or false.');
+  if('jurisdiction' in o&&!isWorkflowJurisdiction(o.jurisdiction))throw new Invalid('Choose a supported jurisdiction.');
   return o as ClauseCondition;
 }
-const holds = (c: ClauseCondition | null, m: any) => !c || ((c.practice_area == null || c.practice_area === m.template_key) && (c.has_adverse_parties == null || c.has_adverse_parties === (m.adverse_parties.length > 0)));
-
-export async function saveClause(q: Q, a: Actor, v: { key: string; title: string; body: string; condition?: unknown }) {
-  if (!has(a, 'owner') && !has(a, 'manager')) throw new Forbidden('Owners and managers maintain the clause library.');
-  if (!/^[a-z0-9_]{3,40}$/.test(v.key)) throw new Invalid('Clause key: 3–40 lowercase letters, digits or _.');
-  if (v.title.trim().length < 3 || !v.body.trim()) throw new Invalid('A clause needs a title and text.');
-  for (const [, f] of v.body.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)) if (!FIELDS.includes(f)) throw new Invalid(`Unknown merge field {{${f}}}. Allowed: ${FIELDS.join(', ')}.`);
-  const cond = checkCondition(v.condition);
-  const [{ n }] = await q.query(`select coalesce(max(version), 0) + 1 n from document_clauses where key = $1`, [v.key]);
-  await q.query(`update document_clauses set status = 'retired' where key = $1 and status = 'active'`, [v.key]);
-  await q.query(`insert into document_clauses(firm_id, key, version, title, body, condition, status, created_by) values (app_firm(), $1, $2, $3, $4, $5, 'active', $6)`,
-    [v.key, n, v.title.trim().slice(0, 160), v.body.slice(0, 20000), cond ? JSON.stringify(cond) : null, a.id]);
-  await audit(q, a, 'clause.saved', 'clause', v.key, null, { version: n, condition: cond });
-  return n as number;
+async function lockClause(q:Q,key:string){await q.query("select pg_advisory_xact_lock(hashtextextended(app_firm()::text || ':clause:' || $1,0))",[key]);}
+function ref(key:string,version:number,hash:string):ClauseRef {
+  if(!KEY.test(key)||!Number.isSafeInteger(version)||version<1||version>2147483647||!HASH.test(hash))throw new Invalid('Invalid clause version reference.');
+  return {key,version,hash};
 }
-export const clauses = (q: Q) => q.query(`select key, version, title, condition from document_clauses where status = 'active' order by key`);
-export async function assembleDocument(q: Q, blobs: BlobStore, a: Actor, matterId: string, v: { title: string; keys: string[] }) {
-  const m = await onTeam(q, a, matterId);
-  const keys = [...new Set(v.keys)];
-  if (!keys.length || keys.length > 50) throw new Invalid('Choose 1–50 clauses.');
-  const title = v.title.trim();
-  if (title.length < 3 || title.length > 160) throw new Invalid('Document title: 3–160 characters.');
-  const rows = await q.query(`select key, version, title, body, condition from document_clauses where status = 'active' and key = any($1)`, [keys]);
-  const byKey = new Map(rows.map(r => [r.key, r]));
-  const missing = keys.filter(k => !byKey.has(k));
-  if (missing.length) throw new Invalid(`No active clause: ${missing.join(', ')}.`);
-  const values = await mergeValues(q, a, m);
-  const included: string[] = [], skipped: string[] = [];
-  const parts: string[] = [];
-  for (const k of keys) {
-    const c = byKey.get(k)!;
-    if (!holds(c.condition, m)) { skipped.push(`${k} v${c.version}`); continue; }
-    included.push(`${k} v${c.version}`);
-    parts.push(`${included.length}. ${c.title}\n\n${merge(String(c.body), values)}`);
-  }
-  if (!included.length) throw new Conflict('No chosen clause applies to this matter.');
-  const text = `${title}\n\n${parts.join('\n\n')}\n\n---\nAssembled from clauses: ${included.join(', ')}${skipped.length ? `. Not applicable: ${skipped.join(', ')}` : ''}. Draft for lawyer review.\n`;
-  const r = await uploadDocument(q, blobs, a, matterId, { filename: `${title}.txt`, contentType: 'text/plain', bytes: Buffer.from(text, 'utf8') },
-    { title: `${title} (assembled draft)`, kind: 'draft', note: `Clause assembly: ${included.join(', ')}` });
-  await audit(q, a, 'document.assembled', 'document', r.documentId, matterId, { included, skipped });
-  return { ...r, included, skipped };
+function decodeRef(v:string):ClauseRef {const [key,version,hash,...rest]=v.split(':');if(rest.length||!version||!/^\d+$/.test(version))throw new Invalid('Select an exact clause version.');return ref(key,Number(version),hash);}
+export const clauseRef=(r:{key:string;version:number;content_hash:string})=>r.key+':'+r.version+':'+r.content_hash;
+const approved=(r:any)=>r.status==='active'&&r.reviewed_by&&r.reviewed_hash===r.content_hash&&r.published_by;
+async function clauseVersion(q:Q,v:ClauseRef){const [c]=await q.query('select * from document_clauses where key=$1 and version=$2 and firm_id=app_firm()',[v.key,v.version]);if(!c)throw new Forbidden('Clause version not available.');if(c.content_hash!==v.hash)throw new Stale('The clause version changed. Refresh before continuing.');return c;}
+function checkClauseText(body:string){
+  for(const [,f] of body.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g))if(!FIELDS.includes(f))throw new Invalid(`Unknown merge field {{${f}}}. Allowed: ${FIELDS.join(', ')}.`);
+  // Every token must be well formed; no evaluation, nested expression or silent erasure.
+  if(/\{\{|\}\}/.test(body.replace(/\{\{\s*([^}]+?)\s*\}\}/g,'')))throw new Invalid('Incomplete or nested merge field.');
+}
+export async function saveClause(q:Q,a:Actor,v:{key:string;title:string;body:string;condition?:unknown}) {
+  manage(a);
+  if(!KEY.test(v.key))throw new Invalid('Clause key: 3–40 lowercase letters, digits or _.');
+  const title=v.title.trim(),body=v.body;
+  if(title.length<3||title.length>160||!body.trim()||body.length>20000)throw new Invalid('Title 3–160 characters and text 1–20,000 characters.');
+  checkClauseText(body);
+  const condition=checkCondition(v.condition);await lockClause(q,v.key);
+  const [{n}]=await q.query('select coalesce(max(version),0)+1 n from document_clauses where key=$1',[v.key]);
+  const [created]=await q.query(`insert into document_clauses(firm_id,key,version,title,body,condition,status,created_by) values(app_firm(),$1,$2,$3,$4,$5,'draft',$6) returning content_hash`,[v.key,n,title,body,condition?JSON.stringify(condition):null,a.id]);
+  await audit(q,a,'clause.drafted','clause',v.key,null,{version:n,hash:created.content_hash,condition});return Number(n);
+}
+export async function reviewClause(q:Q,a:Actor,key:string,version:number,hash:string){
+  if(!has(a,'lawyer'))throw new Forbidden('Only an active attorney reviews a clause.');
+  const v=ref(key,version,hash);await lockClause(q,key);const c=await clauseVersion(q,v);
+  checkCondition(c.condition);checkClauseText(c.body);
+  if(c.status!=='draft'||c.reviewed_by)throw new Conflict('Only an unreviewed draft can be reviewed.');
+  if(c.created_by===a.id)throw new Forbidden('An attorney other than the author must independently review this draft.');
+  await q.query(`update document_clauses set reviewed_by=app_person(),reviewed_at=now(),reviewed_hash=content_hash where key=$1 and version=$2`,[key,version]);
+  await audit(q,a,'clause.reviewed','clause',key,null,{version,hash});
+}
+export async function publishClause(q:Q,a:Actor,key:string,version:number,hash:string){
+  manage(a);const v=ref(key,version,hash);await lockClause(q,key);const c=await clauseVersion(q,v);
+  if(c.status!=='draft'||!c.reviewed_by||c.reviewed_by===c.created_by||c.reviewed_hash!==c.content_hash||!(await roleMap(q)).get(c.reviewed_by)?.includes('lawyer'))throw new Conflict('Independent review by a current attorney of this exact draft is required.');
+  const [{n}]=await q.query('select max(version) n from document_clauses where key=$1',[key]);if(Number(n)!==version)throw new Conflict('A newer draft exists; review that version instead.');
+  await q.query(`update document_clauses set status='retired' where key=$1 and status='active'`,[key]);
+  await q.query(`update document_clauses set status='active',published_by=app_person(),published_at=now() where key=$1 and version=$2`,[key,version]);
+  await audit(q,a,'clause.published','clause',key,null,{version,hash,reviewedBy:c.reviewed_by});
+}
+export async function retireClause(q:Q,a:Actor,key:string,version:number,hash:string){
+  manage(a);const v=ref(key,version,hash);await lockClause(q,key);const c=await clauseVersion(q,v);
+  if(c.status==='retired')throw new Conflict('This version is already retired.');
+  await q.query("update document_clauses set status='retired' where key=$1 and version=$2",[key,version]);
+  await audit(q,a,'clause.retired','clause',key,null,{version,hash});
+}
+export async function clauses(q:Q,a:Actor){authorize(a);return q.query(`select key,version,title,body,condition,status,content_hash,created_by,reviewed_by,reviewed_at,reviewed_hash,published_by,published_at from document_clauses order by key,version desc limit 500`);}
+async function scope(q:Q,a:Actor,matterId:string){
+  authorize(a);const m=await onTeam(q,a,matterId);
+  if(['closed','retention','declined'].includes(m.stage))throw new Conflict('Reopen the matter before assembling a document.');
+  const [w]=m.workflow_template_id?await q.query(`select id,practice_area,jurisdiction,version,definition_hash from workflow_templates where id=$1 and firm_id=app_firm()`,[m.workflow_template_id]):[];
+  if(m.workflow_template_id&&!w)throw new Conflict('The bound practice configuration is unavailable.');
+  return {m,practice:w?.practice_area??m.template_key,jurisdiction:w?.jurisdiction??null,workflow:w??null};
+}
+function holds(c:ClauseCondition|null,s:Awaited<ReturnType<typeof scope>>) {
+  return !c||((!c.practice_area||c.practice_area===s.practice)&&(!c.jurisdiction||c.jurisdiction==='US'||c.jurisdiction===s.jurisdiction)&&(c.has_adverse_parties==null||c.has_adverse_parties===(s.m.adverse_parties.length>0)));
+}
+export async function applicableClauses(q:Q,a:Actor,matterId:string) {
+  const s=await scope(q,a,matterId);
+  const rows=(await clauses(q,a)).filter(c=>approved(c)&&holds(c.condition,s));
+  return {matter:{id:s.m.id,number:s.m.number,practice:s.practice,jurisdiction:s.jurisdiction},rows};
+}
+export async function assembleDocument(q:Q,blobs:BlobStore,a:Actor,matterId:string,v:{title:string;selections:string[]}) {
+  const s=await scope(q,a,matterId);
+  if(!Array.isArray(v.selections)||!v.selections.length||v.selections.length>50)throw new Invalid('Choose 1–50 reviewed clause versions.');
+  const refs=v.selections.map(decodeRef);
+  if(new Set(refs.map(r=>r.key)).size!==refs.length)throw new Invalid('Choose each clause once.');
+  const title=v.title.trim();if(title.length<3||title.length>160)throw new Invalid('Document title: 3–160 characters.');
+  // All commands and previews use the bound practice; serialize catalogue changes while assembling.
+  for(const key of refs.map(r=>r.key).sort())await lockClause(q,key);
+  const selected=[];for(const r of refs){const c=await clauseVersion(q,r);if(!approved(c)||!holds(c.condition,s))throw new Stale('A selected clause is no longer published, reviewed or applicable. Refresh the list.');checkCondition(c.condition);checkClauseText(c.body);selected.push(c);}
+  const values=await mergeValues(q,a,s.m);
+  const included=selected.map(c=>c.key+' v'+c.version),provenance=selected.map(c=>({key:c.key,version:c.version,hash:c.content_hash,reviewedBy:c.reviewed_by}));
+  const text=`${title}
+
+${selected.map((c,i)=>`${i+1}. ${c.title}
+
+${merge(String(c.body),values)}`).join('\n\n')}
+
+---
+Assembled from clauses: ${included.join(', ')}. Draft for lawyer review.
+`;
+  const r=await uploadDocument(q,blobs,a,matterId,{filename:title+'.txt',contentType:'text/plain',bytes:Buffer.from(text,'utf8')},{title:title+' (assembled draft)',kind:'draft',note:'Clause assembly: '+included.join(', ')});
+  await audit(q,a,'document.assembled','document',r.documentId,matterId,{revision:r.revision,included,provenance,practice:s.practice,workflow:s.workflow?{id:s.workflow.id,version:s.workflow.version,hash:s.workflow.definition_hash}:null});
+  return {...r,included,skipped:[] as string[]};
 }
 
 // ---------- tasks ----------

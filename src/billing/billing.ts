@@ -24,6 +24,29 @@ async function billMatter(q: Q, id: string) {
   if (!m) throw new Forbidden('Matter not available.');
   return m;
 }
+// Serialize the set of unbilled work against recording and drafting. The key is tenant + matter.
+export async function lockBilling(q:Q,matterId:string) {
+  await q.query("select pg_advisory_xact_lock(hashtextextended(app_firm()::text || ':billing:' || $1,0))",[matterId]);
+}
+async function billingModel(q:Q,matterId:string) {
+  const [m]=await q.query(`select m.fee_type,m.workflow_template_id,w.definition_hash hash,
+    w.definition->'billing' b,w.definition ? 'practice' configured
+    from matters m left join workflow_templates w on w.id=m.workflow_template_id and w.firm_id=m.firm_id
+    where m.id=$1 and m.firm_id=app_firm() and (can_bill_matter(m.id) or (app_system() and not m.restricted))`,[matterId]);
+  return m??null;
+}
+/** Snapshot only invoice-eligible work, with exact IDs, amounts and descriptions. No summaries are
+ * exposed to agents beyond the count/total/hash. Approval locks and rechecks the same snapshot. */
+export async function billingSnapshot(q:Q,matterId:string,lock=false) {
+  if(lock)await lockBilling(q,matterId);
+  const m=await billingModel(q,matterId);if(!m)return null;
+  const type=m.b?.type??m.fee_type??'hourly';
+  const time=await q.query(`select id,work_date::text d,minutes,description,amount_cents::text amount from time_entries where matter_id=$1 and status='unbilled' and billable order by id`,[matterId]);
+  const expenses=await q.query(`select id,incurred_on::text d,description,amount_cents::text amount from expenses where matter_id=$1 and status='unbilled' order by id`,[matterId]);
+  const [{open_draft}]=await q.query(`select exists(select 1 from invoices where matter_id=$1 and status in ('draft','approved')) open_draft`,[matterId]);
+  const cents=[...time,...expenses].reduce((n,r)=>n+Number(r.amount),0);
+  return {type,entries:time.length+expenses.length,cents,open_draft,snapshotHash:sha256(canonical({matterId,template:m.workflow_template_id,hash:m.hash,type,time,expenses,open_draft}))};
+}
 const responsible = async (q: Q, matterId: string) => (await assignments(q, matterId)).find(x => !x.ended_at && x.kind === 'responsible')?.person_id ?? null;
 
 // ---------- rates, time, expenses ----------
@@ -42,6 +65,7 @@ export async function rateFor(q: Q, personId: string, matterId: string, on: stri
   return num(r.rate_cents);
 }
 export async function recordTime(q: Q, a: Actor, matterId: string, t: { workDate: string; minutes: number; description: string; billable?: boolean }) {
+  await lockBilling(q,matterId);
   await team(q, a, matterId);
   if (!DATE.test(t.workDate) || !Number.isInteger(t.minutes) || t.minutes < 1 || t.minutes > 1440) throw new Invalid('Work date and 1–1440 minutes.');
   const rate = await rateFor(q, a.id, matterId, t.workDate);
@@ -53,6 +77,7 @@ export async function recordTime(q: Q, a: Actor, matterId: string, t: { workDate
   return id;
 }
 export async function addExpense(q: Q, a: Actor, matterId: string, e: { incurredOn: string; amountCents: number; description: string }) {
+  await lockBilling(q,matterId);
   await team(q, a, matterId);
   if (!DATE.test(e.incurredOn) || !Number.isSafeInteger(e.amountCents) || e.amountCents <= 0) throw new Invalid('Date and a positive amount in cents.');
   const id = randomUUID();
@@ -76,16 +101,21 @@ async function writeVersion(q: Q, inv: any, version: number, ls: { kind: string;
   return { total, hash: h };
 }
 /** Draft from unbilled time and expenses (hourly), or a flat fee plus expenses. */
-export async function draftInvoice(q: Q, a: Actor, matterId: string, o: { type?: 'flat' | 'hourly'; flatCents?: number; description?: string }) {
+export async function draftInvoice(q: Q, a: Actor, matterId: string, o: { type?: 'flat' | 'hourly'; flatCents?: number; description?: string; expectedSnapshot?:string }) {
   const m = await billMatter(q, matterId);
-  // B11: the matter's workflow version supplies the default billing rule.
-  const [wf] = await q.query(`select t.definition->'billing' b from matters x join workflow_templates t on t.id = x.workflow_template_id where x.id = $1`, [matterId]);
+  await lockBilling(q,matterId);
+  const wf=await billingModel(q,matterId);
+  // Configured specialty matters inherit the immutable published fee model. Legacy matters
+  // retain explicit manual fee selection; an agent cannot invent a different model.
+  if(wf?.configured&&(o.type&&o.type!==wf.b.type||o.flatCents!=null&&(wf.b.type!=='flat'||o.flatCents!==Number(wf.b.flat_cents))))throw new Conflict('This matter uses its published practice fee model. A differing fee requires an authorized engagement amendment.');
   o = { ...o, type: o.type ?? wf?.b?.type ?? 'hourly' };
   if (o.type === 'flat' && o.flatCents == null && wf?.b?.type === 'flat') o.flatCents = Number(wf.b.flat_cents);
+  if(o.expectedSnapshot){const snap=await billingSnapshot(q,matterId);if(!snap||snap.type!=='hourly'||snap.open_draft||snap.snapshotHash!==o.expectedSnapshot)throw new Stale('The billable work or fee model changed. Review a fresh billing proposal.');}
   if (!has(a, 'finance', 'owner') && (await responsible(q, matterId)) !== a.id) throw new Forbidden('Finance, an owner or the responsible lawyer drafts invoices.');
   if (!['active', 'closing', 'reopened'].includes(m.stage)) throw new Conflict('Invoices are drafted on open matters.');
   const ls: { kind: string; ref_id: string | null; description: string; amount_cents: number }[] = [];
   if (o.type === 'flat') {
+    if(wf?.configured&&(await q.query("select id from invoices where matter_id=$1 and billing_type='flat' and status<>'void' limit 1",[matterId])).length)throw new Conflict('A flat fee invoice already exists for this engagement. Review it rather than charging the fee twice.');
     if (!Number.isSafeInteger(o.flatCents) || (o.flatCents ?? 0) <= 0) throw new Invalid('Flat fee in whole cents.');
     ls.push({ kind: 'flat', ref_id: null, description: (o.description ?? 'Flat fee').slice(0, 200), amount_cents: o.flatCents! });
   } else {
@@ -112,6 +142,7 @@ export async function reviseInvoice(q: Q, a: Actor, invoiceId: string, flatCents
   if (!inv) throw new Forbidden('Invoice not available.');
   if (!['draft', 'approved'].includes(inv.status)) throw new Conflict('Sent invoices are corrected with a credit note, not edited.');
   if (inv.billing_type !== 'flat') throw new Conflict('Hourly invoices are revised by voiding and redrafting.');
+  const wf=await billingModel(q,inv.matter_id);if(wf?.configured&&flatCents!==Number(wf.b.flat_cents))throw new Conflict('The published fee cannot be changed on an invoice. Review the engagement terms.');
   const prev = await lines(q, invoiceId, inv.version);
   await q.query(`update invoices set status = 'draft', approved_by = null, approved_hash = null, approved_at = null where id = $1`, [invoiceId]);
   const ls = prev.map((l: any) => ({ kind: l.kind, ref_id: l.ref_id, description: l.description, amount_cents: l.kind === "flat" ? flatCents : num(l.amount_cents) }));
@@ -383,7 +414,7 @@ export async function billingState(q: Q, a: Actor) {
   return {
     finance,
     invoices,
-    matters: await q.query(`select m.id, m.number, m.title from matters m where m.stage in ('active','closing','reopened') order by m.number`),
+    matters: await q.query(`select m.id,m.number,m.title,w.definition->'billing' billing,w.definition ? 'practice' configured from matters m left join workflow_templates w on w.id=m.workflow_template_id and w.firm_id=m.firm_id where m.stage in ('active','closing','reopened') order by m.number`),
     unbilled: await q.query(`select m.number, t.work_date::text d, t.minutes, t.amount_cents::bigint amount_cents, p.display_name who from time_entries t join matters m on m.id = t.matter_id join persons p on p.id = t.person_id where t.status = 'unbilled' order by t.work_date desc limit 50`),
     toVerify: finance ? await q.query(`select p.id, p.amount_cents::bigint amount_cents, p.mode, p.external_ref, p.method, i.number from payments p join invoices i on i.id = p.invoice_id where p.status = 'reported' order by p.created_at`) : [],
     settled: finance ? await q.query(`select p.id, p.amount_cents::bigint amount_cents, p.mode, p.status, i.number from payments p join invoices i on i.id = p.invoice_id where p.kind = 'payment' and p.status in ('verified','simulated') order by p.created_at desc limit 30`) : [],

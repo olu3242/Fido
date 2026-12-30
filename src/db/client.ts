@@ -19,6 +19,9 @@ export interface Db {
 }
 
 async function setContext(q: Q, ctx: Ctx) {
+  // Explicitly place the temporary schema last for relation/type resolution.
+  // Pool reuse and per-request SQL should not depend on the session's default path.
+  await q.query('set local search_path to pg_catalog, public, pg_temp');
   await q.query(
     `select set_config('app.firm_id', $1, true), set_config('app.person_id', $2, true),
             set_config('app.system', $3, true), set_config('app.worker', $4, true), set_config('app.portal_account', $5, true)`,

@@ -18,6 +18,7 @@ import { installStarterDrafts } from '../src/practice/starters.ts';
 import * as A from '../src/admin/firm.ts';
 import * as P from '../src/portal/portal.ts';
 import * as B from '../src/billing/billing.ts';
+import * as AR from '../src/agents/runtime.ts';
 import * as R from '../src/workspaces/read.ts';
 import { signWebhook } from '../src/billing/provider.ts';
 import { verifyIntegrity } from '../src/ops/health.ts';
@@ -87,6 +88,12 @@ before(async () => {
     await runAs(w, 'dana', (q, a) => WT.publish(q, a, draft.id, draft.hash));
     await runAs(w, 'dana', (q, a) => PD.setEnabled(q, a, draft.key, true));
     templates.set(draft.key, draft);
+    const key='sample_'+draft.key;
+    const version=await runAs(w,'priya',(q,a)=>O.saveClause(q,a,{key,title:'Synthetic '+draft.key,body:'SAMPLE ONLY. Reference {{matter.number}}.',condition:{practice_area:draft.key,jurisdiction:'US'}}));
+    const row=await one(w.db,'select content_hash from document_clauses where key=$1 and version=$2',[key,version]);
+    await runAs(w,'ortega',(q,a)=>O.reviewClause(q,a,key,version,row.content_hash));
+    await runAs(w,'priya',(q,a)=>O.publishClause(q,a,key,version,row.content_hash));
+
   }
   assert.deepEqual([...templates.keys()].sort(), SCENARIOS.map(s => s.key).sort());
   server = createApp(w.db, w.blobs);
@@ -137,6 +144,12 @@ for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — 
 
   await runAs(w, 'priya', (q, a) => W.routeInquiry(q, a, id, person('ortega'), person('sam')));
   await runAs(w, 'priya', (q, a) => A.assignMatter(q, a, id, person('ava'), 'team'));
+  const applicable=await runAs(w,'ortega',(q,a)=>O.applicableClauses(q,a,id));
+  assert.deepEqual(applicable.rows.map(c=>c.key),['sample_'+scenario.key]);
+  const clause=applicable.rows[0];
+  const assembled=await runAs(w,'ortega',(q,a)=>O.assembleDocument(q,w.blobs,a,id,{title:'Synthetic clause preview',selections:[O.clauseRef({key:clause.key,version:clause.version,content_hash:clause.content_hash})]}));
+  assert.deepEqual(assembled.included,['sample_'+scenario.key+' v1']);
+
   const conflict = await one(w.db, 'select id,party_hash from conflict_checks where matter_id=$1', [id]);
   await runAs(w, 'ortega', (q, a) => W.decideConflict(q, a, conflict.id, 'cleared', 'Synthetic party list reviewed; no hits (sample).', conflict.party_hash));
   await runAs(w, 'ortega', (q, a) => W.reviseEngagement(q, w.blobs, a, id, 'SAMPLE ENGAGEMENT: fictional scope reviewed by a person.', 'Draft'));
@@ -213,8 +226,30 @@ for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — 
     if (scenario.key === 'civil_litigation') await runAs(w, 'rosa', (q, a) => B.setRate(q, a, { rateCents: 30000, effectiveFrom: '2026-01-01' }));
     await runAs(w, 'ortega', (q, a) => B.recordTime(q, a, id, { workDate: '2026-12-19', minutes: 60, description: 'Synthetic case review' }));
   }
-  const invoice = await runAs(w, 'rosa', (q, a) => B.draftInvoice(q, a, id, {}));
-  assert.equal(invoice.totalCents, hourly ? 30000 : 150000, 'billing uses this exact published specialty version');
+  await assert.rejects(runAs(w,'rosa',(q,a)=>B.draftInvoice(q,a,id,{type:hourly?'flat':'hourly',...(hourly?{flatCents:10000}:{})})),isStatus(409));
+  if(scenario.key==='civil_litigation'){
+    // Actual dispatch/approval boundary, not only a fixture-level agent evaluation.
+    await runAs(w,'ortega',(q,a)=>B.recordTime(q,a,id,{workDate:'2026-12-19',minutes:180,description:'Synthetic additional billable work'}));
+    await AR.evaluateAll(w.db);
+    for(let i=0;i<8;i++){await AR.runOnce(w.db,w.blobs,{noBackoff:true});if((await w.db.admin.query("select id from agent_proposals where matter_id=$1 and kind='draft_invoice' and status='proposed'",[id])).length)break;}
+    const [proposal]=await w.db.admin.query("select * from agent_proposals where matter_id=$1 and kind='draft_invoice' and status='proposed' order by created_at desc",[id]);
+    assert.ok(proposal,'hourly threshold dispatch produces a governed proposal');
+    assert.equal(proposal.payload.unbilled_cents,120000);
+    const sys=await w.db.tx({firmId:firm('juniper'),system:true},q=>B.billingSnapshot(q,id));
+    assert.equal(sys?.snapshotHash,proposal.payload.snapshotHash);
+    await runAs(w,'ortega',(q,a)=>B.recordTime(q,a,id,{workDate:'2026-12-19',minutes:60,description:'New billable work after proposal'}));
+    await assert.rejects(runAs(w,'rosa',(q,a)=>AR.decide(q,a,w.blobs,proposal.id,'approve',proposal.proposal_hash)),isStatus(409));
+  }
+  const snapshot=await runAs(w,'rosa',q=>B.billingSnapshot(q,id));
+  assert.equal(snapshot?.type,hourly?'hourly':'flat');
+  const invoice = await runAs(w, 'rosa', (q, a) => B.draftInvoice(q, a, id, hourly?{expectedSnapshot:snapshot!.snapshotHash}:{}));
+  if(!hourly){
+    await assert.rejects(runAs(w,'rosa',(q,a)=>B.draftInvoice(q,a,id,{})),isStatus(409));
+    await assert.rejects(runAs(w,'rosa',(q,a)=>B.reviseInvoice(q,a,invoice.id,10000)),isStatus(409));
+  }else{
+    await assert.rejects(runAs(w,'rosa',(q,a)=>B.draftInvoice(q,a,id,{expectedSnapshot:snapshot!.snapshotHash})),isStatus(409));
+  }
+  assert.equal(invoice.totalCents, hourly ? (scenario.key==='civil_litigation'?150000:30000) : 150000, 'billing uses this exact published specialty version');
   await assert.rejects(runAs(w, 'rosa', (q, a) => B.approveInvoice(q, a, invoice.id, invoice.hash)), isStatus(403));
   await runAs(w, 'ortega', (q, a) => B.approveInvoice(q, a, invoice.id, invoice.hash));
   assert.match((await runAs(w, 'rosa', (q, a) => B.sendInvoice(q, a, invoice.id, '2027-02-01')))!.text, /mock email/);

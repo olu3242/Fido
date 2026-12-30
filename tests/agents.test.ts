@@ -49,7 +49,7 @@ test('13 agents are registered with declared tools and pass the release gate', a
     assert.ok(a.evals.length >= 1);
   }
   // A failing evaluation withdraws an agent from dispatch until it passes again.
-  await w.db.admin.query(`insert into agent_evals(id, agent_key, version, case_key, passed) values (gen_random_uuid(), 'billing', '1', 'threshold', false)`);
+  await w.db.admin.query(`insert into agent_evals(id, agent_key, version, case_key, passed) values (gen_random_uuid(), 'billing', '2', 'threshold', false)`);
   assert.equal((await AR.releaseGate(w.db)).has('billing'), false);
   await run('lee', (q, a) => B.setRate(q, a, { rateCents: 50000, effectiveFrom: '2026-01-01' }).catch(() => {}));
   await run('rosa', (q, a) => B.setRate(q, a, { rateCents: 50000, effectiveFrom: '2026-01-01' }));
