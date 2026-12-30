@@ -456,3 +456,20 @@ test('B28 tour refresh fits mobile with accessible links and preserved navigatio
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('tour FAQ and migration positioning describe Fido without naming rival products', async () => {
+  const { page } = await open({ width: 1280, height: 800 }, { reducedMotion: 'reduce' });
+  const faq = page.locator('#resources');
+  const question = faq.getByText('Can Fido adapt to my firm’s practice areas?', { exact: true });
+  assert.equal(await question.count(), 1);
+  await question.click();
+  assert.equal(await faq.locator('details[open] p').isVisible(), true);
+  assert.match(await faq.locator('details[open] p').innerText(), /eight practice areas/);
+  assert.match(await faq.locator('details[open] p').innerText(), /versioned definitions and attorney-controlled approvals/);
+  const rivals = /\b(?:clio|mycase|practicepanther|smokeball|filevine|leap|cosmolex)\b/i;
+  assert.doesNotMatch(await faq.textContent(), rivals);
+  assert.doesNotMatch(await page.locator('#migrate').textContent(), rivals);
+  assert.match(await page.locator('#migrate').textContent(), /In development/);
+  assert.match(await faq.textContent(), /pilot stage and not generally available/);
+  await page.close();
+});

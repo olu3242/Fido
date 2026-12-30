@@ -583,10 +583,10 @@ h1,h2,h3{line-height:var(--fido-heading-leading);overflow-wrap:break-word}
 <li class="rv" style="--i:4"><span class="ic"><svg aria-hidden="true"><use href="#i-trust"/></svg></span><b>Reconcile and cut over</b><span>Financial balances are reconciled separately from record counts. Trust balances stay with your current system until reconciled and approved.</span></li>
 </ol>
 <div class="mig-src rv"><div><h3>Sources</h3><ul class="srcs">
-<li><span>Clio (CSV export)</span><span class="st dev">In development</span></li>
+<li><span>Source-specific CSV exports</span><span class="st dev">In development</span></li>
 <li><span>Universal CSV</span><span class="st dev">In development</span></li>
-<li><span>MyCase, PracticePanther, Smokeball, Filevine, LEAP, CosmoLex</span><span class="st road">Planned · pending format verification</span></li></ul>
-<p class="fine">Product names are trademarks of their owners. Fido is not affiliated with or endorsed by them. Passwords, MFA secrets and sessions are never migrated.</p></div>
+<li><span>Additional export formats</span><span class="st road">Planned · pending format verification</span></li></ul>
+<p class="fine">Passwords, MFA secrets and sessions are never migrated.</p></div>
 <div class="mig-cta"><p>Planning a move? Tell us what you use today.</p><a class="btn" href="#pilot">Join the waitlist<svg aria-hidden="true"><use href="#i-next"/></svg></a></div></div>
 </div></section>
 
@@ -616,14 +616,14 @@ h1,h2,h3{line-height:var(--fido-heading-leading);overflow-wrap:break-word}
 <div class="faq">
 <div>
 <details class="rv"><summary>What does Fido do?</summary><p>Fido is practice management for small U.S. law firms. It shows who owns each matter, what happens next, what is blocking it, and the evidence behind every decision, from inquiry to closure.</p></details>
-<details class="rv"><summary>How is Fido different from traditional practice management software?</summary><p>Its focus is a governed workflow: approvals are tied to the exact evidence revision they covered, so a changed document or signer cannot slip through on an old approval.</p></details>
-<details class="rv"><summary>Is Fido a Clio replacement?</summary><p>Fido uses Clio as a breadth benchmark but does not claim parity. Its focus is a governed workflow with evidence-aware approvals.</p></details>
+<details class="rv"><summary>How does Fido keep workflows governed?</summary><p>Its focus is a governed workflow: approvals are tied to the exact evidence revision they covered, so a changed document or signer cannot slip through on an old approval.</p></details>
+<details class="rv"><summary>Can Fido adapt to my firm’s practice areas?</summary><p>Fido is designed around configurable workflows for eight practice areas, from estate planning and immigration to litigation, family law, criminal defense, personal injury, corporate and real estate. Firms select the workflows that fit their practice, with versioned definitions and attorney-controlled approvals.</p></details>
 <details class="rv"><summary>How do the AI agents work?</summary><p>Agents prepare proposals that cite their sources and versions. A person reviews and decides; a separate command then runs after a fresh check. Owners can pause agents, and the manual workflow always remains.</p></details>
 <details class="rv"><summary>Does AI make legal decisions?</summary><p>No. AI prepares proposals for review. Eligible people make conflict, engagement, deadline, financial and closing decisions.</p></details>
 <details class="rv"><summary>Does Fido handle trust accounting?</summary><p>Not for client funds yet. In the pilot, a firm-approved external system is the authority. A native ledger with three-way reconciliation is in development and will not hold live funds until it is independently certified.</p></details>
 <details class="rv"><summary>How is client confidentiality protected?</summary><p>Firms are isolated from each other in the database, restricted matters are visible only to assigned or granted people, and documents are encrypted at rest. See Security and governance above for what has been tested.</p></details>
 </div><div>
-<details class="rv"><summary>Can we migrate from our current system?</summary><p>Migration tooling is in development, starting with Clio CSV exports and a universal CSV format. Every import runs first as a dry run that writes nothing and reconciles counts. Other systems are planned once their export formats are verified.</p></details>
+<details class="rv"><summary>Can we migrate from our current system?</summary><p>Migration tooling is in development, starting with structured CSV exports and a universal CSV format. Every import runs first as a dry run that writes no imported records and reconciles counts. Additional formats are planned once verified.</p></details>
 <details class="rv"><summary>What happens to our trust balances during migration?</summary><p>Your current system stays authoritative. Trust balances are reconciled separately from record counts and need explicit approval. No migration step switches trust authority on its own.</p></details>
 <details class="rv"><summary>Does it connect to our accounting software?</summary><p>Not yet. An accounting export adapter is planned, with separate mock and live modes.</p></details>
 <details class="rv"><summary>How does onboarding work?</summary><p>The pilot is one firm, one office and one practice workflow, set up together with the product team.</p></details>
