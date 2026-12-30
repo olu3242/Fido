@@ -87,7 +87,7 @@ test('every Fido application function uses fixed trusted name resolution', async
 });
 
 
-test('042 preserves application function identity, bodies, ownership, grants and modes on upgrade', async () => {
+test('042 preserves application functions and 043 restores only the schema-owner recovery boundary on upgrade', async () => {
   const old = await freshDb();
   const dir = mkdtempSync(join(tmpdir(), 'fido-041-catalog-'));
   const migrations = join(import.meta.dirname, '../db/migrations');
@@ -104,8 +104,37 @@ test('042 preserves application function identity, bodies, ownership, grants and
       order by p.oid`);
     const baseline = await inventory();
     assert.ok(baseline.length >= 113);
-    assert.deepEqual(await migrate(old), ['042_function_name_resolution.sql']);
+    const clausePolicy = () => old.admin.query(`select polname, polcmd, polroles::text roles,
+      polpermissive, pg_get_expr(polqual,polrelid) qualification, pg_get_expr(polwithcheck,polrelid) checks
+      from pg_policy where polrelid='public.document_clauses'::regclass order by polname`);
+    const clauseTable = () => old.admin.query(`select relowner owner, relacl::text grants, relrowsecurity rls,
+      relforcerowsecurity forced from pg_class where oid='public.document_clauses'::regclass`);
+    const clauseTrigger = () => old.admin.query(`select tgname, tgenabled, pg_get_triggerdef(oid) definition
+      from pg_trigger where tgrelid='public.document_clauses'::regclass and not tgisinternal order by tgname`);
+    const policies = await clausePolicy();
+    const triggers = await clauseTrigger();
+    const table = (await clauseTable())[0];
+    assert.equal(policies.length, 3);
+    assert.ok(triggers.some(t => t.tgname === 'document_clause_guard'));
+    assert.equal(table.rls, true);
+    assert.equal(table.forced, true);
+    copyFileSync(join(migrations, '042_function_name_resolution.sql'), join(dir,'042_function_name_resolution.sql'));
+    assert.deepEqual(await migrate(old, dir), ['042_function_name_resolution.sql']);
     assert.deepEqual(await inventory(), baseline);
+    assert.deepEqual(await clauseTable(), [table]);
+    assert.deepEqual(await migrate(old), ['043_clause_owner_recovery_boundary.sql']);
+    assert.deepEqual(await inventory(), baseline);
+    assert.deepEqual(await clausePolicy(), policies);
+    assert.deepEqual(await clauseTrigger(), triggers);
+    assert.deepEqual(await clauseTable(), [{...table, forced: false}], 'only owner FORCE mode changes');
+    assert.equal((await old.admin.query(`select row_security_active('public.document_clauses') active`))[0].active, false);
+    await old.tx({firmId:null}, async q => {
+      const [r] = await q.query(`select current_user as role, row_security_active('public.document_clauses') active`);
+      assert.equal(r.role, 'fido_app');
+      assert.equal(r.active, true);
+      assert.deepEqual(await q.query('select key from document_clauses'), []);
+    });
+    await assert.rejects(old.tx({firmId:null}, q => q.query('alter table public.document_clauses disable row level security')), /must be owner|permission denied/);
     assert.deepEqual(await migrate(old), []);
   } finally { await old.close(); rmSync(dir, { recursive: true, force: true }); }
 });

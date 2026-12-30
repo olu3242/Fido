@@ -154,6 +154,11 @@ test('G21 clause assembly: versioned clauses, conditions from matter data, prove
   const adverse=await make('adverse_notice','Notice (sample).',{has_adverse_parties:true});
   const immigration=await make('immigration_only','Terms (sample).',{practice_area:'immigration'});
   const state=await make('texas_only','Sample state clause.',{jurisdiction:'US-TX'});
+  // B39-A: owner maintenance can read every revision, without relaxing request RLS.
+  assert.equal((await one(`select row_security_active('public.document_clauses') active`)).active,false);
+  assert.equal(Number((await one(`select count(*) n from document_clauses`)).n),5);
+  assert.equal((await run('ortega',q=>q.query(`select row_security_active('public.document_clauses') active`)))[0].active,true);
+  assert.equal((await run('ortega',q=>q.query('select key from document_clauses'))).length,5);
   assert.equal((await one("select status from document_clauses where key='scope' and version=1")).status,'retired');
   assert.deepEqual((await run('ortega',(q,a)=>O.applicableClauses(q,a,matter('m1005')))).rows.map(r=>O.clauseRef({key:r.key,version:r.version,content_hash:r.content_hash})),[scope]);
   await assert.rejects(run('lee', (q, a) => O.assembleDocument(q, w.blobs, a, matter('m1005'), { title: 'Engagement terms', selections: [scope] })), (e: any) => [403, 404].includes(e.status));
