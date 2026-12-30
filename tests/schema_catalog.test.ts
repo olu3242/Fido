@@ -146,7 +146,8 @@ test('042 preserves functions and 043–044 restore only the schema-owner recove
     });
     await assert.rejects(old.tx({firmId:null}, q => q.query('alter table public.document_clauses disable row level security')), /must be owner|permission denied/);
     assert.deepEqual(await preferenceTable(),[prefs], '043 cannot change dashboard preferences');
-    assert.deepEqual(await migrate(old), ['044_owner_preferences_recovery_boundary.sql']);
+    copyFileSync(join(migrations,'044_owner_preferences_recovery_boundary.sql'),join(dir,'044_owner_preferences_recovery_boundary.sql'));
+    assert.deepEqual(await migrate(old,dir), ['044_owner_preferences_recovery_boundary.sql']);
     assert.deepEqual(await inventory(),baseline);
     assert.deepEqual(await clauseTable(),[{...table,forced:false}]);
     assert.deepEqual(await clausePolicy(),policies);
@@ -159,6 +160,15 @@ test('042 preserves functions and 043–044 restore only the schema-owner recove
       assert.deepEqual(await q.query('select * from owner_dashboard_preferences'),[]);
     });
     await assert.rejects(old.tx({firmId:null},q=>q.query('alter table public.owner_dashboard_preferences disable row level security')), /must be owner|permission denied/);
+    copyFileSync(join(migrations,'045_flat_fee_time_inclusion.sql'),join(dir,'045_flat_fee_time_inclusion.sql'));
+    assert.deepEqual(await migrate(old,dir), ['045_flat_fee_time_inclusion.sql']);
+    const afterInclusion=await inventory();
+    const guard=afterInclusion.find(r=>r.signature==='guard_flat_fee_time_inclusion()');
+    assert.ok(guard);
+    assert.equal(guard.definer,false,'flat fee guard preserves invoker RLS');
+    assert.deepEqual(afterInclusion.filter(r=>r.signature!==guard.signature),baseline,'045 adds only the new guard');
+    assert.deepEqual(await clauseTable(),[{...table,forced:false}]);
+    assert.deepEqual(await preferenceTable(),[{...prefs,forced:false}]);
     assert.deepEqual(await migrate(old), []);
   } finally { await old.close(); rmSync(dir, { recursive: true, force: true }); }
 });

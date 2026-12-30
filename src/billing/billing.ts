@@ -86,6 +86,37 @@ export async function addExpense(q: Q, a: Actor, matterId: string, e: { incurred
   return id;
 }
 
+/** Finance explicitly accounts for tracked time already covered by an exact sent flat fee.
+ * Keep the recorded rate/value and approved invoice unchanged; the DB guards and audits the
+ * transition, including direct request-role SQL. No charge or payment-provider effect. */
+export async function includeFlatFeeTime(q: Q, a: Actor, timeId: string, invoiceId: string, expectedHash: string, reason: string) {
+  if (!has(a, 'owner', 'finance')) throw new Forbidden('Finance or an authorized owner accounts for included flat-fee time.');
+  const note=reason.trim();
+  if (note.length < 5 || note.length > 300) throw new Invalid('Give a 5–300 character flat-fee inclusion reason.');
+  const [lookup]=await q.query(`select matter_id from time_entries where id=$1 and firm_id=app_firm() and can_bill_matter(matter_id)`,[timeId]);
+  if (!lookup) throw new Forbidden('Time entry not available.');
+  await lockBilling(q,lookup.matter_id);
+  const m=await billMatter(q,lookup.matter_id);
+  const [entry]=await q.query(`select * from time_entries where id=$1 and matter_id=$2 and firm_id=app_firm() for update`,[timeId,m.id]);
+  if (!entry) throw new Forbidden('Time entry not available.');
+  if (entry.status==='included_flat_fee' && entry.invoice_id===invoiceId && entry.included_invoice_hash===expectedHash && entry.included_reason===note)
+    return { duplicate:true, invoiceId, timeId };
+  if (entry.status!=='unbilled' || !entry.billable || entry.invoice_id) throw new Conflict('Only unbilled billable time can be included.');
+  if (!['active','closing','reopened'].includes(m.stage)) throw new Conflict('Only open matters can account for flat-fee time.');
+  const wf=await billingModel(q,m.id);
+  if (!wf?.configured || wf.b?.type!=='flat') throw new Conflict('This matter does not use a published flat fee.');
+  const [inv]=await q.query(`select * from invoices where id=$1 and matter_id=$2 and firm_id=app_firm() for update`,[invoiceId,m.id]);
+  if (!inv) throw new Forbidden('Invoice not available on this matter.');
+  if (inv.billing_type!=='flat' || !['sent','partially_paid','paid','paid_simulated'].includes(inv.status) || !inv.version_hash || inv.approved_hash!==inv.version_hash)
+    throw new Conflict('Use an approved and sent flat-fee invoice.');
+  if (expectedHash!==inv.version_hash || hashOf(inv,await lines(q,inv.id,inv.version))!==inv.version_hash)
+    throw new Conflict('The reviewed invoice version changed.');
+  const changed=await q.query(`update time_entries set status='included_flat_fee', invoice_id=$2, included_reason=$3, included_invoice_hash=$4
+    where id=$1 and status='unbilled' returning id`,[timeId,invoiceId,note,expectedHash]);
+  if (changed.length!==1) throw new Conflict('Time entry changed. Review the current record.');
+  return { duplicate:false, invoiceId, timeId };
+}
+
 // ---------- invoices ----------
 async function lines(q: Q, invoiceId: string, version: number) {
   return q.query(`select kind, ref_id, description, amount_cents::bigint amount_cents from invoice_lines where invoice_id = $1 and version = $2 order by kind, description, ref_id`, [invoiceId, version]);
@@ -415,7 +446,21 @@ export async function billingState(q: Q, a: Actor) {
     finance,
     invoices,
     matters: await q.query(`select m.id,m.number,m.title,w.definition->'billing' billing,w.definition ? 'practice' configured from matters m left join workflow_templates w on w.id=m.workflow_template_id and w.firm_id=m.firm_id where m.stage in ('active','closing','reopened') order by m.number`),
-    unbilled: await q.query(`select m.number, t.work_date::text d, t.minutes, t.amount_cents::bigint amount_cents, p.display_name who from time_entries t join matters m on m.id = t.matter_id join persons p on p.id = t.person_id where t.status = 'unbilled' order by t.work_date desc limit 50`),
+    unbilled: await q.query(`select t.id, m.id matter_id, m.number, t.work_date::text d, t.minutes, t.billable, t.amount_cents::bigint amount_cents, p.display_name who,
+      (w.definition ? 'practice' and w.definition->'billing'->>'type'='flat') configured_flat,
+      i.id flat_invoice_id, i.number flat_invoice_number, i.version flat_invoice_version, i.version_hash flat_invoice_hash
+      from time_entries t join matters m on m.id=t.matter_id and m.firm_id=t.firm_id join persons p on p.id=t.person_id
+      left join workflow_templates w on w.id=m.workflow_template_id and w.firm_id=m.firm_id
+      left join lateral (select id,number,version,version_hash from invoices i
+        where i.matter_id=m.id and i.firm_id=m.firm_id and billing_type='flat'
+          and status in ('sent','partially_paid','paid','paid_simulated') and version_hash is not null and approved_hash=version_hash
+        order by created_at desc,id limit 1) i on w.definition ? 'practice' and w.definition->'billing'->>'type'='flat'
+      where t.status='unbilled' order by t.work_date desc,t.id limit 50`),
+    included: await q.query(`select m.number,t.work_date::text d,t.minutes,t.amount_cents::bigint amount_cents,p.display_name who,
+      i.number invoice,t.included_invoice_version version,t.included_reason reason
+      from time_entries t join matters m on m.id=t.matter_id and m.firm_id=t.firm_id
+      join persons p on p.id=t.person_id join invoices i on i.id=t.invoice_id and i.matter_id=t.matter_id and i.firm_id=t.firm_id
+      where t.status='included_flat_fee' order by t.included_at desc,t.id limit 50`),
     toVerify: finance ? await q.query(`select p.id, p.amount_cents::bigint amount_cents, p.mode, p.external_ref, p.method, i.number from payments p join invoices i on i.id = p.invoice_id where p.status = 'reported' order by p.created_at`) : [],
     settled: finance ? await q.query(`select p.id, p.amount_cents::bigint amount_cents, p.mode, p.status, i.number from payments p join invoices i on i.id = p.invoice_id where p.kind = 'payment' and p.status in ('verified','simulated') order by p.created_at desc limit 30`) : [],
     credits: await q.query(`select c.id, c.amount_cents::bigint amount_cents, c.reason, c.requested_by, i.number from credit_notes c join invoices i on i.id = c.invoice_id where c.status = 'requested'`),

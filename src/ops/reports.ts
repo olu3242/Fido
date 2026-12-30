@@ -23,7 +23,7 @@ export const DATASETS: Record<string, Dataset> = {
     filters: { status: { sql: 'i.status = $', values: ['draft', 'sent', 'paid', 'paid_simulated', 'void', 'refunded', 'disputed'] }, created_from: { sql: 'i.created_at >= $::date', date: true }, created_to: { sql: 'i.created_at < $::date + 1', date: true } } },
   time_entries: { label: 'Time entries', roles: ['owner', 'finance', 'lawyer', 'manager'], from: 'time_entries e join matters m on m.id = e.matter_id join persons p on p.id = e.person_id', order: 'e.work_date, m.number',
     cols: { matter: { label: 'Matter', sql: 'm.number' }, person: { label: 'Person', sql: 'p.display_name' }, work_date: { label: 'Date', sql: d('e.work_date') }, minutes: { label: 'Minutes', sql: 'e.minutes' }, amount: { label: 'Amount (USD)', sql: 'e.amount_cents', money: true }, status: { label: 'Status', sql: 'e.status' } },
-    filters: { status: { sql: 'e.status = $', values: ['unbilled', 'billed', 'written_off'] }, from: { sql: 'e.work_date >= $::date', date: true }, to: { sql: 'e.work_date <= $::date', date: true } } },
+    filters: { status: { sql: 'e.status = $', values: ['unbilled', 'billed', 'written_off', 'included_flat_fee'] }, from: { sql: 'e.work_date >= $::date', date: true }, to: { sql: 'e.work_date <= $::date', date: true } } },
 };
 for (const ds of Object.values(DATASETS)) {
   ds.from += ' left join workflow_templates practice_config on practice_config.id=m.workflow_template_id';

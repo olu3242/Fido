@@ -287,9 +287,15 @@ for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — 
   await runAs(w, 'ortega', (q, a) => P.markClientRead(q, a, id));
 
   const hourly = !['estate_flat_fee','immigration'].includes(scenario.key);
+  let flatTime: string | undefined;
+  let hourlyTime: string | undefined;
+  if (!hourly) {
+    await runAs(w,'rosa',(q,a)=>B.setRate(q,a,{personId:person('ortega'),matterId:id,rateCents:10000,effectiveFrom:'2026-01-01'}));
+    flatTime=await runAs(w,'ortega',(q,a)=>B.recordTime(q,a,id,{workDate:'2026-12-19',minutes:30,description:'Synthetic evidence review within fixed fee'}));
+  }
   if (hourly) {
     if (scenario.key === 'civil_litigation') await runAs(w, 'rosa', (q, a) => B.setRate(q, a, { rateCents: 30000, effectiveFrom: '2026-01-01' }));
-    await runAs(w, 'ortega', (q, a) => B.recordTime(q, a, id, { workDate: '2026-12-19', minutes: 60, description: 'Synthetic case review' }));
+    hourlyTime=await runAs(w, 'ortega', (q, a) => B.recordTime(q, a, id, { workDate: '2026-12-19', minutes: 60, description: 'Synthetic case review' }));
   }
   await assert.rejects(runAs(w,'rosa',(q,a)=>B.draftInvoice(q,a,id,{type:hourly?'flat':'hourly',...(hourly?{flatCents:10000}:{})})),isStatus(409));
   if(scenario.key==='civil_litigation'){
@@ -309,6 +315,8 @@ for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — 
   assert.equal(snapshot?.type,hourly?'hourly':'flat');
   const invoice = await runAs(w, 'rosa', (q, a) => B.draftInvoice(q, a, id, hourly?{expectedSnapshot:snapshot!.snapshotHash}:{}));
   if(!hourly){
+    assert.ok(flatTime);
+    await assert.rejects(runAs(w,'rosa',(q,a)=>B.includeFlatFeeTime(q,a,flatTime!,invoice.id,invoice.hash,'Synthetic fixed fee inclusion')),isStatus(409),'draft invoice cannot cover time');
     await assert.rejects(runAs(w,'rosa',(q,a)=>B.draftInvoice(q,a,id,{})),isStatus(409));
     await assert.rejects(runAs(w,'rosa',(q,a)=>B.reviseInvoice(q,a,invoice.id,10000)),isStatus(409));
   }else{
@@ -326,6 +334,54 @@ for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — 
   const payment = await one(w.db, 'select id from payments where external_ref=$1', [paymentRef]);
   await runAs(w, 'rosa', (q, a) => B.verifyPayment(q, a, payment.id));
   assert.equal((await one(w.db, 'select status from invoices where id=$1', [invoice.id])).status, 'paid_simulated');
+
+  if (hourly) {
+    const stillOpen=await runAs(w,'ortega',(q,a)=>B.recordTime(q,a,id,{workDate:'2026-12-20',minutes:15,description:'Synthetic hourly follow-up',billable:false}));
+    await assert.rejects(runAs(w,'rosa',(q,a)=>B.includeFlatFeeTime(q,a,stillOpen,invoice.id,invoice.hash,'Synthetic hourly rejection')),isStatus(409));
+    await assert.rejects(runAs(w,'rosa',(q,a)=>B.includeFlatFeeTime(q,a,hourlyTime!,invoice.id,invoice.hash,'Synthetic hourly invoice rejection')),isStatus(409));
+  }
+  if (!hourly) {
+    const reason='Synthetic time included in the reviewed fixed fee';
+    const afterTime=await runAs(w,'ortega',(q,a)=>B.recordTime(q,a,id,{workDate:'2026-12-20',minutes:15,description:'Synthetic follow-up within fixed fee'}));
+    const nonBillable=await runAs(w,'ortega',(q,a)=>B.recordTime(q,a,id,{workDate:'2026-12-20',minutes:10,description:'Synthetic non-billable administration',billable:false}));
+    await assert.rejects(runAs(w,'rosa',(q,a)=>B.includeFlatFeeTime(q,a,nonBillable,invoice.id,invoice.hash,reason)),isStatus(409));
+    const [first]=await w.db.admin.query('select status,minutes,rate_cents,amount_cents from time_entries where id=$1',[flatTime]);
+    assert.equal(first.status,'unbilled'); assert.equal(Number(first.amount_cents),5000);
+    assert.ok((await runAs(w,'ortega',q=>W.closeoutBlockers(q,id))).includes('2 unbilled time or expense entries'));
+    await assert.rejects(runAs(w,'ortega',(q,a)=>B.includeFlatFeeTime(q,a,flatTime!,invoice.id,invoice.hash,reason)),isStatus(403));
+    await assert.rejects(runAs(w,'hank',(q,a)=>B.includeFlatFeeTime(q,a,flatTime!,invoice.id,invoice.hash,reason),'cedar'),isStatus(403));
+    await assert.rejects(runAs(w,'rosa',(q,a)=>B.includeFlatFeeTime(q,a,flatTime!,randomUUID(),invoice.hash,reason)),isStatus(403));
+    await assert.rejects(runAs(w,'rosa',(q,a)=>B.includeFlatFeeTime(q,a,flatTime!,invoice.id,'f'.repeat(64),reason)),isStatus(409));
+    await assert.rejects(runAs(w,'ortega',q=>q.query("update time_entries set status='included_flat_fee',invoice_id=$2,included_reason=$3,included_invoice_hash=$4 where id=$1",[flatTime,invoice.id,reason,invoice.hash])),/authorized finance or owner/);
+    const invBefore=await one(w.db,'select * from invoices where id=$1',[invoice.id]);
+    const linesBefore=await w.db.admin.query('select * from invoice_lines where invoice_id=$1 order by id',[invoice.id]);
+    assert.equal(linesBefore.some(l=>l.kind==='time'),false,'fixed fee does not charge hourly tracked work');
+    const financeAuth=await signIn('rosa'), counselAuth=await signIn('ortega');
+    const financePage=await (await fetch(base+'/app/billing',{headers:{cookie:financeAuth.cookie}})).text();
+    const counselPage=await (await fetch(base+'/app/billing',{headers:{cookie:counselAuth.cookie}})).text();
+    assert.match(financePage,/Include in flat fee/);
+    assert.match(financePage,/Non-billable · no client charge/);
+    assert.doesNotMatch(counselPage,/action="\/app\/billing\/time\/include-flat"/);
+    const http=await fetch(base+'/app/billing/time/include-flat',{method:'POST',redirect:'manual',
+      headers:{origin:base,cookie:financeAuth.cookie,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({_csrf:financeAuth.csrf,_idem:randomUUID(),time:flatTime!,invoice:invoice.id,hash:invoice.hash,reason})});
+    assert.equal(http.status,303);
+    assert.match(new URL(http.headers.get('location')!,base).searchParams.get('ok')??'',/No additional charge/);
+    const rpt=await runAs(w,'rosa',(q,a)=>B.includeFlatFeeTime(q,a,afterTime,invoice.id,invoice.hash,reason));assert.equal(rpt.duplicate,false);
+    const retry=await runAs(w,'rosa',(q,a)=>B.includeFlatFeeTime(q,a,afterTime,invoice.id,invoice.hash,reason));assert.equal(retry.duplicate,true);
+    const included=await one(w.db,'select * from time_entries where id=$1',[flatTime]);
+    assert.equal(included.status,'included_flat_fee');
+    assert.equal(included.invoice_id,invoice.id); assert.equal(included.included_invoice_version,1);
+    assert.equal(included.included_invoice_hash,invoice.hash);assert.equal(included.included_by,person('rosa'));
+    assert.equal(included.included_reason,reason);assert.equal(included.minutes,first.minutes);
+    assert.equal(Number(included.rate_cents),Number(first.rate_cents));assert.equal(Number(included.amount_cents),Number(first.amount_cents));
+    assert.deepEqual(await one(w.db,'select * from invoices where id=$1',[invoice.id]),invBefore);
+    assert.deepEqual(await w.db.admin.query('select * from invoice_lines where invoice_id=$1 order by id',[invoice.id]),linesBefore);
+    assert.equal(Number((await one(w.db,"select count(*) n from audit_events where matter_id=$1 and action='billing.time_included_flat_fee'",[id])).n),2);
+    await assert.rejects(runAs(w,'rosa',q=>q.query('update time_entries set minutes=1 where id=$1',[flatTime])),/history is immutable/);
+    assert.ok(!(await runAs(w,'ortega',q=>W.closeoutBlockers(q,id))).some(b=>b.includes('unbilled')));
+    assert.match(await (await fetch(base+'/app/billing',{headers:{cookie:financeAuth.cookie}})).text(),/Time included in flat fees/);
+  }
 
   await runAs(w, 'ortega', (q, a) => W.beginClosing(q, a, id));
   await assert.rejects(runAs(w, 'ortega', (q, a) => W.closeMatter(q, a, id, 'Synthetic closeout')), isStatus(409));
@@ -358,7 +414,7 @@ test('practice recovery: shipped scripts preserve all eight completed configurat
   let restored: Awaited<ReturnType<typeof openPg>> | undefined;
   try {
     const snapshot = await snapshotLegacy(w.db, w.blobs, ['workflow_templates', 'practice_catalog', 'firm_practice_areas', 'matters',
-      'matter_practice_data', 'practice_records', 'practice_field_values', 'practice_relationships', 'workflow_stage_runs', 'audit_events']);
+      'matter_practice_data', 'practice_records', 'practice_field_values', 'practice_relationships', 'workflow_stage_runs', 'time_entries', 'invoices', 'invoice_lines', 'audit_events']);
     const source = new URL(admin);
     source.pathname = '/' + (await one(w.db, 'select current_database() name')).name;
     const env = { ...process.env, DATABASE_URL: source.toString(), DATABASE_APP_URL: '', FIDO_STORAGE: 'local', FIDO_STORAGE_DIR: w.storageDir };
