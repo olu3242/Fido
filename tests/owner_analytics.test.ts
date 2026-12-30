@@ -39,6 +39,16 @@ test('personal preference revision, stale write and RLS isolation',async()=>{
   await assert.rejects(()=>as(w,'dana',(q,a)=>OA.savePreference(q,a,OA.defaultLayout('financial'),0)),/another session/);
   await as(w,'priya',async q=>assert.equal((await q.query('select * from owner_dashboard_preferences')).length,0));
   await as(w,'hank',async(q,a)=>{assert.equal((await OA.preference(q,a)).revision,0);assert.equal((await q.query('select * from owner_dashboard_preferences')).length,0);assert.equal(await OA.savePreference(q,a,OA.defaultLayout('financial'),0),1);},'cedar');
+  // Schema-owner recovery sees both layouts; the actual request role is still personal-only.
+  assert.equal((await w.db.admin.query(`select row_security_active('public.owner_dashboard_preferences') active`))[0].active,false);
+  const savedRows=await w.db.admin.query('select person_id,layout from owner_dashboard_preferences order by person_id');
+  assert.equal(savedRows.length,2);
+  assert.deepEqual(savedRows.find(r=>r.person_id===person('dana'))?.layout,layout);
+  assert.deepEqual(savedRows.find(r=>r.person_id===person('hank'))?.layout,OA.defaultLayout('financial'));
+  await as(w,'dana',async q=>{
+    assert.equal((await q.query(`select row_security_active('public.owner_dashboard_preferences') active`))[0].active,true);
+    assert.deepEqual((await q.query('select person_id from owner_dashboard_preferences')).map(r=>r.person_id),[person('dana')]);
+  });
   await as(w,'dana',async(q,a)=>assert.deepEqual(await OA.preference(q,a),{layout,revision:1}));
   await assert.rejects(()=>as(w,'priya',(q,a)=>OA.savePreference(q,a,layout,0)),/owner/i);
   await assert.rejects(()=>as(w,'priya',q=>q.query('insert into owner_dashboard_preferences(firm_id,person_id,layout) values(app_firm(),app_person(),$1::jsonb)',[JSON.stringify(layout)])),/row-level security/i);

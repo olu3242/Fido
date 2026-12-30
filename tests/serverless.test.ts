@@ -14,6 +14,7 @@ import { schedulerContract, schedulesConfig } from '../src/ops/scheduler.ts';
 import * as Portal from '../src/portal/portal.ts';
 import * as Read from '../src/workspaces/read.ts';
 import * as Admin from '../src/admin/firm.ts';
+import * as OA from '../src/workspaces/owner_analytics.ts';
 import { doc, firm, freshDb, freshUrl, person, matter, sess } from './helpers.ts';
 
 const PG = !!process.env.FIDO_TEST_PG_ADMIN_URL;
@@ -271,6 +272,10 @@ test('backup → restore → verify with documents in the database (Vercel stora
   const db = await openPg(url);
   await migrate(db);
   await seed(db, pgEncryptedStore(db));
+  const layout=OA.defaultLayout('financial');
+  await Read.inSession(db,sess('dana'),async q=>{
+    assert.equal(await OA.savePreference(q,(await Read.loadActor(q,person('dana')))!,layout,0),1);
+  });
   const dest = mkdtempSync(join(tmpdir(), 'fido-vbackup-'));
   const env = { ...process.env, FIDO_STORAGE: 'pg', FIDO_STORAGE_DIR: '' };
   const bash = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git/bin/bash.exe') : 'bash';
@@ -288,6 +293,19 @@ test('backup → restore → verify with documents in the database (Vercel stora
   const report = JSON.parse(r.stdout.slice(r.stdout.indexOf('{')));
   assert.equal(report.ok, true);
   assert.ok(report.documents_checked > 0 && report.storage_checked);
+  const restored=await openPg(target);
+  try {
+    assert.equal((await restored.admin.query(`select row_security_active('public.owner_dashboard_preferences') active`))[0].active,false);
+    await Read.inSession(restored,sess('dana'),async q=>{
+      assert.deepEqual(await OA.preference(q,(await Read.loadActor(q,person('dana')))!),{layout,revision:1});
+    });
+    await restored.tx({firmId:firm('cedar'),personId:person('hank')},async q=>{
+      assert.deepEqual(await q.query('select * from owner_dashboard_preferences'),[]);
+    });
+    await restored.tx({firmId:firm('juniper'),personId:person('priya')},async q=>{
+      assert.deepEqual(await q.query('select * from owner_dashboard_preferences'),[]);
+    });
+  } finally { await restored.close(); }
   t.diagnostic(JSON.stringify({ scope: 'local synthetic drill; hosted RTO/RPO not certified', storage: 'pg', restore_and_verification_seconds: recoverySeconds, documents_checked: report.documents_checked }));
   // Without the storage key the restored documents do not open.
   const wrong = spawnSync('node', ['scripts/verify.ts'], { env: { ...env, DATABASE_URL: target, FIDO_STORAGE_KEY: Buffer.alloc(32, 7).toString('base64') }, encoding: 'utf8' });

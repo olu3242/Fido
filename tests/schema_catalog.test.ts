@@ -87,7 +87,7 @@ test('every Fido application function uses fixed trusted name resolution', async
 });
 
 
-test('042 preserves application functions and 043 restores only the schema-owner recovery boundary on upgrade', async () => {
+test('042 preserves functions and 043–044 restore only the schema-owner recovery boundary on upgrade', async () => {
   const old = await freshDb();
   const dir = mkdtempSync(join(tmpdir(), 'fido-041-catalog-'));
   const migrations = join(import.meta.dirname, '../db/migrations');
@@ -111,6 +111,15 @@ test('042 preserves application functions and 043 restores only the schema-owner
       relforcerowsecurity forced from pg_class where oid='public.document_clauses'::regclass`);
     const clauseTrigger = () => old.admin.query(`select tgname, tgenabled, pg_get_triggerdef(oid) definition
       from pg_trigger where tgrelid='public.document_clauses'::regclass and not tgisinternal order by tgname`);
+    const preferencePolicy = () => old.admin.query(`select polname,polcmd,polroles::text roles,
+      polpermissive,pg_get_expr(polqual,polrelid) qualification,pg_get_expr(polwithcheck,polrelid) checks
+      from pg_policy where polrelid='public.owner_dashboard_preferences'::regclass order by polname`);
+    const preferenceTable = () => old.admin.query(`select relowner owner,relacl::text grants,relrowsecurity rls,
+      relforcerowsecurity forced from pg_class where oid='public.owner_dashboard_preferences'::regclass`);
+    const prefs = (await preferenceTable())[0], personal = await preferencePolicy();
+    assert.equal(prefs.rls,true);
+    assert.equal(prefs.forced,true);
+    assert.deepEqual(personal.map(p => p.polname),['personal_owner']);
     const policies = await clausePolicy();
     const triggers = await clauseTrigger();
     const table = (await clauseTable())[0];
@@ -122,7 +131,8 @@ test('042 preserves application functions and 043 restores only the schema-owner
     assert.deepEqual(await migrate(old, dir), ['042_function_name_resolution.sql']);
     assert.deepEqual(await inventory(), baseline);
     assert.deepEqual(await clauseTable(), [table]);
-    assert.deepEqual(await migrate(old), ['043_clause_owner_recovery_boundary.sql']);
+    copyFileSync(join(migrations,'043_clause_owner_recovery_boundary.sql'),join(dir,'043_clause_owner_recovery_boundary.sql'));
+    assert.deepEqual(await migrate(old,dir), ['043_clause_owner_recovery_boundary.sql']);
     assert.deepEqual(await inventory(), baseline);
     assert.deepEqual(await clausePolicy(), policies);
     assert.deepEqual(await clauseTrigger(), triggers);
@@ -135,6 +145,27 @@ test('042 preserves application functions and 043 restores only the schema-owner
       assert.deepEqual(await q.query('select key from document_clauses'), []);
     });
     await assert.rejects(old.tx({firmId:null}, q => q.query('alter table public.document_clauses disable row level security')), /must be owner|permission denied/);
+    assert.deepEqual(await preferenceTable(),[prefs], '043 cannot change dashboard preferences');
+    assert.deepEqual(await migrate(old), ['044_owner_preferences_recovery_boundary.sql']);
+    assert.deepEqual(await inventory(),baseline);
+    assert.deepEqual(await clauseTable(),[{...table,forced:false}]);
+    assert.deepEqual(await clausePolicy(),policies);
+    assert.deepEqual(await clauseTrigger(),triggers);
+    assert.deepEqual(await preferenceTable(),[{...prefs,forced:false}], 'only preference owner FORCE mode changes');
+    assert.deepEqual(await preferencePolicy(),personal);
+    assert.equal((await old.admin.query(`select row_security_active('public.owner_dashboard_preferences') active`))[0].active,false);
+    await old.tx({firmId:null},async q=>{
+      assert.equal((await q.query(`select row_security_active('public.owner_dashboard_preferences') active`))[0].active,true);
+      assert.deepEqual(await q.query('select * from owner_dashboard_preferences'),[]);
+    });
+    await assert.rejects(old.tx({firmId:null},q=>q.query('alter table public.owner_dashboard_preferences disable row level security')), /must be owner|permission denied/);
     assert.deepEqual(await migrate(old), []);
   } finally { await old.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+
+test('full owner backup catalog: no application table forces RLS against the schema owner', async () => {
+  const forced = await db.admin.query(`select relname from pg_class where relnamespace='public'::regnamespace
+    and relkind in ('r','p') and relforcerowsecurity order by relname`);
+  assert.deepEqual(forced,[], 'pg_dump must never silently omit tenant rows or reject a schema-owner backup');
 });

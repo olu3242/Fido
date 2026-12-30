@@ -32,3 +32,22 @@ the exact feature-branch real-PostgreSQL CI passes and the staging-only change i
 approved. Existing production, main, provider settings and credentials are out of
 scope. The hosted worker proof and eight-practice Persona Lab certification remain
 separate release gates.
+
+## Follow-up: full schema recovery inventory
+
+B39-A's exact published source passed 575 of 578 PostgreSQL 16 tests, including
+all eight practice lifecycles, the clause governance checks and the upgrade.
+The three remaining failures came from the next forced-RLS table,
+`owner_dashboard_preferences` (migration 040), during pg_dump. Migration 044
+restores that table's schema-owner exemption only. Its personal-owner policy,
+request-role rights, layout data and cross-tenant isolation stay unchanged.
+
+The full public-table catalog is now tested for owner recovery compatibility;
+the only forced-RLS tables in the deployed 42-migration catalog were clauses
+and preferences. The encrypted-PostgreSQL recovery drill also persists a real
+synthetic personalized layout and checks its exact revision, legal owner
+access and denied cross-tenant/non-owner access after restore.
+
+Both additive migrations must pass the full real-PG release workflow before
+either is installed in the synthetic Supabase staging project. No new access
+grants or changes to the shipped backup/restore commands are introduced.
