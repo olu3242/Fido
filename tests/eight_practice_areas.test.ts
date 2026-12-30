@@ -78,6 +78,12 @@ test('SSR intake selection presents eight distinct field sets and rejects stale 
 });
 
 test('corporate jurisdiction picklists share the complete canonical catalog and retain conditional validation', () => {
+  const jsonDefinition = structuredClone(STARTERS.corporate);
+  const optional = jsonDefinition.practice!.objects.find(o => o.key === 'entities')!.fields.find(f => f.key === 'jurisdiction')!;
+  const originalHash = WT.definitionHash(jsonDefinition);
+  optional.visibleWhen = undefined;
+  optional.requiredWhen = undefined;
+  assert.equal(WT.definitionHash(jsonDefinition),originalHash,'only persisted JSON participates in review hashes');
   const definition = WT.validateDefinition(STARTERS.corporate).practice!;
   const fields = definition.fields;
   const formation = fields.find(f => f.key === 'formation_jurisdiction')!;
@@ -103,4 +109,56 @@ test('corporate jurisdiction picklists share the complete canonical catalog and 
   const mixed = structuredClone(STARTERS.corporate);
   mixed.practice!.fields.find(f => f.key === 'formation_jurisdiction')!.options![0] = 'US-ZZ';
   assert.throws(() => WT.validateDefinition(mixed),/at most 40/);
+});
+
+test('visual Corporate jurisdiction edits hash the persisted definition and permit separate review and publication', async () => {
+  const published = (await runAs(w, 'jordan', (q,a) => PD.catalog(q,a))).find(t => t.practice_area === 'corporate')!;
+  const draft = await runAs(w,'priya',(q,a)=>WT.newVersionFrom(q,a,published.id));
+  const server = createApp(w.db,w.blobs);
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+  const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+  const signIn=async (who:string)=>{
+    const login=await fetch(base+'/app/sign-in',{method:'POST',redirect:'manual',headers:{origin:base,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({person:person(who),firm:firm('juniper')})});
+    assert.equal(login.status,303);
+    const cookie=login.headers.get('set-cookie')!.split(';')[0];
+    return {cookie,csrf:csrfFor(cookie.slice(cookie.indexOf('=')+1).split('.')[0])};
+  };
+  const post=async (who:Awaited<ReturnType<typeof signIn>>,action:string,data:URLSearchParams)=>{
+    data.set('_csrf',who.csrf);
+    return fetch(base+'/app/admin/practices/'+action,{method:'POST',redirect:'manual',headers:{origin:base,cookie:who.cookie,'content-type':'application/x-www-form-urlencoded'},body:data});
+  };
+  const row=async()=>one(w.db,'select definition,definition_hash,reviewed_hash,status from workflow_templates where id=$1',[draft.id]);
+  const editForm=(hash:string,key:string,label:string,objectKey:string)=>{
+    const data=new URLSearchParams({template_id:draft.id,expected_hash:hash,key,label,original_key:key,object_key:objectKey,type:'enum',sensitivity:'standard',options:Object.keys(US_JURISDICTIONS).join('\n'),default:''});
+    for(const role of ['owner','manager','lawyer','intake','paralegal']){data.append('read_roles',role);data.append('write_roles',role)}
+    return data;
+  };
+  try {
+    const manager=await signIn('priya'), owner=await signIn('dana');
+    let res=await post(manager,'field',editForm(draft.hash,'formation_jurisdiction','Proposed formation jurisdiction',''));
+    assert.equal(res.status,303);assert.doesNotMatch(res.headers.get('location')!,/err=/);
+    let current=await row();
+    let formation=current.definition.practice.fields.find((f:any)=>f.key==='formation_jurisdiction');
+    assert.deepEqual(formation.visibleWhen,{field:'transaction_type',equals:'formation'});
+    assert.deepEqual(formation.requiredWhen,{field:'transaction_type',equals:'formation'});
+    assert.equal(current.definition_hash,WT.definitionHash(current.definition));
+    res=await post(manager,'field',editForm(current.definition_hash,'jurisdiction','Jurisdiction','entities'));
+    assert.equal(res.status,303);assert.doesNotMatch(res.headers.get('location')!,/err=/);
+    current=await row();
+    const jurisdiction=current.definition.practice.objects.find((o:any)=>o.key==='entities').fields.find((f:any)=>f.key==='jurisdiction');
+    assert.deepEqual(jurisdiction.options,Object.keys(US_JURISDICTIONS));
+    assert.equal(Object.hasOwn(jurisdiction,'visibleWhen'),false);
+    assert.equal(Object.hasOwn(jurisdiction,'requiredWhen'),false);
+    assert.equal(current.definition_hash,WT.definitionHash(current.definition),'visual edit must hash exactly the stored JSON');
+    const identity=()=>new URLSearchParams({template_id:draft.id,expected_hash:current.definition_hash});
+    res=await post(manager,'review',identity());assert.match(res.headers.get('location')!,/err=/);
+    res=await post(owner,'publish',identity());assert.match(res.headers.get('location')!,/err=/);
+    res=await post(owner,'review',identity());assert.equal(res.status,303);assert.doesNotMatch(res.headers.get('location')!,/err=/);
+    assert.equal((await row()).reviewed_hash,current.definition_hash);
+    res=await post(owner,'publish',identity());assert.equal(res.status,303);assert.doesNotMatch(res.headers.get('location')!,/err=/);
+    assert.equal((await row()).status,'published');
+    const [prior]=await w.db.admin.query('select definition_hash,status from workflow_templates where id=$1',[published.id]);
+    assert.equal(prior.definition_hash,published.hash);assert.equal(prior.status,'retired');
+    assert.equal((await runAs(w,'jordan',(q,a)=>PD.selected(q,a,draft.id,current.definition_hash))).id,draft.id);
+  } finally {await new Promise<void>(r=>server.close(()=>r()))}
 });

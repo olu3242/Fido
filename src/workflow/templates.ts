@@ -103,7 +103,10 @@ export function validateDefinition(d: any): TemplateDefinition {
   }
   return d as TemplateDefinition;
 }
-export const definitionHash = (d: unknown) => sha256(canonical(d));
+// Bind reviews to the exact JSON value persisted in jsonb. Optional undefined
+// properties are omitted by JSON.stringify; hashing them before serialization
+// creates an unrecoverable mismatch on the next read. Existing JSON hashes stay stable.
+export const definitionHash = (d: unknown) => sha256(canonical(JSON.parse(JSON.stringify(d))));
 
 const admin = (a: Actor) => { if (!a.roles.some(r => r === 'owner' || r === 'manager')) throw new Forbidden('Owners and practice managers edit workflow templates.'); };
 

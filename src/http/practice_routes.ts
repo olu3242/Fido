@@ -123,7 +123,9 @@ function editDefinition(def: WT.TemplateDefinition, f: URLSearchParams, action: 
     for (const [input, prop] of [['min', 'min'], ['max', 'max'], ['max_length', 'maxLength']] as const) if (f.get(input)) field[prop] = number(f.get(input), prop);
     if (field.type === 'enum') field.options = (f.get('options') ?? '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
     if (f.get('default') !== '') field.default = scalar(field, f.get('default') ?? '');
-    if (old) { field.visibleWhen = old.visibleWhen; field.requiredWhen = old.requiredWhen; }
+    // Preserve only real conditions. An absent condition is not a JSON property.
+    if (old?.visibleWhen) field.visibleWhen = old.visibleWhen;
+    if (old?.requiredWhen) field.requiredWhen = old.requiredWhen;
     if (f.get('clear_conditions') === 'yes') { delete field.visibleWhen; delete field.requiredWhen; }
     const condition = conditionFrom(f, fs); if (condition) field[f.get('condition_target') === 'requiredWhen' ? 'requiredWhen' : 'visibleWhen'] = condition;
     replaceByKey(fs, field, f.get('original_key') ?? '');
