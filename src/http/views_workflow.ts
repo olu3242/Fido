@@ -12,6 +12,7 @@ export type WorkflowCtx = {
   matterId: string; stage: string; roles: string[]; me: string; lawyers: { id: string; name: string }[]; members: { id: string; name: string }[];
   parties: string[]; adverse: string[]; check: any | null; agreement: any | null; envelopes: any[]; action: any | null; eligible: boolean; deadlineEligible: boolean;
   tasks: any[]; deadlines: any[]; blockers: string[]; environment: string; responsible: string | null;
+  preparation?: { staff: {id:string;name:string}[]; handoffs:{id:string;version:string;title:string;assignReason:string|null;assignable:{id:string;name:string}[]}[] };
   workflow?: { key: string; version: number; exceptions: { key: string; title: string; roles: string[] }[] } | null;
 };
 
@@ -51,6 +52,13 @@ export function workflowPanel(c: WorkflowCtx, csrf: string, msg?: string | null,
   if (!['closed', 'retention', 'declined'].includes(c.stage) && (is('lawyer') || is('intake') || is('manager')))
     parts.push(html`<details><summary>Parties (changes require a new conflict decision)</summary>${f(base + '/parties', csrf, html`<label>Parties <input name="parties" value="${c.parties.join(', ')}" required></label>
       <label>Adverse parties <input name="adverse" value="${c.adverse.join(', ')}"></label>`, 'Save parties')}</details>`);
+  if (c.preparation && (c.preparation.staff.length || c.preparation.handoffs.length)) {
+    parts.push(html`<h3>Preparation handoff</h3>
+      ${c.preparation.staff.length ? html`<details><summary>Add a paralegal to the matter team</summary>
+        ${f(base+'/team/paralegal',csrf,html`<label>Paralegal <select name="person" required><option value="">Choose a paralegal</option>${c.preparation.staff.map(p=>html`<option value="${p.id}">${p.name}</option>`)}</select></label>
+          <label class="check"><input type="checkbox" name="confirm_access" value="yes" required> I confirm this team member should have access to this nonrestricted matter.</label>`,'Add to matter team')}</details>` : ''}
+      ${c.preparation.handoffs.map(t=>html`<details><summary>${t.title}</summary>${t.assignable.length ? f(base+'/task/handoff',csrf,html`<input type="hidden" name="id" value="${t.id}"><input type="hidden" name="version" value="${t.version}"><label>Assigned paralegal <select name="assignee" required><option value="">Choose a staffed paralegal</option>${t.assignable.map(p=>html`<option value="${p.id}">${p.name}</option>`)}</select></label>`,'Hand off preparation task') : html`<p class="hint">${t.assignReason ?? 'No eligible staffed paralegal.'}</p>`}</details>`)}`);
+  }
   const openTasks = c.tasks.filter(t => t.status === 'open' && (t.assignee_id === c.me || resp));
   const exc = c.workflow?.exceptions.filter(e => e.roles.some(r => c.roles.includes(r))) ?? [];
   if (openTasks.length) parts.push(html`<h3>Your open tasks</h3><ul class="plain">${openTasks.map(t => html`<li>${t.is_next ? html`<b>Next:</b> ` : ''}${t.title}${t.required ? html` <span class="pill">Required by workflow</span>` : ''}

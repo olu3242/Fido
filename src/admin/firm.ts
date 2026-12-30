@@ -5,7 +5,7 @@
 import { isJurisdiction, validTimezone } from '../domain/reference_data.ts';
 export { validTimezone } from '../domain/reference_data.ts';
 import type { Db, Q } from '../db/client.ts';
-import { Forbidden, type Actor } from '../workspaces/read.ts';
+import { Forbidden, loadActor, type Actor } from '../workspaces/read.ts';
 import { hashToken, token } from '../core/secrets.ts';
 import { deliver } from '../platform/email.ts';
 import type { Role } from '../domain/policy.ts';
@@ -244,6 +244,32 @@ export async function assignMatter(q: Q, a: Actor, matterId: string, personId: s
   if (kind === 'responsible') await q.query(`update matter_assignments set ended_at = now(), ended_reason = 'reassigned' where matter_id = $1 and kind = 'responsible' and ended_at is null`, [matterId]);
   await q.query(`insert into matter_assignments(id, firm_id, matter_id, person_id, kind, assigned_by) values (gen_random_uuid(), app_firm(), $1, $2, $3, $4)`, [matterId, personId, kind, a.id]);
   await audit(q, a, 'matter.assigned', 'matter', matterId, { person: personId, kind }, matterId);
+}
+/** Explicit staffing for bound, nonrestricted matter preparation. Do not use this
+ * convenience operation to grant or extend access to a restricted matter. */
+export async function preparationStaffingOptions(q: Q, a: Actor, matterId: string) {
+  if (!isStaffer(a)) return [];
+  return q.query<{id:string;name:string}>(`select distinct p.id,p.display_name name
+    from matters m join memberships ms on ms.firm_id=m.firm_id and ms.status='active'
+    join persons p on p.id=ms.person_id
+    join role_grants r on r.firm_id=m.firm_id and r.person_id=p.id and r.role='paralegal' and r.revoked_at is null
+    where m.id=$1 and m.firm_id=app_firm() and can_see_matter(m.id) and not m.restricted
+      and m.workflow_template_id is not null and m.stage in ('active','closing')
+      and not exists(select 1 from matter_assignments ma where ma.firm_id=m.firm_id and ma.matter_id=m.id
+        and ma.person_id=p.id and ma.kind='team' and ma.ended_at is null)
+    order by name,p.id`, [matterId]);
+}
+export async function staffPreparationParalegal(q: Q, a: Actor, matterId: string, personId: string) {
+  const current = await loadActor(q,a.id);
+  if (!current || current.firmId !== a.firmId) throw new Forbidden('Active staff access is required.');
+  requireStaffer(current);
+  const [m] = await q.query(`select id from matters where id=$1 and firm_id=app_firm()
+    and can_see_matter(id) and not restricted and workflow_template_id is not null
+    and stage in ('active','closing') for update`, [matterId]);
+  if (!m) throw new Forbidden('Staffing is available only for an accessible, nonrestricted active or closing workflow matter.');
+  if (!(await preparationStaffingOptions(q,current,matterId)).some(p=>p.id===personId))
+    throw new Invalid('Choose an active paralegal not already on this matter team.');
+  await assignMatter(q,current,matterId,personId,'team');
 }
 export async function endAssignment(q: Q, a: Actor, matterId: string, personId: string, kind: string, reason: string) {
   requireStaffer(a);

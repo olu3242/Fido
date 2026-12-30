@@ -1,6 +1,7 @@
 // Practice metadata narrows the existing workflow and authorization model. It is data,
 // never executable code, SQL, HTML, or an alternate source of membership or authority.
 import { AGENTS } from '../agents/registry.ts';
+import { isJurisdiction, US_JURISDICTIONS } from '../domain/reference_data.ts';
 
 export const PRACTICE_ROLES = ['owner', 'manager', 'lawyer', 'intake', 'paralegal', 'finance'] as const;
 export type PracticeRole = typeof PRACTICE_ROLES[number];
@@ -67,7 +68,11 @@ function fields(xs: any): PracticeField[] {
     for (const b of ['min', 'max']) if (f[b] != null && (typeof f[b] !== 'number' || !Number.isFinite(f[b]))) fail('numeric bounds must be finite');
     if ((f.min != null || f.max != null) && !['integer','decimal','money'].includes(f.type)) fail('numeric bounds require a numeric field');
     if (f.min != null && f.max != null && f.min > f.max) fail('minimum exceeds maximum');
-    if (f.type === 'enum') { if (!list(f.options, 'enum options', 40).length || new Set(f.options).size !== f.options.length) fail('enum options must be unique'); f.options.forEach((x: any) => text(x, 'option', 100)); } else if (f.options != null) fail('options only apply to enum');
+    if (f.type === 'enum') {
+      // Only canonical jurisdiction lists can exceed the ordinary configurable enum cap.
+      const jurisdictionCount = Object.keys(US_JURISDICTIONS).length;
+      const max = Array.isArray(f.options) && f.options.length <= jurisdictionCount && f.options.every(isJurisdiction) ? jurisdictionCount : 40;
+      if (!list(f.options, 'enum options', max).length || new Set(f.options).size !== f.options.length) fail('enum options must be unique'); f.options.forEach((x: any) => text(x, 'option', 100)); } else if (f.options != null) fail('options only apply to enum');
     if ('default' in f) value(f, f.default);
   }
   for (const f of xs) for (const c of [f.requiredWhen, f.visibleWhen]) if (c != null) condition(c, keys);

@@ -13,6 +13,8 @@ import { createApp, csrfFor } from '../src/http/server.ts';
 import * as W from '../src/workflow/commands.ts';
 import * as O from '../src/workflow/ops.ts';
 import * as WT from '../src/workflow/templates.ts';
+import { taskControls } from '../src/workflow/command_tasks.ts';
+import { performCommand } from '../src/http/command_actions.ts';
 import * as PD from '../src/practice/data.ts';
 import { installStarterDrafts } from '../src/practice/starters.ts';
 import * as A from '../src/admin/firm.ts';
@@ -24,7 +26,7 @@ import { signWebhook } from '../src/billing/provider.ts';
 import { verifyIntegrity } from '../src/ops/health.ts';
 import { openPg } from '../src/db/client.ts';
 import { localEncryptedStore } from '../src/storage/blob.ts';
-import { firm, freshUrl, person, world, type World } from './helpers.ts';
+import { firm, freshUrl, matter, person, world, type World } from './helpers.ts';
 import { assertLegacyPreserved, completeAvailableTasks, one, removeTemporaryDirectory, runAs, snapshotLegacy, writePracticeEvidence } from './practice_test_helpers.ts';
 
 type Scenario = {
@@ -143,7 +145,8 @@ for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — 
   assert.ok(intakeData.practice.fields.some(field => field.key === scenario.conditional));
 
   await runAs(w, 'priya', (q, a) => W.routeInquiry(q, a, id, person('ortega'), person('sam')));
-  await runAs(w, 'priya', (q, a) => A.assignMatter(q, a, id, person('ava'), 'team'));
+  // Corporate deliberately opens before staffing, matching the hosted pilot cohort.
+  if (scenario.key !== 'corporate') await runAs(w, 'priya', (q, a) => A.assignMatter(q, a, id, person('ava'), 'team'));
   const applicable=await runAs(w,'ortega',(q,a)=>O.applicableClauses(q,a,id));
   assert.deepEqual(applicable.rows.map(c=>c.key),['sample_'+scenario.key]);
   const clause=applicable.rows[0];
@@ -160,6 +163,68 @@ for (const scenario of SCENARIOS) test(`practice lifecycle: ${scenario.key} — 
   await assert.rejects(runAs(w, 'ortega', (q, a) => W.decideAction(q, a, opening, 'approve', action.evidence_hash, 'Self-review denied.')), isStatus(403));
   await runAs(w, 'sam', (q, a) => W.decideAction(q, a, opening, 'approve', action.evidence_hash, 'Independent synthetic evidence review.'));
   await runAs(w, 'ortega', (q, a) => W.executeOpening(q, a, opening));
+
+  if (scenario.key === 'corporate') {
+    const collection = await one(w.db, "select id,assignee_id,required from tasks where matter_id=$1 and template_task_key='collect_information'", [id]);
+    const draft = await one(w.db, "select id,assignee_id from tasks where matter_id=$1 and template_task_key='draft_work'", [id]);
+    assert.equal(collection.assignee_id, person('ortega'), 'the existing fallback belongs to the responsible lawyer');
+    assert.equal(collection.required, true);
+    const controls = async (p: string, taskId: string) => (await runAs(w,p,(q,a)=>taskControls(q,a,[taskId])))[0];
+    const assign = (p:string,taskId:string,version:string,to:string) => runAs(w,p,(q,a)=>performCommand(q,a,new URLSearchParams({id:taskId,version,intent:'assign',assignee:person(to),_idem:randomUUID()})));
+    const before = await controls('priya',collection.id);
+    assert.deepEqual(before.assignable,[], 'a paralegal outside the matter team is not eligible');
+    await assert.rejects(assign('priya',collection.id,before.version,'ava'),isStatus(400));
+    const managerAuth = await signIn('priya'), lawyerAuth = await signIn('ortega'), avaAuth = await signIn('ava');
+    const path = '/app/matters/'+id;
+    async function formPost(auth:Awaited<ReturnType<typeof signIn>>, route:string, data:Record<string,string>, token=randomUUID()) {
+      const r=await fetch(base+route,{method:'POST',redirect:'manual',headers:{origin:base,cookie:auth.cookie,'content-type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams({_csrf:auth.csrf,_idem:token,...data})});
+      assert.equal(r.status,303);
+      return new URL(r.headers.get('location')!,base).searchParams;
+    }
+    const page = await (await fetch(base+path,{headers:{cookie:managerAuth.cookie}})).text();
+    assert.match(page,/Add a paralegal to the matter team/);
+    assert.match(page,/confirm_access/);
+    assert.match(page,/Staff a different active paralegal/);
+    const avail = await runAs(w,'priya',(q,a)=>A.preparationStaffingOptions(q,a,id));
+    assert.deepEqual(avail.map(p=>p.id),[person('ava')]);
+    const staffRoute=path+'/team/paralegal', selection={person:person('ava'),confirm_access:'yes'};
+    assert.ok((await formPost(lawyerAuth,staffRoute,selection)).get('err'),'lawyers do not add team members');
+    assert.ok((await formPost(managerAuth,staffRoute,{person:person('ava')})).get('err'),'explicit access acknowledgement required');
+    assert.ok((await formPost(managerAuth,staffRoute,{...selection,person:person('hank')})).get('err'),'cross-firm recipient denied');
+    assert.ok((await formPost(managerAuth,'/app/matters/'+matter('m1007')+'/team/paralegal',selection)).get('err'),'restricted matter staffing is blocked');
+    const staffToken=randomUUID();
+    assert.equal((await formPost(managerAuth,staffRoute,selection,staffToken)).get('err'),null);
+    assert.equal((await formPost(managerAuth,staffRoute,selection,staffToken)).get('err'),null,'staffing replay creates no duplicate');
+    assert.equal(Number((await one(w.db,"select count(*) n from matter_assignments where matter_id=$1 and person_id=$2 and kind='team' and ended_at is null",[id,person('ava')])).n),1);
+    const after = await controls('priya',collection.id);
+    assert.deepEqual(after.assignable.map(p=>p.id),[person('ava')]);
+    await assert.rejects(assign('priya',collection.id,after.version,'sam'),isStatus(400));
+    await assert.rejects(assign('ava',collection.id,after.version,'ava'),isStatus(403));
+    await assert.rejects(assign('priya',draft.id,(await controls('priya',draft.id)).version,'ava'),isStatus(403));
+    assert.match((await controls('priya',draft.id)).assignReason!,/workflow determines/);
+    await runAs(w,'priya',(q,a)=>A.endAssignment(q,a,id,person('ava'),'team','Synthetic staffing change'));
+    await assert.rejects(assign('priya',collection.id,after.version,'ava'),isStatus(400),'fresh recipient authorization is checked at action time');
+    await runAs(w,'priya',(q,a)=>A.assignMatter(q,a,id,person('ava'),'team'));
+    const eligible = await controls('priya',collection.id);
+    const handoffPage=await (await fetch(base+path,{headers:{cookie:lawyerAuth.cookie}})).text();
+    assert.match(handoffPage,/Hand off preparation task/);
+    const handoffRoute=path+'/task/handoff', handoffFields={id:collection.id,version:eligible.version,assignee:person('ava')};
+    assert.ok((await formPost(avaAuth,handoffRoute,handoffFields)).get('err'),'paralegal cannot self-assign preparation');
+    assert.ok((await formPost(managerAuth,handoffRoute,{...handoffFields,id:draft.id,version:(await controls('priya',draft.id)).version})).get('err'),'attorney-owned task denied');
+    assert.ok((await formPost(managerAuth,'/app/matters/'+matter('m1004')+'/task/handoff',handoffFields)).get('err'),'wrong matter binding denied');
+    const handoffToken=randomUUID();
+    assert.equal((await formPost(lawyerAuth,handoffRoute,handoffFields,handoffToken)).get('err'),null);
+    assert.equal((await formPost(lawyerAuth,handoffRoute,handoffFields,handoffToken)).get('err'),null,'handoff idempotent replay');
+    await assert.rejects(assign('priya',collection.id,eligible.version,'sam'),isStatus(409));
+    const handoff = await one(w.db, 'select assignee_id,required,status from tasks where id=$1',[collection.id]);
+    assert.deepEqual(handoff,{assignee_id:person('ava'),required:true,status:'open'});
+    assert.equal((await one(w.db,'select assignee_id from tasks where id=$1',[draft.id])).assignee_id,person('ortega'));
+    assert.equal(Number((await one(w.db,'select count(*) n from task_dependencies where task_id=$1 and depends_on=$2',[draft.id,collection.id])).n),1);
+    assert.equal(Number((await one(w.db,"select count(*) n from audit_events where action='task.assigned' and subject_id=$1",[collection.id])).n),1);
+    assert.equal(Number((await one(w.db,"select count(*) n from notifications where recipient_id=$1 and matter_id=$2 and body='A task was assigned to you.'",[person('ava'),id])).n),1);
+    assert.match((await controls('ortega',draft.id)).completeReason!,/prerequisite/);
+  }
 
   // Exercise the real form route and idempotency boundary, then the shared services
   // for the remaining specialty object types. Every record has typed stored values.

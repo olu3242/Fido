@@ -1,4 +1,5 @@
 // Practice views render only the schema/value projection authorized by the practice service.
+import { isJurisdiction, jurisdictionLabel } from '../domain/reference_data.ts';
 import { timezonePicklist } from './reference_fields.ts';
 import { configurationProcess, processChevrons, type ProcessStep } from './process_chevrons.ts';
 import { randomUUID } from 'node:crypto';
@@ -22,6 +23,7 @@ export const templateId = (row: PracticeRow) => str(row.id ?? row.templateId);
 export const templateHash = (row: PracticeRow) => str(row.definition_hash ?? row.hash);
 export const practiceOf = (row: PracticeRow) => row.definition?.practice ?? row.practice;
 const identity = (row: PracticeRow) => html`${hidden('template_id', templateId(row))}${hidden('expected_hash', templateHash(row))}`;
+const jurisdictionOptions = (items: unknown[]) => items.length && items.every(isJurisdiction) ? items.map(value => ({value, label: jurisdictionLabel(value) + ' (' + value.slice(3) + ')'})) : items;
 const options = (items: unknown[], selected: unknown) => items.map(item => {
   const value = typeof item === 'object' && item ? (item as PracticeRow).value ?? (item as PracticeRow).key : item;
   const label = typeof item === 'object' && item ? (item as PracticeRow).label ?? value : item;
@@ -40,7 +42,7 @@ export function practiceFields(fields: PracticeRow[], values: PracticeRow = {}, 
     let input: Html;
     if (disabled) input = html`<output data-field-key='${field.key}' data-field-type='${field.type}' data-readonly-value='${JSON.stringify(value)}'>${str(value) || 'Not recorded'}</output>`;
     else if (field.type === 'boolean') input = html`<select name='${name}' data-field-key='${field.key}' data-field-type='boolean' ${attrs(!!field.required, 'required')}><option value=''>Choose</option>${options([{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }], value)}</select>`;
-    else if (['enum', 'select'].includes(field.type)) input = html`<select name='${name}' data-field-key='${field.key}' data-field-type='${field.type}' ${attrs(!!field.required, 'required')}><option value=''>Choose</option>${options(field.options ?? [], value)}</select>`;
+    else if (['enum', 'select'].includes(field.type)) input = html`<select name='${name}' data-field-key='${field.key}' data-field-type='${field.type}' ${attrs(!!field.required, 'required')}><option value=''>Choose</option>${options(jurisdictionOptions(field.options ?? []), value)}</select>`;
     else if (field.type === 'longtext') input = html`<textarea name='${name}' rows='3' data-field-key='${field.key}' data-field-type='${field.type}' maxlength='${field.maxLength ?? 8000}' ${attrs(!!field.required, 'required')}>${str(value)}</textarea>`;
     else input = html`<input name='${name}' type='${field.type === 'date' ? 'date' : field.type === 'email' ? 'email' : ['decimal', 'integer', 'money'].includes(field.type) ? 'number' : 'text'}' value='${str(value)}' data-field-key='${field.key}' data-field-type='${field.type}' ${attrs(!!field.required, 'required')} ${field.min != null ? html`min='${field.min}'` : ''} ${field.max != null ? html`max='${field.max}'` : ''} ${['decimal', 'integer', 'money'].includes(field.type) ? html`step='${field.type === 'decimal' ? 'any' : '1'}'` : ''} maxlength='${field.maxLength ?? 500}'>`;
     return html`<label class='practice-field' data-visible-when='${condition}' data-required-when='${requiredWhen}' data-base-required='${!!field.required}'><span class='practice-field-label'>${field.label}${field.required ? html`<span aria-label='required'> *</span>` : ''}</span>${input}<small>${field.sensitivity && field.sensitivity !== 'standard' ? field.sensitivity + ' · ' : ''}${disabled ? 'Read only' : field.type === 'money' ? 'Whole cents' : ''}</small></label>`;

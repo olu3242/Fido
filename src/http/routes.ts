@@ -1,5 +1,7 @@
 // B02/B04 routes: inquiry intake and matter lifecycle commands (POST → command → redirect).
 import * as WT from '../workflow/templates.ts';
+import * as A from '../admin/firm.ts';
+import { taskControls } from '../workflow/command_tasks.ts';
 import * as Practice from '../practice/data.ts';
 import type { Q } from '../db/client.ts';
 import * as R from '../workspaces/read.ts';
@@ -64,7 +66,13 @@ export async function workflowContext(q: Q, actor: R.Actor, matterId: string, ws
   const responsible = asg.find((a: any) => a.kind === 'responsible' && !a.ended_at)?.person_id ?? null;
   const blockers = m.stage === 'closing' ? await W.closeoutBlockers(q, matterId) : [];
   const wf = await WT.templateOfMatter(q, matterId);
-  return { workflow: wf ? { key: wf.key, version: wf.version, exceptions: wf.definition.exceptions ?? [] } : null, matterId, stage: m.stage, roles: actor.roles, me: actor.id, lawyers: lawyers as any, members: members as any, parties: m.parties, adverse: m.adverse_parties,
+  const canHandoff = (actor.roles.includes('lawyer') && responsible === actor.id) || actor.roles.includes('manager');
+  const preparation = wf && ['active','closing'].includes(m.stage) ? {
+    staff: await A.preparationStaffingOptions(q,actor,matterId),
+    handoffs: canHandoff ? (await taskControls(q,actor,ws.tasks.filter((t:any)=>t.status==='open').map((t:any)=>t.id)))
+      .filter(t=>t.paralegalPreparation).map(t=>({...t,title:ws.tasks.find((item:any)=>item.id===t.id)?.title ?? 'Preparation task'})) : [],
+  } : undefined;
+  return { preparation, workflow: wf ? { key: wf.key, version: wf.version, exceptions: wf.definition.exceptions ?? [] } : null, matterId, stage: m.stage, roles: actor.roles, me: actor.id, lawyers: lawyers as any, members: members as any, parties: m.parties, adverse: m.adverse_parties,
     check: check ?? null, agreement: agreement ?? null, envelopes, action, eligible, deadlineEligible, tasks: ws.tasks, deadlines: ws.deadlines, blockers, environment: ws.summary.environment ?? m.environment, responsible };
 }
 
@@ -470,6 +478,38 @@ export const extraRoutes = {
       case 'opening/decide': return run(to, 'Review recorded.', 'opening.decide', q => W.decideAction(q, actor, f.get('action') ?? '', f.get('decision') as any, f.get('evidence_hash') ?? '', f.get('note') ?? ''));
       case 'opening/execute': return run(to, 'Matter opened.', 'opening.execute', q => W.executeOpening(q, actor, f.get('action') ?? ''));
       case 'task': return run(to, 'Task added.', 'task', q => W.createTask(q, actor, id, f.get('title') ?? '', f.get('assignee') || null, f.get('due') || null, f.get('next') === '1'));
+      case 'team/paralegal': {
+        try {
+          const personId = f.get('person') ?? '';
+          if (!UUID.test(personId) || !idem || !UUID.test(idem) || f.get('confirm_access') !== 'yes')
+            throw new W.Invalid('Select a paralegal and confirm matter access.');
+          await W.inCommand(c.db,session,async q => {
+            const current = await R.loadActor(q,actor.id);
+            if (!current || current.firmId !== actor.firmId) throw new R.Forbidden('Active staff access is required.');
+            A.requireStaffer(current);
+            const key = `staff.preparation:${current.id}:${idem}`;
+            await q.query(`select pg_advisory_xact_lock(hashtextextended(app_firm()::text || $1,0))`,[key]);
+            await W.once(q,key,`staff.preparation:${id}:${personId}`,current.id,()=>A.staffPreparationParalegal(q,current,id,personId));
+          });
+          back(to,undefined,'Paralegal added to the matter team.');
+        } catch(e) { back(to,e); }
+        return true;
+      }
+      case 'task/handoff': {
+        try {
+          const result = await W.inCommand(c.db,session,async q => {
+            const task = f.get('id') ?? '';
+            if (!UUID.test(task) || !(await q.query(`select id from tasks where id=$1 and matter_id=$2 and can_see_matter(matter_id)`,[task,id])).length)
+              throw new R.Forbidden('Preparation task not available on this matter.');
+            const [control] = await taskControls(q,actor,[task]);
+            if (!control?.paralegalPreparation) throw new R.Forbidden('Only role-bound paralegal preparation can be handed off here.');
+            const fields = new URLSearchParams(f); fields.set('intent','assign');
+            return performCommand(q,actor,fields);
+          });
+          back(to,undefined,result);
+        } catch(e) { back(to,e); }
+        return true;
+      }
       case 'task/complete': return run(to, 'Task done.', 'task.complete', q => W.completeTask(q, actor, f.get('task') ?? ''));
       case 'task/waive': return run(to, 'Exception recorded; the required task is waived.', 'task.waive', q => WT.waiveTask(q, actor, f.get('task') ?? '', f.get('exception') ?? '', f.get('reason') ?? ''));
       case 'deadline': return run(to, 'Deadline decision recorded.', 'deadline', q => W.confirmDeadline(q, actor, f.get('deadline') ?? '', f.get('decision') as any, Number(f.get('revision'))));

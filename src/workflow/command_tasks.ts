@@ -9,7 +9,7 @@ import * as W from './commands.ts';
 type TaskState = {
   id: string; version: string; title: string; matter_id: string; assignee_id: string | null;
   full_access: boolean; responsible: boolean; stage: string | null; is_next: boolean;
-  role_bound: boolean; blocked: boolean;
+  role_bound: boolean; paralegal_preparation: boolean; blocked: boolean;
 };
 
 // A delegated task can be visible even when the matter itself is not. Never join
@@ -18,6 +18,15 @@ async function states(q: Q, ids: string[]) {
   if (!ids.length) return [];
   return q.query<TaskState>(`select t.id, t.xmin::text version, t.title, t.matter_id, t.assignee_id, t.is_next,
       (t.template_task_key is not null or t.required) role_bound, m.id is not null full_access, m.stage,
+      exists (select 1 from workflow_templates wt
+        cross join lateral jsonb_array_elements(wt.definition->'stages') as stages(stage_def)
+        where wt.id=m.workflow_template_id and wt.firm_id=m.firm_id and m.stage in ('active','closing')
+          and stages.stage_def->>'stage'=m.stage and (
+            exists (select 1 from jsonb_array_elements(coalesce(stages.stage_def->'tasks','[]')) as items(item)
+              where items.item->>'key'=t.template_task_key and items.item->>'role'='paralegal')
+            or exists (select 1 from jsonb_array_elements(coalesce(stages.stage_def->'documents','[]')) as docs(doc)
+              where 'doc_'||(docs.doc->>'key')=t.template_task_key and docs.doc->>'role'='paralegal')
+          )) paralegal_preparation,
       exists (select 1 from matter_assignments ma where ma.matter_id=m.id and ma.person_id=app_person()
         and ma.kind='responsible' and ma.ended_at is null) responsible,
       exists (select 1 from task_dependencies d join tasks b on b.id=d.depends_on
@@ -34,20 +43,31 @@ function restrictions(t: TaskState, a: Actor) {
     : t.assignee_id !== a.id && !responsible ? 'Only the assignee or responsible lawyer can complete this task.' : null;
   const assignReason = !t.full_access || !(responsible || a.roles.includes('manager'))
     ? 'Only the responsible lawyer or a practice manager with matter access can assign work.'
-    : governed || t.role_bound ? 'The workflow determines responsibility for this step.' : null;
+    : governed || (t.role_bound && !t.paralegal_preparation) ? 'The workflow determines responsibility for this step.' : null;
   return { completeReason, assignReason, request: responsible && t.is_next && !t.blocked && t.stage === 'engagement' };
 }
 
 async function recipients(q: Q, ids: string[]) {
   if (!ids.length) return [];
-  return q.query<{ matter_id: string; id: string; name: string }>(`
-    select m.id matter_id, p.id, p.display_name name from matters m
+  return q.query<{ matter_id: string; id: string; name: string; paralegal_team: boolean }>(`
+    select m.id matter_id, p.id, p.display_name name,
+      (exists(select 1 from matter_assignments ma where ma.firm_id=m.firm_id and ma.matter_id=m.id
+        and ma.person_id=p.id and ma.kind='team' and ma.ended_at is null)
+      and exists(select 1 from role_grants r where r.firm_id=m.firm_id and r.person_id=p.id
+        and r.role='paralegal' and r.revoked_at is null)) paralegal_team from matters m
     join memberships ms on ms.firm_id=m.firm_id and ms.status='active'
     join persons p on p.id=ms.person_id
     where m.id=any($1::uuid[]) and can_see_matter(m.id) and can_see_matter(m.id,p.id)
       and exists(select 1 from role_grants r where r.firm_id=m.firm_id and r.person_id=p.id and r.revoked_at is null)
     order by p.display_name, p.id`, [ids]);
 }
+
+// Only preparation tasks explicitly owned by the paralegal role in the exact
+// bound/current stage can be handed to an active, staffed paralegal. The same
+// filter feeds both the card and locked mutation; no new matter access is granted.
+type Recipient = Awaited<ReturnType<typeof recipients>>[number];
+const eligibleRecipient = (t: TaskState, p: Recipient) =>
+  p.matter_id === t.matter_id && p.id !== t.assignee_id && (!t.paralegal_preparation || p.paralegal_team);
 
 async function openingEvidence(q: Q, ids: string[]) {
   const map = new Map<string, (EvidenceRef & { kind: string })[]>();
@@ -74,9 +94,11 @@ export async function taskControls(q: Q, a: Actor, ids: string[]) {
     .filter(t => !restrictions(t, a).completeReason).map(t => [t.id, t]));
   return policies.map(({ t, completeReason, assignReason, request }) => {
     const docs = request ? documents.get(t.matter_id) : undefined;
+    const assignable = assignReason ? [] : members.filter(p => eligibleRecipient(t, p));
     return {
-      id: t.id, version: t.version, completeReason, assignReason,
-      assignable: assignReason ? [] : members.filter(p => p.matter_id === t.matter_id && p.id !== t.assignee_id),
+      id: t.id, version: t.version, completeReason, paralegalPreparation: t.paralegal_preparation,
+      assignReason: assignReason ?? (t.paralegal_preparation && !assignable.length ? 'Staff a different active paralegal on this matter before handing off this preparation task.' : null),
+      assignable,
       opening: docs?.some(d => d.kind === 'engagement_agreement') ? { hash: evidenceHash(docs), docs } : null,
       prerequisites: deps.filter(d => d.task_id === t.id).flatMap(d => {
         const pre = ready.get(d.depends_on);
@@ -106,8 +128,8 @@ export async function taskCommand(q: Q, a: Actor, id: string, version: string, f
     case 'assign': {
       if (policy.assignReason) throw new Forbidden(policy.assignReason);
       const assignee = f.get('assignee');
-      if (!assignee || assignee === t.assignee_id || !(await recipients(q, [t.matter_id])).some(p => p.id === assignee))
-        throw new W.Invalid('Choose a different active member who has access to this matter.');
+      if (!assignee || !(await recipients(q, [t.matter_id])).some(p => p.id === assignee && eligibleRecipient(t, p)))
+        throw new W.Invalid(t.paralegal_preparation ? 'Choose a different active paralegal assigned to this matter with current access.' : 'Choose a different active member who has access to this matter.');
       await q.query(`update tasks set assignee_id=$2 where id=$1`, [id, assignee]);
       await W.audit(q, a, 'task.assigned', 'task', id, t.matter_id, { previous_assignee: t.assignee_id, assignee });
       await q.query(`insert into notifications(id, firm_id, recipient_id, matter_id, body)

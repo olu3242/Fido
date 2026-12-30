@@ -4,6 +4,7 @@ import type { Q } from '../db/client.ts';
 import type { Actor } from '../workspaces/read.ts';
 import { Forbidden } from '../workspaces/read.ts';
 import { AGENTS } from '../agents/registry.ts';
+import { US_JURISDICTIONS } from '../domain/reference_data.ts';
 import * as WT from '../workflow/templates.ts';
 import type { PracticeDefinition, PracticeField, PracticeObject, PracticeRole } from './definition.ts';
 const staff: PracticeRole[]=['owner','manager','lawyer','intake','paralegal'];
@@ -59,8 +60,8 @@ const specialties:Specialty[]=[
    labels:['Claim assessment','Evidence and record collection','Claim preparation','Counsel-reviewed resolution','Resolution record and closeout'],dimension:'claim_type',
    feeNote:'Hourly is a synthetic testing model, not a recommended fee. Contingency billing, lien allocation and settlement disbursement are not enabled by this starter.',tasks:['Collect incident and source record references','Prepare claim evidence summary','Counsel reviews liability and claim evidence','Manage human-authorized claim resolution','Deliver approved resolution records and closeout'],evidence:'Incident and claim supporting records',billing:{type:'hourly'}},
   {key:'corporate',name:'Corporate',description:'Illustrative entity and transaction structure. Counsel approves governance, agreements and filing decisions.',
-   fields:[field('entity_name','Entity / proposed entity',{required:true}),choice('transaction_type','Matter type',['formation','governance','transaction','other']),conditional('formation_jurisdiction','Proposed formation jurisdiction','transaction_type','formation'),restricted('corporate_strategy','Confidential transaction strategy')],
-   objects:[named('entities','Entities and counterparties',[field('jurisdiction','Jurisdiction')]),named('governance_records','Governance records',[field('approved_on','Approval date',{type:'date'})]),named('agreements','Agreement records',[field('revision_reference','Revision reference')]),named('filings','Filing records',[field('filed_on','Filed date',{type:'date'})])],
+   fields:[field('entity_name','Entity / proposed entity',{required:true}),choice('transaction_type','Matter type',['formation','governance','transaction','other']),{...conditional('formation_jurisdiction','Proposed formation jurisdiction','transaction_type','formation'),type:'enum',options:Object.keys(US_JURISDICTIONS)},restricted('corporate_strategy','Confidential transaction strategy')],
+   objects:[named('entities','Entities and counterparties',[field('jurisdiction','Jurisdiction',{type:'enum',options:Object.keys(US_JURISDICTIONS)})]),named('governance_records','Governance records',[field('approved_on','Approval date',{type:'date'})]),named('agreements','Agreement records',[field('revision_reference','Revision reference')]),named('filings','Filing records',[field('filed_on','Filed date',{type:'date'})])],
    relationship:{key:'entity_agreements',label:'Entity agreement links',from:'entities',to:'agreements',maxFrom:100,maxTo:100},
    labels:['Scope and entity review','Diligence and records','Governance or agreement drafting','Authorized execution or filing','Corporate records and closeout'],dimension:'transaction_type',
    feeNote:'Illustrative hourly billing; engagement terms and transaction fees require review.',tasks:['Collect entity and diligence records','Prepare governance or transaction documents','Counsel reviews agreement revisions and authority','Manage human-authorized execution or filing','Deliver reviewed corporate records and closeout'],evidence:'Entity, governance and diligence records',billing:{type:'hourly'}},

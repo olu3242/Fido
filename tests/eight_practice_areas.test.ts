@@ -4,6 +4,9 @@ import * as A from '../src/admin/firm.ts';
 import * as PD from '../src/practice/data.ts';
 import * as WT from '../src/workflow/templates.ts';
 import { STARTERS, PRACTICE_AREA_KEYS, installStarterDrafts } from '../src/practice/starters.ts';
+import { US_JURISDICTIONS } from "../src/domain/reference_data.ts";
+import { validateValues } from "../src/practice/definition.ts";
+import { practiceFields } from "../src/http/views_practice.ts";
 import { createApp, csrfFor } from '../src/http/server.ts';
 import type { AddressInfo } from 'node:net';
 import { person, firm, world, type World } from './helpers.ts';
@@ -72,4 +75,32 @@ test('SSR intake selection presents eight distinct field sets and rejects stale 
       assert.equal((await fetch(base+'/app/practices/intake-fields?template_id='+row.id+'&template_hash=stale',{headers:{cookie}})).status,409);
     }
   }finally{await new Promise<void>(r=>server.close(()=>r()))}
+});
+
+test('corporate jurisdiction picklists share the complete canonical catalog and retain conditional validation', () => {
+  const definition = WT.validateDefinition(STARTERS.corporate).practice!;
+  const fields = definition.fields;
+  const formation = fields.find(f => f.key === 'formation_jurisdiction')!;
+  const entity = definition.objects.find(o => o.key === 'entities')!;
+  const codes = Object.keys(US_JURISDICTIONS);
+  assert.deepEqual(formation.options, codes);
+  assert.deepEqual(entity.fields.find(f => f.key === 'jurisdiction')?.options, codes);
+  assert.equal(formation.type,'enum');
+  const actor = {roles:['owner']};
+  const input = {entity_name:'Fictional LLC',transaction_type:'formation'};
+  assert.throws(() => validateValues(fields,input,actor),/required/);
+  assert.throws(() => validateValues(fields,{...input,formation_jurisdiction:'Texas'},actor),/listed|option|choice|allowed/i);
+  assert.equal(validateValues(fields,{...input,formation_jurisdiction:'US-TX'},actor).formation_jurisdiction,'US-TX');
+  assert.doesNotThrow(() => validateValues(fields,{...input,transaction_type:'governance'},actor));
+  assert.throws(() => validateValues(fields,{...input,transaction_type:'governance',formation_jurisdiction:'US-TX'},actor),/not currently available/);
+  assert.throws(() => validateValues(entity.fields,{name:'Fictional entity',jurisdiction:'US-XX'},actor),/listed|option|choice|allowed/i);
+  const page = practiceFields(fields,{...input,formation_jurisdiction:'US-TX'},actor).__html;
+  assert.match(page,/<select name=['"]practice\.formation_jurisdiction['"]/);
+  assert.match(page,/value=['"]US-TX['"]\s+selected>Texas \(TX\)/);
+  const ordinary = structuredClone(STARTERS.corporate);
+  ordinary.practice!.fields.find(f => f.key === 'transaction_type')!.options = Array.from({length:41},(_,i)=>'option_'+i);
+  assert.throws(() => WT.validateDefinition(ordinary),/at most 40/);
+  const mixed = structuredClone(STARTERS.corporate);
+  mixed.practice!.fields.find(f => f.key === 'formation_jurisdiction')!.options![0] = 'US-ZZ';
+  assert.throws(() => WT.validateDefinition(mixed),/at most 40/);
 });
