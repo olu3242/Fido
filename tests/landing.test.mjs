@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { world } from './helpers.ts';
 import { createApp } from '../src/http/server.ts';
 import { AGENTS } from '../src/agents/registry.ts';
+import { STARTERS, PRACTICE_AREA_KEYS } from '../src/practice/starters.ts';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -471,5 +472,39 @@ test('tour FAQ and migration positioning describe Fido without naming rival prod
   assert.doesNotMatch(await page.locator('#migrate').textContent(), rivals);
   assert.match(await page.locator('#migrate').textContent(), /In development/);
   assert.match(await faq.textContent(), /pilot stage and not generally available/);
+  await page.close();
+});
+
+
+test('all eight practice previews display their own canonical phases and preserve selections without publishing', async () => {
+  for (const width of [390, 1280]) {
+    const { page, errors } = await open({ width, height: 844 }, { reducedMotion: 'reduce' });
+    assert.deepEqual(await page.locator('#tpl option').evaluateAll(items => items.map(x => x.value)), Object.keys(PRACTICE_AREA_KEYS));
+    for (const [area, key] of Object.entries(PRACTICE_AREA_KEYS)) {
+      await page.selectOption('#tpl', area);
+      const phases = STARTERS[key].practice.phases.map(p => p.label).join(' → ');
+      assert.match(await page.locator('#out').innerText(), /Workflow preview/i);
+      assert.ok((await page.locator('#out').innerText()).includes(phases), key);
+    }
+    await page.reload();
+    assert.equal(await page.inputValue('#tpl'), 're');
+    assert.match(await page.locator('#out').innerText(), /Title and diligence/);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test('public product guide explains newly available starter categories without promising general availability', async () => {
+  const { page } = await open({ width: 1280, height: 800 }, { reducedMotion: 'reduce' });
+  await page.goto(BASE + '/');
+  await page.locator('#fido-guide-launch').click();
+  for (const practice of ['family law', 'criminal defense', 'personal injury', 'corporate', 'real estate']) {
+    await page.locator('#fido-guide-input').fill(practice);
+    await page.locator('#fido-guide-input').press('Enter');
+    const answer = await page.locator('#fido-guide-log .bot').last().innerText();
+    assert.match(answer, /Eight illustrative starter templates/);
+    assert.match(answer, /independent review and publication are required/);
+    assert.match(answer, /one routine flat-fee workflow/);
+  }
   await page.close();
 });

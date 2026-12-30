@@ -546,11 +546,11 @@ h1,h2,h3{line-height:var(--fido-heading-leading);overflow-wrap:break-word}
 </article><div class="role-actions"><button class="btn sm ghost-dark" id="role-prev" aria-controls="role-panel">Previous role</button><button class="btn sm ghost-dark" id="role-next" aria-controls="role-panel">Next role</button><a class="btn sm ghost-dark" id="role-sign-in" href="/app/sign-in?persona=owner">Sign in to Owner</a></div><p class="role-access-note">Sign in with your account. Access follows your authorized role.</p></div>
 
 <div id="config"><div class="rv" style="margin-top:72px"><div class="kicker">Configuration</div><h2>Configure a firm, see the workspace</h2>
-<p class="lead">Pick a role, template and notification setting. Sample data is browser-local and selection is kept only on this device.</p></div>
+<p class="lead">Choose a role, one of eight illustrative practice templates and a notification setting. This browser-local preview does not create a matter or publish a workflow.</p></div>
 <div class="cfg"><div class="ctl rv">
 <div class="persona" aria-hidden="true"><div><strong id="pname"></strong><small>Role-based preview</small></div></div>
 <div><label for="role">Firm role</label><select id="role"><option value="owner">Firm owner</option><option value="manager">Practice manager</option><option value="resp">Responsible lawyer</option><option value="rev">Reviewing lawyer</option><option value="asg">Assigned lawyer</option></select></div>
-<div><label for="tpl">Practice template</label><select id="tpl"><option value="estate">Estate planning, flat fee</option><option value="imm">Immigration</option><option value="lit">Civil litigation</option></select></div>
+<div><label for="tpl">Practice template</label><select id="tpl"><option value="estate">Estate planning, flat fee</option><option value="imm">Immigration</option><option value="lit">Civil litigation</option><option value="family">Family law</option><option value="crim">Criminal defense</option><option value="pi">Personal injury</option><option value="corp">Corporate</option><option value="re">Real estate</option></select></div>
 <div><label for="note">Routine notifications</label><select id="note"><option value="digest">Daily digest</option><option value="instant">As they happen</option><option value="off">Minimal</option></select></div></div>
 <div class="out rv" style="--i:1" aria-live="polite" id="out"></div></div></div></div></section>
 
@@ -561,16 +561,16 @@ h1,h2,h3{line-height:var(--fido-heading-leading);overflow-wrap:break-word}
 <div class="car-ctl"><button id="prev" aria-controls="track">Previous</button><button id="next" aria-controls="track">Next</button><button id="play" aria-controls="track">Pause</button><span id="count" aria-hidden="true"></span><div class="dots" id="dots"></div></div></div></div></section>
 
 <section id="areas" class="alt"><div class="wrap"><div class="rv"><div class="kicker">Practice areas</div><h2>Practice areas through versioned templates</h2>
-<p class="lead">Each workflow has its own stages, evidence, templates, roles, approval gates, integrations, exception paths and tests. The pilot covers one flat-fee workflow; the rest are roadmap and labeled by status.</p></div>
+<p class="lead">Eight configurable starter templates outline practice-specific stages, records, evidence and approval gates. Each requires independent review and firm-controlled publication before matter use. The initial pilot remains limited to one routine flat-fee workflow; these starters are not jurisdiction-approved or production-certified.</p></div>
 <div class="grid">
-<div class="area pilot rv" style="--i:0"><svg aria-hidden="true"><use href="#i-estate"/></svg><b>Estate planning and probate</b><span class="st pilot">Pilot demo workflow</span></div>
-<div class="area rv" style="--i:1"><svg aria-hidden="true"><use href="#i-imm"/></svg><b>Immigration</b><span class="st ill">Explore</span></div>
-<div class="area rv" style="--i:2"><svg aria-hidden="true"><use href="#i-lit"/></svg><b>Litigation and employment</b><span class="st ill">Explore</span></div>
-<div class="area rv" style="--i:3"><svg aria-hidden="true"><use href="#i-family"/></svg><b>Family law</b><span class="st road">Roadmap</span></div>
-<div class="area rv" style="--i:4"><svg aria-hidden="true"><use href="#i-crim"/></svg><b>Criminal defense</b><span class="st road">Roadmap</span></div>
-<div class="area rv" style="--i:5"><svg aria-hidden="true"><use href="#i-pi"/></svg><b>Personal injury</b><span class="st road">Roadmap</span></div>
-<div class="area rv" style="--i:6"><svg aria-hidden="true"><use href="#i-corp"/></svg><b>Corporate</b><span class="st road">Roadmap</span></div>
-<div class="area rv" style="--i:7"><svg aria-hidden="true"><use href="#i-re"/></svg><b>Real estate</b><span class="st road">Roadmap</span></div></div>
+<div class="area pilot rv" style="--i:0"><svg aria-hidden="true"><use href="#i-estate"/></svg><b>Estate planning and probate</b><span class="st pilot">Pilot starter</span></div>
+<div class="area rv" style="--i:1"><svg aria-hidden="true"><use href="#i-imm"/></svg><b>Immigration</b><span class="st ill">Starter draft</span></div>
+<div class="area rv" style="--i:2"><svg aria-hidden="true"><use href="#i-lit"/></svg><b>Civil litigation</b><span class="st ill">Starter draft</span></div>
+<div class="area rv" style="--i:3"><svg aria-hidden="true"><use href="#i-family"/></svg><b>Family law</b><span class="st ill">Starter draft</span></div>
+<div class="area rv" style="--i:4"><svg aria-hidden="true"><use href="#i-crim"/></svg><b>Criminal defense</b><span class="st ill">Starter draft</span></div>
+<div class="area rv" style="--i:5"><svg aria-hidden="true"><use href="#i-pi"/></svg><b>Personal injury</b><span class="st ill">Starter draft</span></div>
+<div class="area rv" style="--i:6"><svg aria-hidden="true"><use href="#i-corp"/></svg><b>Corporate</b><span class="st ill">Starter draft</span></div>
+<div class="area rv" style="--i:7"><svg aria-hidden="true"><use href="#i-re"/></svg><b>Real estate</b><span class="st ill">Starter draft</span></div></div>
 <p class="lead rv" style="margin-top:22px">Court-rule calculation, e-filing, hourly and contingency billing, native trust accounting and legal research each have separate release gates.</p></div></section>
 
 <section id="migrate"><div class="wrap"><div class="rv"><div class="kicker">Migration</div><h2>Switch to Fido without starting over.</h2>
@@ -617,7 +617,7 @@ h1,h2,h3{line-height:var(--fido-heading-leading);overflow-wrap:break-word}
 <div>
 <details class="rv"><summary>What does Fido do?</summary><p>Fido is practice management for small U.S. law firms. It shows who owns each matter, what happens next, what is blocking it, and the evidence behind every decision, from inquiry to closure.</p></details>
 <details class="rv"><summary>How does Fido keep workflows governed?</summary><p>Its focus is a governed workflow: approvals are tied to the exact evidence revision they covered, so a changed document or signer cannot slip through on an old approval.</p></details>
-<details class="rv"><summary>Can Fido adapt to my firm’s practice areas?</summary><p>Fido is designed around configurable workflows for eight practice areas, from estate planning and immigration to litigation, family law, criminal defense, personal injury, corporate and real estate. Firms select the workflows that fit their practice, with versioned definitions and attorney-controlled approvals.</p></details>
+<details class="rv"><summary>Can Fido adapt to my firm’s practice areas?</summary><p>Fido is designed around configurable workflows for eight practice areas, from estate planning and immigration to civil litigation, family law, criminal defense, personal injury, corporate and real estate. Firms select the workflows that fit their practice, with versioned definitions and attorney-controlled approvals.</p></details>
 <details class="rv"><summary>How do the AI agents work?</summary><p>Agents prepare proposals that cite their sources and versions. A person reviews and decides; a separate command then runs after a fresh check. Owners can pause agents, and the manual workflow always remains.</p></details>
 <details class="rv"><summary>Does AI make legal decisions?</summary><p>No. AI prepares proposals for review. Eligible people make conflict, engagement, deadline, financial and closing decisions.</p></details>
 <details class="rv"><summary>Does Fido handle trust accounting?</summary><p>Not for client funds yet. In the pilot, a firm-approved external system is the authority. A native ledger with three-way reconciliation is in development and will not hold live funds until it is independently certified.</p></details>
@@ -678,16 +678,16 @@ manager:['Practice manager dashboard','Assign teams, set review and backup cover
 resp:['Lawyer workspace · responsible','Own the matter, confirm critical deadlines, decide within delegated authority, start closeout.','Cannot be the independent reviewer of own submission when policy requires another person.','Confirm the candidate deadline from its source page.'],
 rev:['Review queue','Approve, return or reject assigned requests against the current evidence revision.','Cannot act on items outside assigned scope or on a stale revision.','Review revision 2 of the signed agreement.'],
 asg:['Lawyer workspace · assigned','Prepare work, organize evidence, submit to the responsible lawyer.','Cannot approve own work.','Submit the replaced signed agreement for review.']};
-const T={estate:'Estate planning, flat fee (fictional)',imm:'Immigration (illustrative)',lit:'Civil litigation (illustrative)'};
+const T={"estate":{"name":"Estate planning, flat fee (illustrative)","phases":"Intake → Planning → Drafting → Review → Execution → Delivery"},"imm":{"name":"Immigration (illustrative)","phases":"Intake → Eligibility review → Evidence → Drafting → Review → Filing → Agency response"},"lit":{"name":"Civil litigation (illustrative)","phases":"Intake → Case assessment → Pleadings → Discovery → Hearings → Resolution"},"family":{"name":"Family law (illustrative)","phases":"Intake → Case assessment → Disclosure and evidence → Agreement or pleading preparation → Hearing or negotiated resolution → Final orders and closeout"},"crim":{"name":"Criminal defense (illustrative)","phases":"Intake → Defense assessment → Evidence and discovery → Defense preparation → Counsel-managed proceedings → Disposition and closeout"},"pi":{"name":"Personal injury (illustrative)","phases":"Intake → Claim assessment → Evidence and record collection → Claim preparation → Counsel-reviewed resolution → Resolution record and closeout"},"corp":{"name":"Corporate (illustrative)","phases":"Intake → Scope and entity review → Diligence and records → Governance or agreement drafting → Authorized execution or filing → Corporate records and closeout"},"re":{"name":"Real estate (illustrative)","phases":"Intake → Transaction assessment → Title and diligence → Contract preparation → Human-managed closing → Recorded documents and closeout"}};
 const N={digest:'Daily digest of routine items',instant:'Routine items as they happen',off:'Minimal routine notices'};
 function cfg(){const v=$('role').value,r=R[v],o=$('out');
 const previous=reduce?'':[...o.children].filter(e=>!e.classList.contains('cfg-previous')).map(e=>e.outerHTML).join('');
-o.innerHTML=[['Workspace',r[0]+' · '+T[$('tpl').value]],['Can do',r[1]],['Cannot do',r[2]],['AI handoff','The agent proposes; you review the source and revision before anything executes.'],['Next step',r[3]],['Notifications',N[$('note').value]+'. Urgent alerts always arrive and cannot be turned off here.']].map(([h,p],k)=>`<h3 style="--i:${2*k}">${h}</h3><p style="--i:${2*k+1}">${p}</p>`).join('');
+o.innerHTML=[['Workspace',r[0]+' · '+T[$('tpl').value].name],['Workflow preview',T[$('tpl').value].phases],['Can do',r[1]],['Cannot do',r[2]],['AI handoff','The agent proposes; you review the source and revision before anything executes.'],['Next step',r[3]],['Notifications',N[$('note').value]+'. Urgent alerts always arrive and cannot be turned off here.']].map(([h,p],k)=>`<h3 style="--i:${2*k}">${h}</h3><p style="--i:${2*k+1}">${p}</p>`).join('');
 o.classList.remove('swap');
 if(previous){const ghost=document.createElement('div');ghost.className='cfg-previous';ghost.setAttribute('aria-hidden','true');ghost.inert=true;ghost.innerHTML=previous;o.appendChild(ghost);void o.offsetWidth;o.classList.add('swap');ghost.addEventListener('animationend',()=>ghost.remove(),{once:true})}
 $('pname').textContent=P[v][0];
 try{localStorage.setItem('fido-firm-config',JSON.stringify({role:v,tpl:$('tpl').value,note:$('note').value}))}catch(_){}}
-try{const saved=JSON.parse(localStorage.getItem('fido-firm-config')||'null');if(saved){if(R[saved.role])$('role').value=saved.role;if(T[saved.tpl])$('tpl').value=saved.tpl;if(N[saved.note])$('note').value=saved.note}}catch(_){}
+try{const saved=JSON.parse(localStorage.getItem('fido-firm-config')||'null');if(saved){if(R[saved.role])$('role').value=saved.role;if(Object.hasOwn(T,saved.tpl))$('tpl').value=saved.tpl;if(N[saved.note])$('note').value=saved.note}}catch(_){}
 ['role','tpl','note'].forEach(i=>$(i).onchange=cfg);cfg();
 
 /* six-stage lifecycle experience */
